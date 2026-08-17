@@ -35,12 +35,11 @@ curl http://127.0.0.1:8080/healthz
 
 ## 第 4 步：录制一次请求
 
-模式是路径的一部分，录制走 `/mode/record/...`（转发真实后端并录制）。发送一次对话请求（`x-session-id` 决定剧本 id，方便识别）：
+模式是路径的一部分，录制走 `/mode/record/sessions/<session>/...`（转发真实后端并录制），**URL 里的 session 就是剧本 id**：
 
 ```bash
-curl -N http://127.0.0.1:8080/mode/record/v1/chat/completions \
+curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions \
   -H 'content-type: application/json' \
-  -H 'x-session-id: demo-001' \
   -d '{
     "model": "GLM-5.2",
     "messages": [{"role": "user", "content": "用一句话介绍你自己"}],

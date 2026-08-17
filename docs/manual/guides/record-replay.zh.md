@@ -8,11 +8,11 @@
 
 ## 1. 录制
 
-录制路径 `/mode/record/...`（默认组）转发真实后端并自动录制。用固定 `x-session-id` 发送请求（便于识别剧本 id）：
+录制路径 `/mode/record/sessions/<session>/...`（默认组）转发真实后端并自动录制；**URL 中的 session 就是剧本 id**（Agent 零侵入，只需配置带 session 的 base_url）。示例：
 
 ```bash
-curl -N http://127.0.0.1:8080/mode/record/v1/chat/completions \
-  -H 'content-type: application/json' -H 'x-session-id: demo-001' \
+curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions \
+  -H 'content-type: application/json' \
   -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
 ```
 
@@ -29,8 +29,8 @@ cat data/scripts/demo-001/v1.json
 同一 `x-session-id` 再次录制会生成 `v2.json`，回放始终取最新版本：
 
 ```bash
-curl -N http://127.0.0.1:8080/mode/record/v1/chat/completions \
-  -H 'content-type: application/json' -H 'x-session-id: demo-001' \
+curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions \
+  -H 'content-type: application/json' \
   -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
 ls data/scripts/demo-001/   # v1.json v2.json
 ```

@@ -411,3 +411,95 @@ async fn large_prefix_match_uses_index() {
         "100K prefix match took too long: {elapsed}ms"
     );
 }
+
+#[tokio::test]
+async fn session_url_controls_record_session_id() {
+    let work = temp_dir("sessionurl");
+    let scripts = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let port = free_port();
+    let base = start_gateway(
+        &scripts,
+        &telemetry_path,
+        port,
+        "direct",
+        vec![sample_script()],
+    )
+    .await;
+    let client = reqwest::Client::new();
+    let body = group_chat_body();
+
+    // 回放档：x-session-id 头仍可用于遥测关联
+    let resp = client
+        .post(format!("{base}/mode/replay/v1/chat/completions"))
+        .header("x-session-id", "hdr-session")
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+
+    // session 路径仅录制模式存在：回放档应 404
+    let resp = client
+        .post(format!(
+            "{base}/mode/replay/sessions/demo-001/v1/chat/completions"
+        ))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 404, "session 路径仅录制模式存在");
+
+    // 录制档：URL session 决定 session_id（provider 不可达 -> 502，但 edge.request 已带 session）
+    let resp = client
+        .post(format!(
+            "{base}/mode/record/sessions/rec-session-1/v1/chat/completions"
+        ))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 502);
+
+    // 服务组录制 session
+    let resp = client
+        .post(format!("{base}/internal/groups"))
+        .json(&serde_json::json!({"id": "g1"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201);
+    let resp = client
+        .post(format!(
+            "{base}/groups/g1/record/sessions/grp-session/v1/chat/completions"
+        ))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 502);
+
+    // 等待遥测刷盘后断言 session 关联
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    let raw = std::fs::read_to_string(&telemetry_path).unwrap();
+    let mut seen: Vec<(String, String, String)> = Vec::new();
+    for line in raw.lines() {
+        let ev: serde_json::Value = serde_json::from_str(line).unwrap();
+        if ev["kind"] == "edge.request" {
+            seen.push((
+                ev["session_id"].as_str().unwrap_or("").to_string(),
+                ev["group"].as_str().unwrap_or("").to_string(),
+                ev["detail"]["mode"].as_str().unwrap_or("").to_string(),
+            ));
+        }
+    }
+    assert!(seen
+        .iter()
+        .any(|(s, _, m)| s == "hdr-session" && m == "replay"));
+    assert!(seen
+        .iter()
+        .any(|(s, g, m)| s == "rec-session-1" && g == "default" && m == "record"));
+    assert!(seen
+        .iter()
+        .any(|(s, g, m)| s == "grp-session" && g == "g1" && m == "record"));
+}

@@ -5,7 +5,9 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/mode/<mode>/v1/chat/completions` | 默认组模式端点（mode = forward / record / replay / mixed） |
+| POST | `/mode/record/sessions/<session>/v1/chat/completions` | 默认组录制：URL 中的 session 决定剧本 id（懒创建） |
 | POST | `/groups/<group>/<mode>/v1/chat/completions` | 服务组模式端点（同上，按组隔离） |
+| POST | `/groups/<group>/record/sessions/<session>/v1/chat/completions` | 服务组录制：URL 中的 session 决定剧本 id |
 | POST | `/v1/chat/completions` | 兼容别名：默认组 + 策略默认模式 |
 | GET | `/healthz` | 健康检查，返回 `ok` |
 | GET | `/internal/policy` | 查看默认组运行策略 |
@@ -39,9 +41,11 @@
 
 | 头 | 说明 |
 |---|---|
-| `x-session-id` | 会话 id。录制时作为剧本 id；缺省自动生成 UUID |
+| `x-session-id` | 会话 id（可选）。优先级低于 URL 中的 session 段；缺省自动生成 UUID |
 | `x-mockllm-ttft-ms` | 逐流覆盖首 chunk 延迟（整形 override） |
 | `x-mockllm-tpot-ms` | 逐流覆盖逐 chunk 间隔（整形 override） |
+
+session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头 > 自动 UUID**。录制时 session 即剧本 id，同一 session 再次录制会版本递增（v1 → v2）。
 
 ### 错误
 

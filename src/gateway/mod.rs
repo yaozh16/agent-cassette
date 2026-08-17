@@ -90,8 +90,16 @@ impl Gateway {
                 post(chat_mode),
             )
             .route(
+                &format!("/mode/record/sessions/{{session}}{CHAT_COMPLETIONS_PATH}"),
+                post(chat_mode_record_session),
+            )
+            .route(
                 &format!("/groups/{{group}}/{{mode}}{CHAT_COMPLETIONS_PATH}"),
                 post(chat_group),
+            )
+            .route(
+                &format!("/groups/{{group}}/record/sessions/{{session}}{CHAT_COMPLETIONS_PATH}"),
+                post(chat_group_record_session),
             )
             .route("/healthz", get(health))
             .route(
@@ -152,7 +160,7 @@ async fn chat_bare(
         .read()
         .map(|p| p.mode.as_str().to_string())
         .unwrap_or_else(|_| "replay".to_string());
-    handle_chat(&gw, &entry, &mode, "", headers, body).await
+    handle_chat(&gw, &entry, &mode, "", None, headers, body).await
 }
 
 /// 默认组显式模式路径：/mode/<mode>/v1/chat/completions
@@ -163,7 +171,19 @@ async fn chat_mode(
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     let entry = gw.router.default_entry();
-    handle_chat(&gw, &entry, &mode, "", headers, body).await
+    handle_chat(&gw, &entry, &mode, "", None, headers, body).await
+}
+
+/// 默认组录制带 session：/mode/record/sessions/<session>/v1/chat/completions
+/// session 决定录制剧本 id（懒创建）；仅录制模式需要 session。
+async fn chat_mode_record_session(
+    State(gw): State<Arc<Gateway>>,
+    Path(session): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let entry = gw.router.default_entry();
+    handle_chat(&gw, &entry, "record", "", Some(session), headers, body).await
 }
 
 /// 服务组模式路径：/groups/<group>/<mode>/v1/chat/completions
@@ -174,7 +194,22 @@ async fn chat_group(
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     match gw.router.get(&group) {
-        Some(entry) => handle_chat(&gw, &entry, &mode, &group, headers, body).await,
+        Some(entry) => handle_chat(&gw, &entry, &mode, &group, None, headers, body).await,
+        None => (StatusCode::NOT_FOUND, format!("group {group} not found")).into_response(),
+    }
+}
+
+/// 服务组录制带 session：/groups/<group>/record/sessions/<session>/v1/chat/completions
+async fn chat_group_record_session(
+    State(gw): State<Arc<Gateway>>,
+    Path((group, session)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    match gw.router.get(&group) {
+        Some(entry) => {
+            handle_chat(&gw, &entry, "record", &group, Some(session), headers, body).await
+        }
         None => (StatusCode::NOT_FOUND, format!("group {group} not found")).into_response(),
     }
 }
@@ -184,6 +219,7 @@ async fn handle_chat(
     entry: &Arc<GroupEntry>,
     mode: &str,
     group: &str,
+    session_override: Option<String>,
     headers: HeaderMap,
     body: serde_json::Value,
 ) -> Response {
@@ -203,10 +239,13 @@ async fn handle_chat(
     if let Err(e) = gw.auth.check(&headers) {
         return (StatusCode::UNAUTHORIZED, e.to_string()).into_response();
     }
-    let session_id = headers
-        .get("x-session-id")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string())
+    let session_id = session_override
+        .or_else(|| {
+            headers
+                .get("x-session-id")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string())
+        })
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let request_id = uuid::Uuid::new_v4().to_string();
     let ctx = BackendContext {
