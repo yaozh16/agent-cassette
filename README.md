@@ -30,6 +30,19 @@
 | 并发吞吐（50 并发） | **739 req/s** |
 | 千剧本并发回放（1000 个异构剧本） | **726 req/s** |
 
+### 资源开销（release 实测，10K 回放请求）
+
+数据由 [scripts/resource_bench.py](scripts/resource_bench.py) 实测：
+
+| 指标 | 实测 |
+|---|---|
+| RSS 基线 / 峰值 | **8.4 / 14.8 MiB**（加压结束后稳定，无泄漏） |
+| CPU（加压期占用 / 每请求） | ≈ **31%** 单核 / **0.39ms** |
+| FD（基线 / 结束） | **10 / 10**（无增长） |
+| 吞吐 | ≈ **809 req/s** |
+
+复现：`python3 scripts/resource_bench.py`（前置 `cargo build --release`）。
+
 ## 快速开始
 
 ```bash
