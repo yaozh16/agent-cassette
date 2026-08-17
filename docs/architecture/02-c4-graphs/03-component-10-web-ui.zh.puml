@@ -1,0 +1,34 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title MockLLM 测试基座 —— 组件图：管理前端（独立二进制，可选部署）
+
+Person(user, "平台用户", "压测实验者 / 剧本工程师 / 账号管理员")
+
+Container_Boundary(web, "管理前端（Web UI）") {
+    Component(bff, "BFF 代理", "Rust", "同源 /api 代理到控制面 API，免 CORS，可叠加鉴权")
+    Component(dashboard, "仪表盘", "React", "服务组/模式总览、运行状态")
+    Component(policy_cfg, "策略配置", "React", "默认组 + 组级：模式 / 整形 / 故障 / 治理")
+    Component(group_mgmt, "服务组管理", "React", "组 CRUD、候选剧本、enabled_modes")
+    Component(script_mgmt, "剧本管理", "React", "浏览 / 导入导出 / 候选集")
+    Component(obs_billing, "遥测与计费", "React", "按组/请求查看打点、用量与校准报告")
+}
+
+Container(edge, "统一接入网关", "Rust", "控制面 API（/internal/*）")
+Container(telemetry, "全量打点导出器", "Rust", "遥测与计费数据")
+
+Rel(user, dashboard, "查看总览")
+Rel(user, policy_cfg, "调整策略")
+Rel(user, group_mgmt, "管理服务组")
+Rel(user, script_mgmt, "管理剧本")
+Rel(user, obs_billing, "查看观测与用量")
+Rel(dashboard, bff, "API 调用")
+Rel(policy_cfg, bff, "API 调用")
+Rel(group_mgmt, bff, "API 调用")
+Rel(script_mgmt, bff, "API 调用")
+Rel(obs_billing, bff, "API 调用")
+Rel(bff, edge, "GET/PUT /internal/policy、/internal/groups...", "HTTP")
+Rel(edge, telemetry, "读取遥测 / 计费（查询 API 待补齐）")
+@enduml

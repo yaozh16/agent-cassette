@@ -1,0 +1,34 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title MockLLM 测试基座 —— 组件图：服务组路由与隔离
+
+Person(operator, "测试编排者", "创建/配置服务组，调整组策略与候选剧本")
+Person(agent, "被测 Agent", "绑定组模式端点，一经绑定不再变更")
+
+Container_Boundary(gateway, "统一接入网关") {
+    Component(group_router, "GroupRouter（两级路由）", "Rust", "解析 /groups/<group>/<mode>/... 与 /mode/<mode>/...；group 解析 → mode 分发 → 协议处理器，未命中回落默认组")
+    Component(protocol, "协议处理器", "Rust", "v1/chat/completions（OpenAI 兼容；协议后缀可插拔）")
+    Component(group_api, "服务组控制 API", "Rust", "组 CRUD、组级策略热调、候选剧本管理（/internal/groups...）")
+}
+
+Container(proxy, "真实转发服务", "Rust", "forward / record / mixed 后端")
+Container(replay, "回放引擎", "Rust", "replay 后端，按组策略整形与故障注入")
+Container(script_store, "剧本仓库", "Rust", "全局 master 集 + 各组独立目录")
+Container(recorder, "录制服务", "Rust", "组内录制 → 写组目录并同步回全局")
+Container(telemetry, "全量打点导出", "Rust", "事件带 group 字段，按组聚合分析")
+
+Rel(operator, group_api, "创建组 / 热调策略 / 管理候选剧本")
+Rel(group_api, group_router, "下发组策略与候选集")
+Rel(agent, group_router, "请求组模式端点")
+Rel(group_router, protocol, "协议分发")
+Rel(group_router, proxy, "forward / record / mixed")
+Rel(group_router, replay, "replay")
+Rel(group_router, script_store, "按组候选剧本范围匹配")
+Rel(replay, script_store, "读组剧本")
+Rel(recorder, script_store, "组录制写组目录 + 同步全局")
+Rel(proxy, recorder, "录制轨迹")
+Rel(gateway, telemetry, "上报打点（含 group）")
+@enduml

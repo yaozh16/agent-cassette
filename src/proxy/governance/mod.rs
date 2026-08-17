@@ -23,28 +23,25 @@ pub trait Governance: Send + Sync {
     fn billed_tokens(&self) -> u64 {
         0
     }
-}
-
-/// 初版治理：不限流、不计费（对应 UC-13 初期简化）。
-pub struct NoopGovernance;
-
-impl Governance for NoopGovernance {
-    fn check(&self, _req: &GovernanceRequest) -> Result<()> {
-        Ok(())
-    }
-
-    fn bill(&self, _req: &GovernanceRequest, _tokens: u64) {}
+    /// 运行期替换治理参数（开关 / 速率 / 突发容量）。
+    fn update(&self, cfg: GovernanceConfig) -> Result<()>;
+    fn config(&self) -> GovernanceConfig;
 }
 
 /// 启用治理：令牌桶限流 + 计费统计。
 pub struct TokenBucketGovernance {
+    cfg: std::sync::RwLock<GovernanceConfig>,
     quota: Arc<dyn quota::QuotaLimiter>,
     billing: Arc<billing::BillingCounter>,
 }
 
 impl Governance for TokenBucketGovernance {
     fn check(&self, req: &GovernanceRequest) -> Result<()> {
-        self.quota.check(req.account)
+        if self.cfg.read().map(|c| c.enabled).unwrap_or(false) {
+            self.quota.check(req.account)
+        } else {
+            Ok(())
+        }
     }
 
     fn bill(&self, _req: &GovernanceRequest, tokens: u64) {
@@ -54,15 +51,24 @@ impl Governance for TokenBucketGovernance {
     fn billed_tokens(&self) -> u64 {
         self.billing.total()
     }
+
+    fn update(&self, cfg: GovernanceConfig) -> Result<()> {
+        self.quota.set_params(cfg.rate_per_sec, cfg.burst);
+        *self.cfg.write().map_err(|_| {
+            crate::common::helpers::error::Error::Internal("governance lock poisoned".into())
+        })? = cfg;
+        Ok(())
+    }
+
+    fn config(&self) -> GovernanceConfig {
+        self.cfg.read().map(|c| c.clone()).unwrap_or_default()
+    }
 }
 
 pub fn create_governance(cfg: &GovernanceConfig) -> Arc<dyn Governance> {
-    if cfg.enabled {
-        Arc::new(TokenBucketGovernance {
-            quota: Arc::new(quota::TokenBucketLimiter::new(cfg.rate_per_sec, cfg.burst)),
-            billing: Arc::new(billing::BillingCounter::new()),
-        })
-    } else {
-        Arc::new(NoopGovernance)
-    }
+    Arc::new(TokenBucketGovernance {
+        cfg: std::sync::RwLock::new(cfg.clone()),
+        quota: Arc::new(quota::TokenBucketLimiter::new(cfg.rate_per_sec, cfg.burst)),
+        billing: Arc::new(billing::BillingCounter::new()),
+    })
 }

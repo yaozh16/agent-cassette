@@ -1,9 +1,10 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
 use crate::common::contracts::protocol::{LlmRequest, ToolCall};
 use crate::common::contracts::request::NormalizedRequest;
 use crate::common::contracts::script::Script;
-use crate::common::helpers::error::Result;
+use crate::common::helpers::error::{Error, Result};
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::script_store::ScriptStore;
 
@@ -25,6 +26,8 @@ pub struct ChunkRecord {
 #[derive(Debug, Clone)]
 pub struct Trajectory {
     pub session_id: String,
+    /// 服务组 id（默认组为空字符串）。
+    pub group: String,
     pub provider: String,
     pub model: String,
     pub request: NormalizedRequest,
@@ -42,6 +45,7 @@ pub struct SessionRecorder {
     version: VersionManager,
     store: Arc<dyn ScriptStore>,
     telemetry: RecorderTelemetry,
+    group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
 }
 
 impl SessionRecorder {
@@ -49,6 +53,7 @@ impl SessionRecorder {
         cfg: &RecorderConfig,
         store: Arc<dyn ScriptStore>,
         sink: Arc<dyn TelemetrySink>,
+        group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
     ) -> Result<Arc<dyn SessionRecording>> {
         Ok(Arc::new(Self {
             builder: ScriptBuilder::new(),
@@ -57,10 +62,12 @@ impl SessionRecorder {
             version: VersionManager::new(),
             store,
             telemetry: RecorderTelemetry::new(sink),
+            group_stores,
         }))
     }
 
     async fn record(&self, traj: Trajectory) -> Result<Script> {
+        let group = traj.group.clone();
         let mut script = self.builder.build(&traj)?;
         script = self.trimmer.trim(script)?;
         script = self.formatter.format(script)?;
@@ -70,10 +77,31 @@ impl SessionRecorder {
         self.store.put_script(&script)?;
         self.telemetry.emit(
             "script_produced",
+            &group,
             &traj.session_id,
             &traj.session_id,
             serde_json::json!({ "script_id": script.meta.id, "version": script.meta.version }),
         );
+        if !group.is_empty() {
+            let group_store = self
+                .group_stores
+                .read()
+                .map_err(|_| Error::Internal("group stores lock poisoned".into()))?
+                .get(&group)
+                .cloned();
+            if let Some(store) = group_store {
+                let mut synced = script.clone();
+                synced.meta.version = self.version.next_version(&synced.meta.id, store.as_ref())?;
+                store.put_script(&synced)?;
+                self.telemetry.emit(
+                    "group_script_synced",
+                    &group,
+                    &traj.session_id,
+                    &traj.session_id,
+                    serde_json::json!({ "script_id": synced.meta.id, "version": synced.meta.version }),
+                );
+            }
+        }
         Ok(script)
     }
 }

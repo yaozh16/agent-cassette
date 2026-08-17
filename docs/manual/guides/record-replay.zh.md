@@ -1,0 +1,83 @@
+# 录制与回放
+
+目标：把一次真实 LLM 请求录制成剧本，并在离线情况下确定性回放。
+
+## 前置
+
+服务已按 [快速开始](../quickstart.zh.md) 启动（`config.toml`，provider key 已设置）。
+
+## 1. 录制
+
+录制路径 `/mode/record/...`（默认组）转发真实后端并自动录制。用固定 `x-session-id` 发送请求（便于识别剧本 id）：
+
+```bash
+curl -N http://127.0.0.1:8080/mode/record/v1/chat/completions \
+  -H 'content-type: application/json' -H 'x-session-id: demo-001' \
+  -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
+```
+
+响应结束后检查产物：
+
+```bash
+cat data/scripts/demo-001/v1.json
+```
+
+剧本的 `match_key` 默认是 **prefix**（消息内容拼接）；`chunks[].ts_ms` 记录了逐 chunk 的真实到达时间，供 `recorded` 档保真回放。
+
+## 2. 版本管理
+
+同一 `x-session-id` 再次录制会生成 `v2.json`，回放始终取最新版本：
+
+```bash
+curl -N http://127.0.0.1:8080/mode/record/v1/chat/completions \
+  -H 'content-type: application/json' -H 'x-session-id: demo-001' \
+  -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
+ls data/scripts/demo-001/   # v1.json v2.json
+```
+
+## 3. 回放
+
+回放路径 `/mode/replay/...`，重发相同请求体，此时响应来自本地剧本，不访问真实后端：
+
+```bash
+curl -N http://127.0.0.1:8080/mode/replay/v1/chat/completions \
+  -H 'content-type: application/json' -H 'x-session-id: demo-001' \
+  -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
+```
+
+若返回 `502 no script node matched`：检查剧本是否已落盘、请求内容是否以录制内容开头（prefix 匹配）、是否忘记重启（手工放置的剧本见下）。
+
+## 3.5 服务组回放（可选）
+
+```bash
+curl -X POST http://127.0.0.1:8080/internal/groups \
+  -H 'content-type: application/json' -d '{"id": "demo"}'
+curl -N http://127.0.0.1:8080/groups/demo/replay/v1/chat/completions \
+  -H 'content-type: application/json' \
+  -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
+```
+
+组创建时复制全局剧本集，因此刚创建的组即可回放已录制的剧本；组级行为通过 `/internal/groups/demo/policy` 独立调整。
+
+## 4. 保真回放（recorded 档）
+
+想按录制时的真实节奏回放，把（默认组或组级）策略的 `shaping.mode` 切到 `recorded`；响应内容与时间戳均来自 `v1.json` 的录制数据。
+
+## 5. 手工制作剧本
+
+不需要真实请求也能造剧本：手写 JSON 放入 `data/scripts/<id>/v1.json`（格式见 [API 参考](../api.zh.md#剧本文件格式)），然后**重启服务**（启动时重建索引；运行期缓存不会自动刷新）。
+
+多分支场景可在 `nodes` 里放多个节点：用不同的 `match_key` 区分请求，回放按策略确定性选择（prefix 取最长前缀；structured 取最高分）。`weight` 字段为预留扩展，当前不参与选择。
+
+## 6. 匹配策略
+
+默认 `prefix` 适合"多轮追加内容"的对话：只要请求以剧本内容开头即可命中。需要更严格匹配时改为 `exact`（内容签名完全一致），需要结构化区分（model / 首条 role / 前缀）时改为 `structured`，均可在 `replay.matcher.strategy` 配置。
+
+## 7. 跨 Provider 复用
+
+剧本可在 openai / anthropic / custom 格式间导入导出（库级控制接口，当前版本未暴露 HTTP）。同一剧本配合不同 provider 的 `proxy.provider` 配置即可在另一后端回放。
+
+## 验收
+
+- 录制时遥测出现 `trajectory_recorded` / `script_produced`（见 [观测](../api.zh.md#遥测事件)）
+- 回放两次相同请求，`edge.request` / `replay.match` 事件一致，输出内容相同

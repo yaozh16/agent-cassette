@@ -3,16 +3,19 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post, put};
 use axum::serve::ListenerExt;
 use axum::{Json, Router};
 use tokio::net::TcpListener;
 
 use crate::common::contracts::protocol::LlmRequest;
 use crate::common::helpers::error::Result;
+use crate::control::group::GroupControl;
+use crate::proxy::Governance;
+use crate::telemetry::Ingestor;
 
 pub mod auth;
 pub mod config;
@@ -23,12 +26,18 @@ pub mod telemetry;
 pub mod transport;
 
 pub use config::GatewayConfig;
-pub use router::{BackendContext, BackendStream, LlmBackend, ModeRouter};
+pub use router::{BackendContext, BackendStream, GroupEntry, GroupRouter, LlmBackend};
+
+/// 协议后缀：属协议层（当前仅 OpenAI chat completions），后续按协议扩展。
+const CHAT_COMPLETIONS_PATH: &str = "/v1/chat/completions";
 
 pub struct Gateway {
-    router: Arc<ModeRouter>,
+    router: Arc<GroupRouter>,
+    groups: Arc<GroupControl>,
     auth: Arc<dyn auth::Auth>,
     telemetry: Arc<telemetry::EdgeTelemetry>,
+    governance: Arc<dyn Governance>,
+    telemetry_reader: Arc<Ingestor>,
     listen: String,
     tls_cert: Option<PathBuf>,
     tls_key: Option<PathBuf>,
@@ -37,32 +46,82 @@ pub struct Gateway {
 impl Gateway {
     pub fn new(
         cfg: &GatewayConfig,
-        router: Arc<ModeRouter>,
+        router: Arc<GroupRouter>,
+        groups: Arc<GroupControl>,
         auth: Arc<dyn auth::Auth>,
         telemetry: Arc<telemetry::EdgeTelemetry>,
+        governance: Arc<dyn Governance>,
+        telemetry_reader: Arc<Ingestor>,
     ) -> Self {
         Self {
             router,
+            groups,
             auth,
             telemetry,
+            governance,
+            telemetry_reader,
             listen: cfg.transport.listen_addr.clone(),
             tls_cert: cfg.transport.tls_cert.clone(),
             tls_key: cfg.transport.tls_key.clone(),
         }
     }
 
-    pub fn router(&self) -> &Arc<ModeRouter> {
+    pub fn router(&self) -> &Arc<GroupRouter> {
         &self.router
+    }
+
+    pub fn groups(&self) -> &Arc<GroupControl> {
+        &self.groups
+    }
+
+    pub fn governance(&self) -> &Arc<dyn Governance> {
+        &self.governance
+    }
+
+    pub fn telemetry_reader(&self) -> &Arc<Ingestor> {
+        &self.telemetry_reader
     }
 
     pub async fn serve(self: Arc<Self>) -> Result<()> {
         let app = Router::new()
-            .route("/v1/chat/completions", post(chat))
+            .route(CHAT_COMPLETIONS_PATH, post(chat_bare))
+            .route(
+                &format!("/mode/{{mode}}{CHAT_COMPLETIONS_PATH}"),
+                post(chat_mode),
+            )
+            .route(
+                &format!("/groups/{{group}}/{{mode}}{CHAT_COMPLETIONS_PATH}"),
+                post(chat_group),
+            )
             .route("/healthz", get(health))
             .route(
                 "/internal/policy",
                 get(control::get_policy).put(control::put_policy),
             )
+            .route(
+                "/internal/groups",
+                get(control::list_groups).post(control::create_group),
+            )
+            .route("/internal/groups/new", post(control::create_group))
+            .route(
+                "/internal/groups/{group}/policy",
+                get(control::get_group_policy).put(control::put_group_policy),
+            )
+            .route(
+                "/internal/groups/{group}/scripts",
+                get(control::get_group_scripts).put(control::put_group_scripts),
+            )
+            .route(
+                "/internal/groups/{group}/modes",
+                put(control::put_group_modes),
+            )
+            .route("/internal/groups/{group}", delete(control::delete_group))
+            .route(
+                "/internal/governance",
+                get(control::get_governance).put(control::put_governance),
+            )
+            .route("/internal/billing", get(control::get_billing))
+            .route("/internal/telemetry", get(control::get_telemetry))
             .route("/internal/calibration", get(control::get_calibration))
             .with_state(Arc::clone(&self));
         let listener = TcpListener::bind(&self.listen).await?;
@@ -81,11 +140,60 @@ impl Gateway {
     }
 }
 
-async fn chat(
+/// 默认组 + 策略默认模式（旧裸路径兼容别名）。
+async fn chat_bare(
     State(gw): State<Arc<Gateway>>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
+    let entry = gw.router.default_entry();
+    let mode = entry
+        .policy
+        .read()
+        .map(|p| p.mode.as_str().to_string())
+        .unwrap_or_else(|_| "replay".to_string());
+    handle_chat(&gw, &entry, &mode, "", headers, body).await
+}
+
+/// 默认组显式模式路径：/mode/<mode>/v1/chat/completions
+async fn chat_mode(
+    State(gw): State<Arc<Gateway>>,
+    Path(mode): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let entry = gw.router.default_entry();
+    handle_chat(&gw, &entry, &mode, "", headers, body).await
+}
+
+/// 服务组模式路径：/groups/<group>/<mode>/v1/chat/completions
+async fn chat_group(
+    State(gw): State<Arc<Gateway>>,
+    Path((group, mode)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    match gw.router.get(&group) {
+        Some(entry) => handle_chat(&gw, &entry, &mode, &group, headers, body).await,
+        None => (StatusCode::NOT_FOUND, format!("group {group} not found")).into_response(),
+    }
+}
+
+async fn handle_chat(
+    gw: &Arc<Gateway>,
+    entry: &Arc<GroupEntry>,
+    mode: &str,
+    group: &str,
+    headers: HeaderMap,
+    body: serde_json::Value,
+) -> Response {
+    if !entry.mode_enabled(mode) {
+        return (
+            StatusCode::NOT_FOUND,
+            format!("mode {mode} disabled for group {}", entry.id),
+        )
+            .into_response();
+    }
     let req: LlmRequest = match serde_json::from_value(body.clone()) {
         Ok(r) => r,
         Err(e) => {
@@ -108,24 +216,38 @@ async fn chat(
             ttft_ms: header_u32(&headers, "x-mockllm-ttft-ms"),
             tpot_ms: header_u32(&headers, "x-mockllm-tpot-ms"),
         },
+        group: group.to_string(),
+        force_recording: mode == "record",
     };
+    let group_label = if group.is_empty() { "default" } else { group };
     gw.telemetry.emit(
         "edge.request",
+        group_label,
         &session_id,
         &request_id,
-        serde_json::json!({ "mode": format!("{:?}", gw.router.mode()) }),
+        serde_json::json!({ "mode": mode }),
     );
 
-    match gw.router.route(ctx.clone(), req, body).await {
+    let backend = match gw.router.backend(entry, mode) {
+        Ok(b) => b,
+        Err(e) => return (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    };
+    match backend.stream(ctx.clone(), req, body).await {
         Ok(stream) => protocol::sse::to_sse_response(stream.events).into_response(),
         Err(e) => {
             gw.telemetry.emit(
                 "edge.error",
+                group_label,
                 &session_id,
                 &request_id,
                 serde_json::json!({ "error": e.to_string() }),
             );
-            (StatusCode::BAD_GATEWAY, e.to_string()).into_response()
+            match e {
+                crate::common::helpers::error::Error::Invalid(msg) => {
+                    (StatusCode::BAD_REQUEST, msg).into_response()
+                }
+                other => (StatusCode::BAD_GATEWAY, other.to_string()).into_response(),
+            }
         }
     }
 }

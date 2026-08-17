@@ -1,6 +1,7 @@
 //! 录制与剧本生产服务。
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
 
@@ -34,7 +35,8 @@ pub fn create_recorder(
     cfg: &RecorderConfig,
     store: Arc<dyn ScriptStore>,
     sink: Arc<dyn TelemetrySink>,
+    group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
 ) -> Result<Arc<dyn SessionRecording>> {
-    let recorder = session::SessionRecorder::new(cfg, store, sink)?;
+    let recorder = session::SessionRecorder::new(cfg, store, sink, group_stores)?;
     Ok(recorder)
 }

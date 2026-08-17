@@ -1,0 +1,176 @@
+# API 参考
+
+## HTTP 端点
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/mode/<mode>/v1/chat/completions` | 默认组模式端点（mode = forward / record / replay / mixed） |
+| POST | `/groups/<group>/<mode>/v1/chat/completions` | 服务组模式端点（同上，按组隔离） |
+| POST | `/v1/chat/completions` | 兼容别名：默认组 + 策略默认模式 |
+| GET | `/healthz` | 健康检查，返回 `ok` |
+| GET | `/internal/policy` | 查看默认组运行策略 |
+| PUT | `/internal/policy` | 热更新默认组策略（全量替换，缺省字段回落默认值） |
+| GET | `/internal/groups` | 服务组列表（含默认组） |
+| POST | `/internal/groups` | 创建服务组（复制全局剧本集；可选 `id`） |
+| GET/PUT | `/internal/groups/{group}/policy` | 组级策略查看 / 热更新 |
+| GET/PUT | `/internal/groups/{group}/scripts` | 组候选剧本查看 / 设置（空 = 全部可用） |
+| PUT | `/internal/groups/{group}/modes` | 运行期更新组启用模式集合 |
+| DELETE | `/internal/groups/{group}` | 删除服务组（不影响全局剧本） |
+| GET/PUT | `/internal/governance` | 治理参数查看 / 热更新（enabled / rate_per_sec / burst） |
+| GET | `/internal/billing` | 计费累计 token 与治理配置 |
+| GET | `/internal/telemetry?limit=N` | 最近 N 条遥测事件（默认 100，上限 1024） |
+| GET | `/internal/calibration` | 定时精度自校准报告 |
+
+## LLM 端点
+
+请求体为 OpenAI chat completions 格式（路径中的 mode 决定行为：record = 转发并录制），核心字段：
+
+```json
+{
+  "model": "GLM-5.2",
+  "messages": [{"role": "user", "content": "你好"}],
+  "stream": true
+}
+```
+
+响应为 SSE 流：每行 `data: {chunk}`，结束标记 `data: [DONE]`。
+
+### 请求头
+
+| 头 | 说明 |
+|---|---|
+| `x-session-id` | 会话 id。录制时作为剧本 id；缺省自动生成 UUID |
+| `x-mockllm-ttft-ms` | 逐流覆盖首 chunk 延迟（整形 override） |
+| `x-mockllm-tpot-ms` | 逐流覆盖逐 chunk 间隔（整形 override） |
+
+### 错误
+
+- `400`：请求体非法 / 被限流
+- `401`：鉴权失败（预留，当前版本不校验）
+- `404`：模式未启用（`enabled_modes`）或服务组不存在
+- `502`：回放无匹配剧本（`no script node matched`）或真实 Provider 转发失败
+
+## 运行策略
+
+`GET/PUT /internal/policy` 操作**默认组**；服务组用 `GET/PUT /internal/groups/<id>/policy`。策略 JSON 结构相同（`PUT` 为全量替换，未给出的字段使用默认值）：
+
+```json
+{
+  "mode": "replay",
+  "seed": 42,
+  "shaping": {
+    "mode": "direct",
+    "direct": {"ttft_ms": 50, "tpot_ms": 20}
+  },
+  "fault": {
+    "enabled": false,
+    "heavy_tail_ms": 0,
+    "heavy_tail_prob": 0.0,
+    "mid_stream_after": null,
+    "reset_after": null,
+    "error_code": null
+  },
+  "proxy": {"recording": false}
+}
+```
+
+字段含义：
+
+| 字段 | 说明 |
+|---|---|
+| `mode` | 默认组别名路径使用的模式：`forward` / `replay` / `mixed` |
+| `seed` | 扰动随机种子 |
+| `shaping.mode` | `direct` / `model` / `recorded` |
+| `shaping.direct` | direct 档参数（`ttft_ms` / `tpot_ms`） |
+| `fault` | 故障注入参数（同配置节，见 [配置参考](configuration.zh.md#replayfault)） |
+| `proxy.recording` | 转发时是否录制 |
+| `matcher` | 匹配策略覆盖：`exact` / `prefix` / `max_match` / `structured`，缺省用启动配置 |
+| `model` | model 档整形参数覆盖：`ttft_ms` / `tpot_ms` / `queue_limit` / `cache_hit_rate` / `tokens_per_ms` / `pd_separated`，缺省用启动配置 |
+
+## 校准报告
+
+`GET /internal/calibration` 返回：
+
+```json
+{
+  "samples": 50,
+  "mean_error_ms": 0.31,
+  "p99_error_ms": 1.02,
+  "max_error_ms": 1.31
+}
+```
+
+## 剧本文件格式
+
+剧本存储在 `script_store.root`（默认 `data/scripts/`），路径 `<root>/<id>/v<版本>.json`：
+
+```json
+{
+  "meta": {
+    "id": "demo-001",
+    "name": "dashscope GLM-5.2",
+    "version": 1,
+    "created_at_us": 1720000000000000,
+    "source_session": "demo-001",
+    "provider": "dashscope",
+    "model": "GLM-5.2",
+    "tags": []
+  },
+  "nodes": [
+    {
+      "match_key": {"type": "prefix", "value": "用一句话介绍你自己"},
+      "response": {
+        "chunks": [
+          {"delta": "你好", "ts_ms": 0},
+          {"delta": "，我是 AgentCassette。", "ts_ms": 20}
+        ],
+        "ttft_ms": 10,
+        "tpot_ms": 20,
+        "finish_reason": "stop"
+      },
+      "weight": 1.0
+    }
+  ],
+  "request_raw": null
+}
+```
+
+### match_key 三种形态
+
+```json
+{"type": "exact", "value": "完整内容签名"}
+{"type": "prefix", "value": "内容前缀"}
+{"type": "structured", "value": {"model": "GLM-5.2", "first_role": "user", "prefix": "可选前缀"}}
+```
+
+内容签名为所有消息 `content` 的拼接。多个节点可共存（如不同分支），回放按策略选节点（默认 prefix 策略按最长前缀命中；structured 按得分最高命中）。`weight` 字段为预留扩展，当前版本不参与选择。
+
+### 版本
+
+- 录制时按 id 自动递增版本（v1 → v2），回放始终取最新版本
+- 手工放置剧本：把 `v1.json` 放入 `<root>/<id>/` 后重启服务（启动时重建索引）
+- 跨 Provider 导入导出（openai / anthropic / custom 格式）为库级控制接口，当前版本未暴露 HTTP，属预留能力
+
+## 遥测事件
+
+遥测为 NDJSON，每行一个事件，统一结构：
+
+```json
+{"ts_us": 1720000000000000, "session_id": "demo-001", "request_id": "uuid", "container": "replay", "kind": "replay.chunk", "detail": {"chunk_index": 0, "delay_ms": 50}}
+```
+
+事件清单：
+
+事件统一带 `group` 字段（默认组为 `default`），可按组聚合：
+
+| container | kind | detail 关键字段 |
+|---|---|---|
+| gateway | `edge.request` | `mode`（当前模式） |
+| gateway | `edge.error` | `error`（错误信息） |
+| replay | `replay.match` | `script` / `node` / `reset_after` |
+| replay | `replay.chunk` | `chunk_index` / `delay_ms` |
+| replay | `replay.reset` | `after`（断流位置） |
+| proxy | `trajectory_recorded` | `script_id` / `version` |
+| recorder | `script_produced` | `script_id` / `version` |
+
+按 `request_id` 关联即可还原一次请求的完整轨迹（匹配、逐 chunk 延迟、断流、录制产物），分析示例见 [观测指南](guides/observability.zh.md)。

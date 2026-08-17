@@ -6,28 +6,30 @@ use crate::common::helpers::error::Result;
 /// 账户限流。
 pub trait QuotaLimiter: Send + Sync {
     fn check(&self, account: &str) -> Result<()>;
+    /// 运行期调整令牌桶参数（速率与突发容量）。
+    fn set_params(&self, rate_per_sec: u64, burst: u64);
 }
 
 struct BucketState {
     tokens: f64,
     last: Instant,
+    rate: f64,
+    capacity: f64,
 }
 
 /// 令牌桶限流：按速率补充令牌、突发容量封顶。
 pub struct TokenBucketLimiter {
-    rate: f64,
-    capacity: f64,
     state: Mutex<BucketState>,
 }
 
 impl TokenBucketLimiter {
     pub fn new(rate_per_sec: u64, burst: u64) -> Self {
         Self {
-            rate: rate_per_sec as f64,
-            capacity: burst as f64,
             state: Mutex::new(BucketState {
                 tokens: burst as f64,
                 last: Instant::now(),
+                rate: rate_per_sec as f64,
+                capacity: burst as f64,
             }),
         }
     }
@@ -39,7 +41,7 @@ impl TokenBucketLimiter {
         let now = Instant::now();
         let elapsed = now.duration_since(state.last).as_secs_f64();
         state.last = now;
-        state.tokens = (state.tokens + elapsed * self.rate).min(self.capacity);
+        state.tokens = (state.tokens + elapsed * state.rate).min(state.capacity);
         if state.tokens >= 1.0 {
             state.tokens -= 1.0;
             true
@@ -59,6 +61,14 @@ impl QuotaLimiter for TokenBucketLimiter {
             ))
         }
     }
+
+    fn set_params(&self, rate_per_sec: u64, burst: u64) {
+        if let Ok(mut state) = self.state.lock() {
+            state.rate = rate_per_sec as f64;
+            state.capacity = burst as f64;
+            state.tokens = state.tokens.min(burst as f64);
+        }
+    }
 }
 
 pub struct NoopQuota;
@@ -67,4 +77,6 @@ impl QuotaLimiter for NoopQuota {
     fn check(&self, _account: &str) -> Result<()> {
         Ok(())
     }
+
+    fn set_params(&self, _rate_per_sec: u64, _burst: u64) {}
 }

@@ -76,6 +76,19 @@
   - 账号池与治理（低优先级，初期单账号/静态配置）——Team D
 - **出口条件（e2e）**：UC-10~13 各自容器级回归通过。
 
+### Iteration 5（M4）：服务组与多组隔离
+
+- **目标**：模式以路径共存、服务组提供配置 / 剧本隔离，支撑同进程多 cohort 并行对照（UC-14/15）。
+- **入口**：Iteration 1~4 链路与动态控制面稳定。
+- **步骤与并行性**：
+  1. [串行] 端点路径契约：`/mode/<mode>/<protocol-suffix>` 与 `/groups/<group>/<mode>/<protocol-suffix>`，协议后缀与协议层绑定（当前 `v1/chat/completions`）——Team A
+  2. [依赖 1] gateway 两级路由改造：group 解析 → mode 分发 → 协议处理器；GroupRegistry 取代全局单例——Team A
+  3. [与 2 可并行] control/group：组 CRUD、组级策略热调、组剧本候选管理 API——Team D
+  4. [与 2/3 可并行] script_store 多根支持：组目录（创建复制全局）+ 全局 master；录制组→全局同步——Team B
+  5. [并行] 遥测事件增加 group 字段（默认组为 default）——Team D
+  6. [并行] 模式启用开关（`gateway.router.enabled_modes`，未启用路径 404）——Team A
+- **出口条件（e2e）**：同端口两组以不同模式并存互不影响；组级热调参隔离生效；组内录制同步回全局；组删除后全局剧本完好。
+
 ## 4. 并行性判断规则（粗略）
 
 - **可并行**：不同容器、仅依赖已冻结接口的工作；同一迭代内各队可同时开工。
@@ -92,6 +105,7 @@
 | I2 | M2 | UC-05~07 | replay、gateway、telemetry | 中 |
 | I3 | M3 | UC-08/09 | control/runtime、gateway、proxy、replay | 中 |
 | I4 | M3 | UC-10~13 | proxy、recorder、control/account、telemetry | 高（独立并行） |
+| I5 | M4 | UC-14/15 | control/group、gateway、script_store、recorder、telemetry | 中 |
 
 ## 6. 风险与对策
 

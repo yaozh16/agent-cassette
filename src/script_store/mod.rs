@@ -7,10 +7,12 @@ use crate::common::helpers::error::Result;
 
 pub mod config;
 pub mod file_store;
+pub mod grouped;
 pub mod meta;
 
 pub use config::*;
 pub use file_store::*;
+pub use grouped::*;
 pub use meta::*;
 
 pub trait ScriptStore: Send + Sync {

@@ -1,0 +1,72 @@
+# 部署
+
+## 构建与运行
+
+```bash
+cargo build --release
+./target/release/agent-cassette /path/to/config.toml
+```
+
+配置文件路径是唯一启动参数（缺省 `config.toml`）。
+
+## systemd 示例
+
+```ini
+[Unit]
+Description=AgentCassette
+After=network.target
+
+[Service]
+ExecStart=/opt/agent-cassette/bin/agent-cassette /etc/agent-cassette/config.toml
+Environment=DASHSCOPE_API_KEY=...
+WorkingDirectory=/var/lib/agent-cassette
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+## TLS
+
+同时配置 `gateway.transport.tls_cert` 与 `tls_key` 即启用 HTTPS：
+
+```toml
+[gateway.transport]
+listen_addr = "0.0.0.0:8443"
+tls_cert = "certs/server.crt"
+tls_key = "certs/server.key"
+```
+
+生产环境建议使用受信 CA 签发的证书；自签证书仅用于内网/测试。
+
+## 日志
+
+通过 `RUST_LOG` 控制日志级别（默认 `info`）：
+
+```bash
+RUST_LOG=debug ./target/release/agent-cassette config.toml
+```
+
+遥测（结构化事件）走 NDJSON 文件，与日志相互独立。
+
+## 数据目录
+
+- 剧本：`script_store.root`（默认 `data/scripts/`），结构与剧本文件格式见 [API 参考](../api.zh.md#剧本文件格式)
+- 遥测：`telemetry.export_path`（默认 `data/telemetry.ndjson`）
+
+备份 / 迁移只需拷贝这两个目录；恢复后重启即可（启动时重建剧本索引）。
+
+## 多实例注意事项
+
+- 剧本目录**共享**时：索引按启动时的文件重建，多实例同时写入需外部协调（当前版本无文件锁）
+- 时钟对齐：跨实例的 `ts_us` 以本机时钟为准，当前版本不做跨实例时钟对齐，对比不同实例的事件前需自行校正
+- 无状态数据面：转发 / 回放本身无共享状态，多实例可水平扩展，共享剧本目录即可
+
+## 性能
+
+release 构建 + 0 整形下，首 chunk 框架开销 p99 ≈ 1ms、50 并发吞吐 ≈ 739 req/s。复现方式与完整指标见 [README](../../README.md#性能指标release-构建实测)。
+
+## 安全提示
+
+- API Key 一律通过环境变量注入，不写入配置文件
+- 对外暴露前建议启用 TLS 并部署在受控网络；鉴权能力当前为预留状态

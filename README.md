@@ -1,7 +1,13 @@
 # AgentCassette
 
 > 面向 Agent 集群负载测试的 MockLLM 测试基座：把 LLM 从不可控的外部依赖，变成精确可控、可编程的实验变量。
+>
 > A controllable MockLLM test base for agent cluster load testing — a unified LLM endpoint that forwards, records, replays, shapes, and perturbs traffic.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/images/agent-cassette-cover.svg">
+  <img alt="AgentCassette 架构总览：SUT → 统一网关 → 核心能力 / 运行模式 / 数据与外部依赖" src="assets/images/agent-cassette-cover.dark.svg" width="100%">
+</picture>
 
 ## 核心能力
 
@@ -37,6 +43,24 @@ export DASHSCOPE_API_KEY=your_key   # 自建推理后端，也可换用其它 Op
 ```
 
 默认配置 [config.example.toml](config.example.toml) 已内置 dashscope（自建推理后端）预设，切换 provider 只需修改 `proxy.provider` 段。
+
+## 管理前端（可选部署）
+
+独立二进制 `agent-cassette-web`（Rust BFF 托管 React 界面），与核心进程分离、可选择性部署：
+
+```bash
+# 构建 UI（首次）
+cd web/ui && npm install && npm run build && cd ..
+# 构建并启动（默认代理 http://127.0.0.1:8080，监听 127.0.0.1:8081）
+cargo build --release -p agent-cassette-web
+AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web
+```
+
+浏览器打开 `http://127.0.0.1:8081` 即可管理服务组、策略、治理与遥测。前端只经控制面 API 交互，不含数据面逻辑。
+
+## 使用手册
+
+使用文档入口：[docs/manual/README.md](docs/manual/README.md)——快速开始 / 核心概念 / 配置参考 / API 参考 / 操作指南 / 故障排查。
 
 ## 文档入口
 

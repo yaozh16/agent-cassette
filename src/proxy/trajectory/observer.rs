@@ -63,6 +63,7 @@ impl TrajectoryObserver {
         });
         Trajectory {
             session_id: self.session_id,
+            group: String::new(),
             provider: self.provider,
             model: self.model,
             request: self.request,

@@ -1,27 +1,179 @@
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 
+use crate::control::group::CreateGroupRequest;
 use crate::control::runtime::policy::RuntimePolicy;
+use crate::proxy::governance::GovernanceConfig;
 use crate::replay::calibrate::{run_timing_calibration, CalibrationConfig};
 
 use super::super::Gateway;
 
+/// 默认组策略快照（兼容旧 /internal/policy）。
 pub async fn get_policy(State(gw): State<Arc<Gateway>>) -> Response {
-    Json(gw.router().policy_snapshot()).into_response()
+    let entry = gw.router().default_entry();
+    let snapshot = entry.policy.read().map(|p| p.clone());
+    match snapshot {
+        Ok(p) => Json(p.clone()).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
 }
 
+/// 默认组策略热更新（兼容旧 /internal/policy）。
 pub async fn put_policy(
     State(gw): State<Arc<Gateway>>,
     Json(policy): Json<RuntimePolicy>,
 ) -> Response {
-    match gw.router().set_policy(policy) {
+    let entry = gw.router().default_entry();
+    let result = entry.policy.write().map(|mut guard| {
+        *guard = policy;
+    });
+    match result {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn list_groups(State(gw): State<Arc<Gateway>>) -> Response {
+    match gw.groups().list() {
+        Ok(groups) => Json(groups).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+pub async fn create_group(
+    State(gw): State<Arc<Gateway>>,
+    Json(req): Json<CreateGroupRequest>,
+) -> Response {
+    match gw.groups().create(req.id, &req.config) {
+        Ok(entry) => (
+            StatusCode::CREATED,
+            Json(serde_json::json!({
+                "id": entry.id,
+                "enabled_modes": entry.modes(),
+            })),
+        )
+            .into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn delete_group(State(gw): State<Arc<Gateway>>, Path(group): Path<String>) -> Response {
+    match gw.groups().delete(&group) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    }
+}
+
+pub async fn get_group_policy(
+    State(gw): State<Arc<Gateway>>,
+    Path(group): Path<String>,
+) -> Response {
+    match gw.groups().get_policy(&group) {
+        Ok(policy) => Json(policy).into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    }
+}
+
+pub async fn put_group_policy(
+    State(gw): State<Arc<Gateway>>,
+    Path(group): Path<String>,
+    Json(policy): Json<RuntimePolicy>,
+) -> Response {
+    match gw.groups().put_policy(&group, policy) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
+}
+
+#[derive(serde::Deserialize)]
+pub struct CandidatesRequest {
+    #[serde(default)]
+    candidates: Vec<String>,
+}
+
+pub async fn get_group_scripts(
+    State(gw): State<Arc<Gateway>>,
+    Path(group): Path<String>,
+) -> Response {
+    match gw.groups().get_candidates(&group) {
+        Ok(candidates) => Json(serde_json::json!({
+            "group": group,
+            "candidates": candidates,
+        }))
+        .into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    }
+}
+
+pub async fn put_group_scripts(
+    State(gw): State<Arc<Gateway>>,
+    Path(group): Path<String>,
+    Json(req): Json<CandidatesRequest>,
+) -> Response {
+    match gw.groups().put_candidates(&group, req.candidates) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct ModesRequest {
+    #[serde(default)]
+    enabled_modes: Vec<String>,
+}
+
+pub async fn put_group_modes(
+    State(gw): State<Arc<Gateway>>,
+    Path(group): Path<String>,
+    Json(req): Json<ModesRequest>,
+) -> Response {
+    match gw.groups().put_modes(&group, req.enabled_modes) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn get_governance(State(gw): State<Arc<Gateway>>) -> Response {
+    Json(gw.governance().config()).into_response()
+}
+
+pub async fn put_governance(
+    State(gw): State<Arc<Gateway>>,
+    Json(cfg): Json<GovernanceConfig>,
+) -> Response {
+    match gw.governance().update(cfg) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+pub async fn get_billing(State(gw): State<Arc<Gateway>>) -> Response {
+    Json(serde_json::json!({
+        "billed_tokens": gw.governance().billed_tokens(),
+        "config": gw.governance().config(),
+    }))
+    .into_response()
+}
+
+#[derive(serde::Deserialize)]
+pub struct TelemetryQuery {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+pub async fn get_telemetry(
+    State(gw): State<Arc<Gateway>>,
+    Query(query): Query<TelemetryQuery>,
+) -> Response {
+    Json(
+        gw.telemetry_reader()
+            .recent_events(query.limit.unwrap_or(100)),
+    )
+    .into_response()
 }
 
 /// 运行一次自校准（FR-14），返回定时误差报告。

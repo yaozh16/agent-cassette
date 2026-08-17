@@ -2,7 +2,7 @@
 
 >本文档：C4 DSL 图表清单与索引（puml 源文件 + png 渲染产物）。边界：仅记录生成结果与文件位置，图表语义以对应 puml 源文件为准。
 
-生成时间: 2026-08-17 01:56:00
+生成时间: 2026-08-17 13:10:00
 
 ## 图表列表
 
@@ -71,3 +71,15 @@
 - 图片: ![03-component-06-recorder.zh.png](03-component-06-recorder.zh.png)
 
 - PlantUML: [`03-component-06-recorder.zh.puml`](03-component-06-recorder.zh.puml)
+
+### 03-component-09-service-group.zh
+
+- 图片: ![03-component-09-service-group.zh.png](03-component-09-service-group.zh.png)
+
+- PlantUML: [`03-component-09-service-group.zh.puml`](03-component-09-service-group.zh.puml)
+
+### 03-component-10-web-ui.zh
+
+- 图片: ![03-component-10-web-ui.zh.png](03-component-10-web-ui.zh.png)
+
+- PlantUML: [`03-component-10-web-ui.zh.puml`](03-component-10-web-ui.zh.puml)

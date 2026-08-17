@@ -31,6 +31,12 @@ pub struct ForwardRouter {
 }
 
 impl ForwardRouter {
+    pub fn governance(&self) -> Arc<dyn Governance> {
+        Arc::clone(&self.governance)
+    }
+}
+
+impl ForwardRouter {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         _cfg: &ForwardConfig,
@@ -56,10 +62,13 @@ impl ForwardRouter {
         &self,
         session_id: &str,
         request_id: &str,
+        group: &str,
+        force_recording: bool,
         body: serde_json::Value,
     ) -> Result<ForwardStream> {
         let session_id = session_id.to_string();
         let request_id = request_id.to_string();
+        let group = group.to_string();
         let account = self.account.select()?;
         self.governance.check(&GovernanceRequest {
             session_id: &session_id,
@@ -86,7 +95,8 @@ impl ForwardRouter {
             .policy
             .read()
             .map(|p| p.proxy.recording)
-            .unwrap_or(false);
+            .unwrap_or(false)
+            || force_recording;
         let recorder = if recording {
             self.recorder.clone()
         } else {
@@ -125,11 +135,13 @@ impl ForwardRouter {
                 (total_chars / 4) as u64,
             );
             if let Some(rec) = recorder {
-                let traj = observer.finish();
+                let mut traj = observer.finish();
+                traj.group = group.clone();
                 match rec.record_trajectory(traj).await {
                     Ok(script) => {
                         telemetry.emit(
                             "trajectory_recorded",
+                            &group,
                             &session_id,
                             &request_id,
                             serde_json::json!({ "script_id": script.meta.id, "version": script.meta.version }),

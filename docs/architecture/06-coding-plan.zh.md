@@ -8,12 +8,12 @@
 
 | 顺序 | 文档 | 内容概要 | 必须掌握的信息 |
 |---|---|---|---|
-| 1 | [01-project_target.zh.md](01-project_target.zh.md) | 项目目标、S1/S2/S3 场景、FR-01~14、质量/性能需求、约束 | 核心约束：测量有效性第一、无状态匹配与 Agent 零侵入、数据面打点一次做对、范围边界（负载发生器由外部控制面承担） |
+| 1 | [01-project_target.zh.md](01-project_target.zh.md) | 项目目标、S1/S2/S3 场景、FR-01~15、质量/性能需求、约束 | 核心约束：测量有效性第一、无状态匹配与 Agent 零侵入、数据面打点一次做对、范围边界（负载发生器由外部控制面承担） |
 | 2 | [02-C4-graphs.zh.md](02-C4-graphs.zh.md) | C4 架构图索引页 | 先建立 Context/Container 两层全局视图，再进入组件层 |
 | 3 | [02-c4-graphs/README.md](02-c4-graphs/README.md) 及目录下**全部** puml/png | 8 个容器的组件图 + 回放延迟整形子图（`03-component-05-replay-01-latency-schedule`） | 自己负责的容器内部组件、对外依赖与相邻容器关系；回放整形器内部模型 |
 | 4 | [03-code-layout-design.zh.md](03-code-layout-design.zh.md) | `src/` 布局、模块与目录映射、config 组装、测试约定 | 每个目录对应一个模块；mod.rs/lib.rs 仅声明导出；config 嵌套不扁平化；测试最小单元是 container 功能 |
-| 5 | [04-usecases.zh.md](04-usecases.zh.md) | 用例 UC-01~13、里程碑 M1/M2/M3 | 本迭代对应的 UC、依赖链与验收条件 |
-| 6 | [05-roadmap.zh.md](05-roadmap.zh.md) | 迭代 I0~I4、团队分工、并行性判断、Provider 连接配置 | 本团队所属迭代、接口冻结节点、deepseek/dashscope 预设（环境变量已就绪） |
+| 5 | [04-usecases.zh.md](04-usecases.zh.md) | 用例 UC-01~15、里程碑 M1~M4 | 本迭代对应的 UC、依赖链与验收条件 |
+| 6 | [05-roadmap.zh.md](05-roadmap.zh.md) | 迭代 I0~I5、团队分工、并行性判断、Provider 连接配置 | 本团队所属迭代、接口冻结节点、deepseek/dashscope 预设（环境变量已就绪） |
 
 ### 阅读自检（逐条确认）
 
@@ -30,8 +30,8 @@
 - [ ] 已通读 01-project_target.zh.md：能复述核心约束（测量有效性、无状态匹配与 Agent 零侵入、数据面打点一次做对、范围边界）
 - [ ] 已通读 02-C4-graphs.zh.md 与 02-c4-graphs/ 下全部组件图（含延迟整形子图）：能画出自己负责容器的组件图
 - [ ] 已通读 03-code-layout-design.zh.md：能指出自己的模块对应目录，及接口 / config / factory 形态
-- [ ] 已通读 04-usecases.zh.md：能复述本迭代对应的 UC 及其验收条件
-- [ ] 已通读 05-roadmap.zh.md：能说出本迭代接口冻结节点与 provider 预设（deepseek / dashscope）
+- [ ] 已通读 04-usecases.zh.md：能复述本迭代对应的 UC（UC-01~15）及其验收条件
+- [ ] 已通读 05-roadmap.zh.md：能说出本迭代（I0~I5）接口冻结节点与 provider 预设（deepseek / dashscope）
 - [ ] 已确认遵守第 1 节编码约定与 AGENTS.md（目录=模块、container 级 e2e 无 Mock、`cargo build --release`、commit 规范）
 
 ## 1. 编码约定核对清单（引用 AGENTS.md / 03-code-layout）
@@ -53,6 +53,7 @@
 | I2 | M2 回放压测 | UC-05~07 | replay、gateway、telemetry | C/A/D | ≥1,000 并发确定性回放，定时误差自度量 |
 | I3 | M3 动态控制面与模型化整形 | UC-08/09 | control/runtime、gateway、proxy、replay | D/A/C | 热调参不断流；负载感知整形生效 |
 | I4 | M3 进阶闭环 | UC-10~13 | proxy、recorder、control/account、telemetry | A/B/D | UC-10~13 各自容器级回归通过 |
+| I5 | M4 服务组隔离 | UC-14/15 | control/group、gateway、script_store、recorder、telemetry | D/A/B | 同端口多组以不同模式并存、组级热调隔离、组录制同步回全局、删除组不伤全局 |
 
 ## 3. 每个迭代的标准工作流
 

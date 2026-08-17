@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
@@ -5,6 +6,7 @@ use async_trait::async_trait;
 use agent_cassette::common::helpers::error::Result;
 use agent_cassette::common::telemetry::sink::TelemetrySink;
 use agent_cassette::control::account::vault::create_vault;
+use agent_cassette::control::group::{GroupControl, ServiceGroupConfig};
 use agent_cassette::control::runtime::policy::{
     DirectShapePolicy, FaultPolicy, ProxyPolicy, RuntimePolicy, ShapingPolicy,
 };
@@ -12,14 +14,15 @@ use agent_cassette::control::{
     create_account_control, create_runtime_control, create_script_control,
 };
 use agent_cassette::gateway::auth::create_auth;
-use agent_cassette::gateway::router::mixed::MixedBackend;
-use agent_cassette::gateway::router::{BackendContext, BackendStream, LlmBackend};
+use agent_cassette::gateway::router::{
+    BackendContext, BackendStream, GroupEntry, GroupRouter, LlmBackend,
+};
 use agent_cassette::gateway::telemetry::EdgeTelemetry;
-use agent_cassette::gateway::{Gateway, GatewayConfig, ModeRouter};
+use agent_cassette::gateway::{Gateway, GatewayConfig};
 use agent_cassette::proxy::{create_proxy, Proxy, ProxyConfig};
 use agent_cassette::recorder::{create_recorder, RecorderConfig, SessionRecording};
 use agent_cassette::replay::{create_replay, ReplayConfig};
-use agent_cassette::script_store::{create_store, ScriptStoreConfig};
+use agent_cassette::script_store::{create_store, ScriptStore, ScriptStoreConfig};
 use agent_cassette::telemetry::{start_telemetry, TelemetryConfig};
 
 #[derive(Debug, serde::Deserialize)]
@@ -31,6 +34,8 @@ struct AppConfig {
     script_store: ScriptStoreConfig,
     control: agent_cassette::control::ControlConfig,
     telemetry: TelemetryConfig,
+    #[serde(default)]
+    service_groups: HashMap<String, ServiceGroupConfig>,
 }
 
 #[tokio::main]
@@ -55,9 +60,17 @@ async fn main() -> Result<()> {
     // 剧本仓库
     let store = create_store(&cfg.script_store)?;
 
+    // 服务组剧本仓库注册表（组录制同步回全局的写入目标）
+    let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+
     // 录制（proxy 录制模式的消费端）
-    let recorder: Arc<dyn SessionRecording> =
-        create_recorder(&cfg.recorder, store.clone(), sink.clone())?;
+    let recorder: Arc<dyn SessionRecording> = create_recorder(
+        &cfg.recorder,
+        store.clone(),
+        sink.clone(),
+        group_stores.clone(),
+    )?;
 
     // 运行策略（控制面与数据面共享）
     let policy_handle = Arc::new(RwLock::new(RuntimePolicy {
@@ -81,6 +94,8 @@ async fn main() -> Result<()> {
         proxy: ProxyPolicy {
             recording: cfg.proxy.forward.recording,
         },
+        matcher: None,
+        model: None,
     }));
 
     // 真实转发
@@ -99,19 +114,28 @@ async fn main() -> Result<()> {
         sink.clone(),
     )?;
 
-    // 模式路由：转发后端包装 proxy，混合后端叠加整形，回放后端为 ReplayEngine
+    // 服务组两级路由：默认组 + 模式路径；混合后端按组策略实时构造
+    let governance = proxy.governance();
     let forward_backend: Arc<dyn LlmBackend> = Arc::new(ForwardBackend { proxy });
-    let mixed_backend: Arc<dyn LlmBackend> = Arc::new(MixedBackend::new(
-        forward_backend.clone(),
-        policy_handle.clone(),
+    let default_entry = Arc::new(GroupEntry {
+        id: "default".to_string(),
+        policy: policy_handle.clone(),
+        replay,
+        enabled_modes: RwLock::new(cfg.gateway.router.enabled_modes.clone()),
+    });
+    let group_router = Arc::new(GroupRouter::new(default_entry, forward_backend));
+
+    // 服务组管理面：从配置创建初始组
+    let group_control = Arc::new(GroupControl::new(
+        group_router.clone(),
+        cfg.replay.clone(),
+        sink.clone(),
+        store.clone(),
+        group_stores.clone(),
     ));
-    let replay_backend: Arc<dyn LlmBackend> = replay;
-    let router = Arc::new(ModeRouter::new(
-        forward_backend,
-        mixed_backend,
-        replay_backend,
-        policy_handle.clone(),
-    ));
+    for (id, gc) in &cfg.service_groups {
+        group_control.create(Some(id.clone()), gc)?;
+    }
 
     // 管理面
     let _runtime_control = create_runtime_control(&cfg.control.runtime, policy_handle.clone());
@@ -121,7 +145,15 @@ async fn main() -> Result<()> {
     // 接入网关
     let auth = create_auth(&cfg.gateway.auth);
     let edge_telemetry = Arc::new(EdgeTelemetry::new(sink));
-    let gateway = Arc::new(Gateway::new(&cfg.gateway, router, auth, edge_telemetry));
+    let gateway = Arc::new(Gateway::new(
+        &cfg.gateway,
+        group_router,
+        group_control,
+        auth,
+        edge_telemetry,
+        governance,
+        telemetry.clone(),
+    ));
 
     gateway.serve().await
 }
@@ -141,7 +173,13 @@ impl LlmBackend for ForwardBackend {
         let stream = self
             .proxy
             .router()
-            .forward(&ctx.session_id, &ctx.request_id, raw)
+            .forward(
+                &ctx.session_id,
+                &ctx.request_id,
+                &ctx.group,
+                ctx.force_recording,
+                raw,
+            )
             .await?;
         Ok(BackendStream {
             events: stream.events,

@@ -21,6 +21,10 @@ pub struct BackendContext {
     pub session_id: String,
     pub request_id: String,
     pub shape: ShapeOverrides,
+    /// 服务组 id（默认组为空字符串）。
+    pub group: String,
+    /// 路径模式为 record 时强制开启录制（不修改全局策略）。
+    pub force_recording: bool,
 }
 
 pub struct BackendStream {

@@ -15,15 +15,15 @@ Enterprise_Boundary(project, "Agent 负载测试大项目（外部协作方）")
     System_Ext(analysis, "分析/观测平台", "请求级+会话级指标分析")
 }
 
-System(mockllm, "MockLLM 测试基座", "统一 LLM 端点：转发/录制/回放，LLM 作为可控实验变量，内建自校准")
+System(mockllm, "MockLLM 测试基座", "统一 LLM 端点：转发/录制/回放，LLM 作为可控实验变量，内建自校准；管理面经独立 Web 前端，可选择性部署")
 System_Ext(maas, "真实推理后端 / MaaS", "OpenAI / Anthropic / 自建集群")
 
 Rel(driver, sut, "触发批量 Agent 任务")
 Rel(sut, mockllm, "LLM 调用", "标准 API / SSE 流式")
 Rel(mockllm, maas, "转发真实流量 / 录制会话", "Provider API")
-Rel(tester, mockllm, "配置模式与整形模型、动态调参")
-Rel(scripter, mockllm, "录制会话、生产与管理剧本")
-Rel(admin, mockllm, "管理账号池与访问策略")
+Rel(tester, mockllm, "配置模式与整形模型、动态调参", "经管理 Web 端")
+Rel(scripter, mockllm, "录制会话、生产与管理剧本", "经管理 Web 端")
+Rel(admin, mockllm, "管理账号池与访问策略", "经管理 Web 端")
 Rel(mockllm, analysis, "导出全量打点数据", "标准数据格式")
 Rel(tester, analysis, "查看实验结果")
 @enduml

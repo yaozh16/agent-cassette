@@ -8,4 +8,7 @@ pub struct TelemetryEvent {
     pub container: String,
     pub kind: String,
     pub detail: serde_json::Value,
+    /// 服务组 id（默认组为 "default"），用于按组聚合。
+    #[serde(default)]
+    pub group: String,
 }

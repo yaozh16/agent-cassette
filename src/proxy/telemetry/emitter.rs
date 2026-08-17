@@ -18,7 +18,14 @@ impl ProxyTelemetry {
         }
     }
 
-    pub fn emit(&self, kind: &str, session_id: &str, request_id: &str, detail: serde_json::Value) {
+    pub fn emit(
+        &self,
+        kind: &str,
+        group: &str,
+        session_id: &str,
+        request_id: &str,
+        detail: serde_json::Value,
+    ) {
         self.sink.emit(TelemetryEvent {
             ts_us: self.clock.now_us(),
             session_id: session_id.to_string(),
@@ -26,6 +33,7 @@ impl ProxyTelemetry {
             container: "proxy".to_string(),
             kind: kind.to_string(),
             detail,
+            group: group.to_string(),
         });
     }
 }

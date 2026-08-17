@@ -10,6 +10,7 @@ Person(scripter, "剧本工程师", "录制、剪裁、版本化管理剧本")
 Person(admin, "账号/平台管理员", "管理 MaaS 账号池、配额、计费与访问策略")
 
 System_Boundary(mockllm, "MockLLM 测试基座") {
+    Container(web_ui, "管理前端（Web UI）", "独立二进制 / Rust BFF + React 静态资源", "配置管理、服务组管理、剧本管理、遥测与计费查看；可选部署，可与核心分离")
     Container(edge, "统一接入网关", "Rust / Tokio", "对外提供统一 LLM 端点，完成协议解析、限流与模式路由")
     Container(runtime_control, "运行控制面", "Rust", "接收实验配置，向数据面容器下发模式、整形与扰动策略")
     Container(script_control, "剧本管理面", "Rust", "接收剧本管理操作，调度录制、剪裁、版本与跨 Provider 适配任务")
@@ -26,9 +27,11 @@ System_Ext(sut, "被测 Agent 集群（SUT）", "编排层 + 沙箱 + 会话状�
 System_Ext(analysis, "分析/观测平台", "请求级+会话级指标分析")
 System_Ext(maas, "真实推理后端 / MaaS", "OpenAI / Anthropic / 自建集群")
 
-Rel(tester, runtime_control, "配置模式、整形模型、注入扰动")
-Rel(scripter, script_control, "录制会话、管理剧本")
-Rel(admin, account_control, "管理账号池与访问策略")
+Rel(tester, web_ui, "配置模式、整形模型、注入扰动")
+Rel(scripter, web_ui, "录制会话、管理剧本")
+Rel(admin, web_ui, "管理账号池与访问策略")
+
+Rel(web_ui, edge, "控制面 API", "HTTP /internal/*")
 
 Rel(driver, sut, "触发批量 Agent 任务")
 Rel(sut, edge, "LLM 调用", "标准 API / SSE 流式")

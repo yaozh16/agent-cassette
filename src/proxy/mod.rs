@@ -32,6 +32,10 @@ impl Proxy {
     pub fn router(&self) -> &Arc<ForwardRouter> {
         &self.router
     }
+
+    pub fn governance(&self) -> Arc<dyn Governance> {
+        Arc::clone(&self.router.governance())
+    }
 }
 
 pub fn create_proxy(

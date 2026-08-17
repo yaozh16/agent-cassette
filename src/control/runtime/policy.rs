@@ -8,6 +8,16 @@ pub enum Mode {
     Mixed,
 }
 
+impl Mode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Mode::Forward => "forward",
+            Mode::Replay => "replay",
+            Mode::Mixed => "mixed",
+        }
+    }
+}
+
 impl Default for Mode {
     fn default() -> Self {
         Mode::Replay
@@ -39,6 +49,31 @@ pub struct ShapingPolicy {
 
 fn default_shaping_mode() -> String {
     "direct".to_string()
+}
+
+/// model 档整形参数（运行期可调；缺省使用启动配置）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelShapePolicy {
+    #[serde(default = "default_ttft")]
+    pub ttft_ms: u32,
+    #[serde(default = "default_tpot")]
+    pub tpot_ms: u32,
+    #[serde(default = "default_queue_limit")]
+    pub queue_limit: usize,
+    #[serde(default)]
+    pub cache_hit_rate: f64,
+    #[serde(default = "default_tokens_per_ms")]
+    pub tokens_per_ms: f64,
+    #[serde(default)]
+    pub pd_separated: bool,
+}
+
+fn default_queue_limit() -> usize {
+    100
+}
+
+fn default_tokens_per_ms() -> f64 {
+    100.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,6 +109,12 @@ pub struct RuntimePolicy {
     pub fault: FaultPolicy,
     #[serde(default)]
     pub proxy: ProxyPolicy,
+    /// 匹配策略覆盖（exact / prefix / max_match / structured），缺省用启动配置。
+    #[serde(default)]
+    pub matcher: Option<String>,
+    /// model 档整形参数覆盖，缺省用启动配置。
+    #[serde(default)]
+    pub model: Option<ModelShapePolicy>,
 }
 
 fn default_mode() -> Mode {
@@ -105,6 +146,8 @@ impl Default for RuntimePolicy {
                 error_code: None,
             },
             proxy: ProxyPolicy { recording: false },
+            matcher: None,
+            model: None,
         }
     }
 }

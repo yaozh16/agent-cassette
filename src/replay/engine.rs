@@ -98,8 +98,14 @@ impl LlmBackend for ReplayEngine {
             .map_err(|_| Error::Internal("policy lock poisoned".into()))?;
 
         let global = self.ensure_global()?;
+        let strategy = match policy.matcher.as_deref() {
+            Some("exact") => MatcherStrategy::Exact,
+            Some("max_match") => MatcherStrategy::MaxMatch,
+            Some("structured") => MatcherStrategy::Structured,
+            _ => self.strategy,
+        };
         let (script_id, node_idx) = global
-            .find(&normalized, self.strategy)
+            .find(&normalized, strategy)
             .ok_or_else(|| Error::NotFound("no script node matched".into()))?;
         let script = self.loader.load_latest(&script_id)?;
         let node = &script.nodes[node_idx];
@@ -123,10 +129,17 @@ impl LlmBackend for ReplayEngine {
                 ttft_ms: policy.shaping.direct.ttft_ms,
                 tpot_ms: policy.shaping.direct.tpot_ms,
             },
-            model: cfg_model_from_policy(),
+            model: match &policy.model {
+                Some(mp) => model_config_from_policy(mp),
+                None => cfg_model_from_policy(),
+            },
         };
         let shaper: Arc<dyn LatencyShaper> = if policy.shaping.mode == "model" {
-            Arc::clone(&self.model_shaper)
+            if policy.model.is_some() {
+                create_shaper(&shape_cfg)
+            } else {
+                Arc::clone(&self.model_shaper)
+            }
         } else {
             create_shaper(&shape_cfg)
         };
@@ -153,6 +166,7 @@ impl LlmBackend for ReplayEngine {
 
         self.telemetry.emit(
             "replay.match",
+            &ctx.group,
             &ctx.session_id,
             &ctx.request_id,
             serde_json::json!({ "script": script.meta.id, "node": node_idx, "reset_after": reset_after }),
@@ -165,10 +179,15 @@ impl LlmBackend for ReplayEngine {
             &ctx.session_id,
             &req.model,
             &ctx.request_id,
+            &ctx.group,
             self.telemetry.clone(),
         );
+        let events: crate::gateway::router::BoxStream<Result<SseEvent>> = Box::pin(events);
         Ok(BackendStream {
-            events: Box::pin(events),
+            events: Box::pin(CountedStream {
+                inner: events,
+                counter: Arc::clone(&self.in_flight),
+            }),
         })
     }
 }
@@ -210,6 +229,29 @@ fn cfg_model_from_policy() -> super::shaping::model::config::ModelConfig {
     }
 }
 
+fn model_config_from_policy(
+    mp: &crate::control::runtime::policy::ModelShapePolicy,
+) -> super::shaping::model::config::ModelConfig {
+    super::shaping::model::config::ModelConfig {
+        base: super::shaping::config::DirectConfig {
+            ttft_ms: mp.ttft_ms,
+            tpot_ms: mp.tpot_ms,
+        },
+        queue: super::shaping::model::config::QueueConfig {
+            limit: mp.queue_limit,
+        },
+        kv: super::shaping::model::config::KvConfig {
+            cache_hit_rate: mp.cache_hit_rate,
+        },
+        prefix: super::shaping::model::config::PrefixConfig {
+            tokens_per_ms: mp.tokens_per_ms,
+        },
+        pd: super::shaping::model::config::PdConfig {
+            separated: mp.pd_separated,
+        },
+    }
+}
+
 fn seed_for(seed: u64, request_id: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     seed.hash(&mut hasher);
@@ -224,12 +266,14 @@ fn build_replay_stream(
     session_id: &str,
     model: &str,
     request_id: &str,
+    group: &str,
     telemetry: ReplayTelemetry,
 ) -> impl Stream<Item = Result<SseEvent>> + Send {
     let chunks = node.response.chunks.clone();
     let session_id = session_id.to_string();
     let request_id = request_id.to_string();
     let model = model.to_string();
+    let group = group.to_string();
     let finished = false;
 
     futures::stream::unfold(
@@ -242,6 +286,7 @@ fn build_replay_stream(
             session_id,
             request_id,
             model,
+            group,
         ),
         |(
             mut timings,
@@ -252,6 +297,7 @@ fn build_replay_stream(
             session_id,
             request_id,
             model,
+            group,
         )| async move {
             if finished {
                 return None;
@@ -266,6 +312,7 @@ fn build_replay_stream(
                             finished = true;
                             telemetry.emit(
                                 "replay.reset",
+                                &group,
                                 &session_id,
                                 &request_id,
                                 serde_json::json!({ "after": after }),
@@ -281,12 +328,14 @@ fn build_replay_stream(
                                     session_id,
                                     request_id,
                                     model,
+                                    group,
                                 ),
                             ));
                         }
                     }
                     telemetry.emit(
                         "replay.chunk",
+                        &group,
                         &session_id,
                         &request_id,
                         serde_json::json!({ "chunk_index": timing.index, "delay_ms": timing.delay_ms }),
@@ -342,6 +391,7 @@ fn build_replay_stream(
                             session_id,
                             request_id,
                             model,
+                            group,
                         ),
                     ))
                 }
@@ -358,6 +408,7 @@ fn build_replay_stream(
                             session_id,
                             request_id,
                             model,
+                            group,
                         ),
                     ))
                 }

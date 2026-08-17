@@ -7,6 +7,22 @@ listen_addr = "127.0.0.1:8080"
 
 [gateway.router]
 default_mode = "replay"
+enabled_modes = ["forward", "record", "replay", "mixed"]
+
+# 服务组示例（可选）：每个组一个独立端点 /groups/<id>/<mode>/v1/chat/completions
+# 组创建时默认复制全局剧本集；策略缺省继承默认组。
+# [service_groups.demo]
+# [service_groups.demo.policy]
+# mode = "replay"
+# seed = 42
+# [service_groups.demo.policy.shaping]
+# mode = "direct"
+# [service_groups.demo.policy.shaping.direct]
+# ttft_ms = 50
+# tpot_ms = 20
+# [service_groups.demo.scripts]
+# root = "data/groups/demo/scripts"
+# candidates = []
 
 [gateway.auth]
 enabled = false

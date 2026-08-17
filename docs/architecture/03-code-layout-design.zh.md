@@ -62,10 +62,11 @@ src/
 │   │   ├── config.rs         # ProtocolConfig
 │   │   ├── llm.rs            # 标准 LLM API 解析
 │   │   └── sse.rs            # SSE 流式事件装配
-│   ├── router/               # 模式路由
-│   │   ├── mod.rs            # ModeRouter trait, RouterFactory
+│   ├── router/               # 模式路由与服务组两级路由
+│   │   ├── mod.rs            # ModeRouter/GroupRouter trait, RouterFactory
 │   │   ├── config.rs         # RouterConfig
-│   │   └── mode.rs           # 模式路由（转发/回放）
+│   │   ├── mode.rs           # 模式路由（转发/回放）
+│   │   └── group.rs          # 服务组两级路由（group → mode → protocol，默认组回落）
 │   ├── auth/                 # 鉴权与账户级限流
 │   │   ├── mod.rs            # Auth trait, AuthFactory
 │   │   ├── config.rs         # AuthConfig
@@ -73,7 +74,7 @@ src/
 │   ├── control/              # 控制面 REST API
 │   │   ├── mod.rs            # ControlApi trait, ControlApiFactory
 │   │   ├── config.rs         # ControlConfig
-│   │   └── api.rs            # 控制面 REST API（接收策略下发）
+│   │   └── api.rs            # 控制面 REST API（策略下发 / 服务组管理）
 │   └── telemetry/            # 接入打点
 │       ├── mod.rs            # EdgeTelemetry trait
 │       ├── config.rs         # EdgeTelemetryConfig
@@ -177,9 +178,14 @@ src/
 │   ├── mod.rs                # ScriptStore trait, ScriptStoreFactory 导出
 │   ├── config.rs             # ScriptStoreConfig
 │   ├── file_store.rs         # 文件系统实现（版本化目录）
+│   ├── grouped.rs            # 多根仓库（全局 master + 各组目录，组创建复制、录制同步回全局）
 │   └── meta.rs               # 元数据与版本索引
 ├── control/                  # 运行/剧本/账号三个管理面
 │   ├── mod.rs                # 导出 RuntimeControl/ScriptControl/AccountControl 接口
+│   ├── group/                # 服务组管理面（M4）
+│   │   ├── mod.rs            # GroupControl 对外接口导出
+│   │   ├── config.rs         # GroupControlConfig，仅组合子模块 Config
+│   │   └── manager.rs        # 组 CRUD、组级策略、候选剧本管理
 │   ├── runtime/              # 运行控制面
 │   │   ├── mod.rs            # RuntimeControl 对外接口导出
 │   │   ├── config.rs         # RuntimeControlConfig，仅组合子模块 Config
@@ -269,12 +275,23 @@ src/
 ## 容器间依赖（接口级）
 
 - `gateway` → `proxy` / `replay`（模式路由），`gateway` → `telemetry`（打点）
+- `gateway`（GroupRouter）→ `script_store`（按组候选剧本范围匹配）
 - `proxy` → `recorder`（录制模式输出轨迹），`proxy` → `telemetry`
-- `recorder` / `script_control` → `script_store`（写剧本），`replay` → `script_store`（读剧本）
+- `recorder` / `script_control` → `script_store`（写剧本；组录制同步回全局），`replay` → `script_store`（读剧本）
 - `control/runtime` → `gateway` / `proxy` / `replay`（下发策略）
+- `control/group` → `gateway`（下发组策略与候选集）
 - `control/account` → `proxy`（下发账号池与治理策略）
 - 各容器 → `common/telemetry`（复用打点传输）→ `telemetry`（汇聚导出）
 
+> M4 服务组说明：组是配置 / 剧本隔离单元；端点形态为 `/mode/<mode>/<protocol-suffix>`（默认组）与 `/groups/<group>/<mode>/<protocol-suffix>`（服务组），协议后缀由协议层决定（当前 `v1/chat/completions`）。
+
+## 前端（独立二进制，可选部署）
+
+- 前端位于 `web/` 独立 crate，构建产物独立（`agent-cassette-web`），**不进入 `src/` 核心树**，核心进程不依赖前端；
+- 前端只通过网关控制面 API（`/internal/*`）与后端交互（接口契约见 docs/manual/api.zh.md），部署时前后端可分离（同机或异机）；
+- 技术形态：Rust BFF 托管 React/Vite 构建产物，`/api` 同源代理到控制面（免 CORS，未来可叠加鉴权）；
+- 边界：前端不含数据面逻辑（录制/回放/匹配/整形均在核心进程），也不直连剧本仓库或遥测文件，一律经控制面 API。
+
 ## 测试约定
 
-不写模块层级以下的单元测试；测试最小单元是 container 功能。端到端回归测试统一放 `tests/`，按 container 走真实使用流程（真实进程、真实端口），禁止任何 Mock。
+不写模块层级以下的单元测试；测试最小单元是 container 功能。端到端回归测试统一放 `tests/`：入口 `tests/e2e.rs`，用例按主题拆分至 `tests/cases/<case_name>.rs`，共享工具放 `tests/common/`；按 container 走真实使用流程（真实进程、真实端口），禁止任何 Mock。
