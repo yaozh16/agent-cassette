@@ -4,9 +4,6 @@
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
-        <mxCell id="p" style="page;bg1=#FCFDFE;bg2=#F1F4F9;dots=#DEE5EE" vertex="1" parent="1">
-          <mxGeometry x="0" y="0" width="0" height="0" as="geometry" />
-        </mxCell>
         <mxCell id="21" style="icon=logo" vertex="1" parent="1">
           <mxGeometry x="60" y="44" width="60" height="26" as="geometry" />
         </mxCell>

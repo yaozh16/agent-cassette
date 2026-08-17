@@ -4,10 +4,7 @@
 >
 > A controllable MockLLM test base for agent cluster load testing — a unified LLM endpoint that forwards, records, replays, shapes, and perturbs traffic.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/images/agent-cassette-cover.svg">
-  <img alt="AgentCassette 架构总览：SUT → 统一网关 → 核心能力 / 运行模式 / 数据与外部依赖" src="assets/images/agent-cassette-cover.dark.svg" width="100%">
-</picture>
+<img alt="AgentCassette 架构总览：SUT → 统一网关 → 核心能力 / 运行模式 / 数据与外部依赖" src="assets/images/agent-cassette-cover.svg" width="100%">
 
 ## 核心能力
 
