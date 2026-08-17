@@ -10,6 +10,9 @@ pub struct ScriptMeta {
     pub name: String,
     pub version: u32,
     pub created_at_us: u64,
+    /// 剧本节点数（就地追加/更新时变化，供列表展示与指纹使用）。
+    #[serde(default)]
+    pub node_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_session: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

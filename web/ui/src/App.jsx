@@ -156,11 +156,14 @@ export default function App() {
   const [groupCandidates, setGroupCandidates] = useState('');
   const [governance, setGovernance] = useState(null);
   const [billing, setBilling] = useState(null);
+  const [scripts, setScripts] = useState([]);
+  const [groupScripts, setGroupScripts] = useState([]);
   const [calibration, setCalibration] = useState(null);
   const [telemetry, setTelemetry] = useState([]);
   const [error, setError] = useState('');
 
   const refreshGroups = async () => setGroups(await api('/internal/groups'));
+  const refreshScripts = async () => setScripts(await api('/internal/scripts'));
   const loadDefault = async () => setDefaultPolicy(await api('/internal/policy'));
   const loadGovernance = async () => {
     setGovernance(await api('/internal/governance'));
@@ -169,7 +172,12 @@ export default function App() {
 
   const refresh = async () => {
     try {
-      await Promise.all([refreshGroups(), loadDefault(), loadGovernance()]);
+      await Promise.all([
+        refreshGroups(),
+        refreshScripts(),
+        loadDefault(),
+        loadGovernance(),
+      ]);
       setError('');
     } catch (e) {
       setError(String(e));
@@ -195,6 +203,7 @@ export default function App() {
         setGroupPolicy(policy);
         setGroupModes(modes.join(','));
         setGroupCandidates((scripts.candidates || []).join(','));
+        setGroupScripts(scripts.scripts || []);
       } catch (e) {
         setError(String(e));
       }
@@ -323,6 +332,43 @@ export default function App() {
         </div>
       </Section>
 
+      <Section title="剧本 / Sessions">
+        <p style={{ marginTop: 0, color: '#64748B', fontSize: 13 }}>
+          录制时 session URL 中的 session 即剧本 id；同 session 再次录制会就地追加 / 更新节点（版本不变）。
+        </p>
+        <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse', width: '100%' }}>
+          <thead>
+            <tr>
+              <th>剧本 / session id</th>
+              <th>版本</th>
+              <th>节点数</th>
+              <th>创建时间</th>
+              <th>model</th>
+              <th>provider</th>
+            </tr>
+          </thead>
+          <tbody>
+            {scripts.map((s) => (
+              <tr key={s.id}>
+                <td>{s.id}</td>
+                <td>{s.version}</td>
+                <td>{s.node_count ?? '-'}</td>
+                <td>{s.created_at_us ? new Date(s.created_at_us / 1000).toLocaleString() : '-'}</td>
+                <td>{s.model || '-'}</td>
+                <td>{s.provider || '-'}</td>
+              </tr>
+            ))}
+            {!scripts.length && (
+              <tr>
+                <td colSpan="6" style={{ color: '#94A3B8' }}>
+                  （暂无剧本，录制后自动出现）
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </Section>
+
       <Section title="默认组策略">
         <PolicyForm policy={defaultPolicy} onChange={setDefaultPolicy} onSave={saveDefaultPolicy} />
       </Section>
@@ -352,6 +398,23 @@ export default function App() {
               <input value={groupCandidates} onChange={(e) => setGroupCandidates(e.target.value)} />
             </Field>
             <button onClick={saveGroupCandidates}>保存候选集</button>
+            <h3>组内剧本（{groupScripts.length}）</h3>
+            <table border="1" cellPadding="5" style={{ borderCollapse: 'collapse', width: '100%' }}>
+              <tbody>
+                {groupScripts.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.id}</td>
+                    <td>v{s.version}</td>
+                    <td>{s.node_count ?? '-'} 节点</td>
+                  </tr>
+                ))}
+                {!groupScripts.length && (
+                  <tr>
+                    <td style={{ color: '#94A3B8' }}>（组内暂无剧本）</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
             <div style={{ marginTop: 10 }}>
               <button onClick={deleteGroup}>删除服务组</button>
             </div>

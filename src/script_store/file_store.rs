@@ -61,6 +61,8 @@ fn lock_err<E>(_e: E) -> Error {
 
 impl ScriptStore for FileScriptStore {
     fn put_script(&self, script: &Script) -> Result<()> {
+        let mut script = script.clone();
+        script.meta.node_count = script.nodes.len();
         let id = &script.meta.id;
         if id.is_empty() {
             return Err(Error::Invalid("script id is empty".into()));
@@ -69,7 +71,7 @@ impl ScriptStore for FileScriptStore {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let data = serde_json::to_vec_pretty(script)?;
+        let data = serde_json::to_vec_pretty(&script)?;
         fs::write(&path, data)?;
         self.index
             .write()

@@ -127,6 +127,7 @@ pub fn sample_script() -> Script {
             name: "sample".to_string(),
             version: 1,
             created_at_us: 0,
+            node_count: 1,
             source_session: None,
             provider: Some("dashscope".to_string()),
             model: Some("GLM-5.2".to_string()),

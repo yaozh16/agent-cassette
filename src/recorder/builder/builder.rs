@@ -50,6 +50,7 @@ impl ScriptBuilder {
                 name: format!("{} {}", traj.provider, traj.model),
                 version: 0,
                 created_at_us: self.clock.now_us(),
+                node_count: 1,
                 source_session: Some(traj.session_id.clone()),
                 provider: Some(traj.provider.clone()),
                 model: Some(traj.model.clone()),
