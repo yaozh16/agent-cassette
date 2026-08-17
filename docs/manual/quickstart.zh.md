@@ -51,7 +51,7 @@ curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions 
 
 ```bash
 ls data/scripts/demo-001/
-# 期望看到：v1.json
+# 期望看到：v1.meta.json 与 v1.nodes.jsonl
 ```
 
 ## 第 5 步：回放

@@ -106,7 +106,9 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 
 ## 剧本文件格式
 
-剧本存储在 `script_store.root`（默认 `data/scripts/`），路径 `<root>/<id>/v<版本>.json`：
+剧本存储在 `script_store.root`（默认 `data/scripts/`），每个版本两个文件：
+`v<版本>.meta.json`（元数据 + `request_raw`）与 `v<版本>.nodes.jsonl`（每行一个节点）。
+录制追加节点只追加一行并重写小 meta 文件，长会话无整文件写放大。`meta.json` 示例：
 
 ```json
 {
@@ -115,28 +117,20 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
     "name": "dashscope GLM-5.2",
     "version": 1,
     "created_at_us": 1720000000000000,
+    "node_count": 1,
     "source_session": "demo-001",
     "provider": "dashscope",
     "model": "GLM-5.2",
     "tags": []
   },
-  "nodes": [
-    {
-      "match_key": {"type": "prefix", "value": "用一句话介绍你自己"},
-      "response": {
-        "chunks": [
-          {"delta": "你好", "ts_ms": 0},
-          {"delta": "，我是 AgentCassette。", "ts_ms": 20}
-        ],
-        "ttft_ms": 10,
-        "tpot_ms": 20,
-        "finish_reason": "stop"
-      },
-      "weight": 1.0
-    }
-  ],
   "request_raw": null
 }
+```
+
+`v1.nodes.jsonl` 每行一个节点（追加录制时直接 append 一行）：
+
+```json
+{"match_key": {"type": "prefix", "value": "用一句话介绍你自己"}, "response": {"chunks": [{"delta": "你好", "ts_ms": 0}, {"delta": "，我是 AgentCassette。", "ts_ms": 20}], "ttft_ms": 10, "tpot_ms": 20, "finish_reason": "stop"}, "weight": 1.0}
 ```
 
 ### match_key 三种形态
@@ -151,8 +145,8 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 
 ### 版本
 
-- 录制时按 id 自动递增版本（v1 → v2），回放始终取最新版本
-- 手工放置剧本：把 `v1.json` 放入 `<root>/<id>/` 后重启服务（启动时重建索引）
+- 同 session 录制**就地追加节点，版本不变**；版本号由手动导入 / 管理路径递增
+- 手工放置剧本：把 `v1.meta.json` 与 `v1.nodes.jsonl` 放入 `<root>/<id>/` 后重启服务（启动时重建索引）
 - 跨 Provider 导入导出（openai / anthropic / custom 格式）为库级控制接口，当前版本未暴露 HTTP，属预留能力
 
 ## 遥测事件

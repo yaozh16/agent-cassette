@@ -1,14 +1,28 @@
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
-use crate::common::contracts::script::{Script, ScriptMeta};
+use serde::{Deserialize, Serialize};
+
+use crate::common::contracts::protocol::LlmRequest;
+use crate::common::contracts::script::{MatchKey, Script, ScriptMeta, ScriptNode};
 use crate::common::helpers::error::{Error, Result};
 
 use super::config::ScriptStoreConfig;
 use super::meta::MetaIndex;
 use super::ScriptStore;
+
+/// 存储格式：`<root>/<id>/v<n>.meta.json`（元数据 + request_raw）+ `v<n>.nodes.jsonl`（每行一个节点）。
+/// 录制追加节点 = 追加一行 + 重写小 meta，避免长会话整文件重写（写放大 O(1)）。
+
+#[derive(Serialize, Deserialize)]
+struct MetaEnvelope {
+    meta: ScriptMeta,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    request_raw: Option<LlmRequest>,
+}
 
 pub struct FileScriptStore {
     root: PathBuf,
@@ -28,8 +42,83 @@ impl FileScriptStore {
         Ok(Arc::new(store))
     }
 
-    fn script_path(&self, id: &str, version: u32) -> PathBuf {
-        self.root.join(id).join(format!("v{version}.json"))
+    fn meta_path(&self, id: &str, version: u32) -> PathBuf {
+        self.root.join(id).join(format!("v{version}.meta.json"))
+    }
+
+    fn nodes_path(&self, id: &str, version: u32) -> PathBuf {
+        self.root.join(id).join(format!("v{version}.nodes.jsonl"))
+    }
+
+    fn write_meta(&self, meta: &ScriptMeta, request_raw: Option<&LlmRequest>) -> Result<()> {
+        let path = self.meta_path(&meta.id, meta.version);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let envelope = MetaEnvelope {
+            meta: meta.clone(),
+            request_raw: request_raw.cloned(),
+        };
+        let data = serde_json::to_vec_pretty(&envelope)?;
+        let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+        fs::write(&tmp, data)?;
+        fs::rename(&tmp, &path)?;
+        Ok(())
+    }
+
+    fn write_nodes(&self, id: &str, version: u32, nodes: &[ScriptNode]) -> Result<()> {
+        let path = self.nodes_path(id, version);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut buf = Vec::new();
+        for node in nodes {
+            buf.extend(serde_json::to_vec(node)?);
+            buf.push(b'\n');
+        }
+        let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+        fs::write(&tmp, buf)?;
+        fs::rename(&tmp, &path)?;
+        Ok(())
+    }
+
+    fn append_nodes(&self, id: &str, version: u32, nodes: &[ScriptNode]) -> Result<()> {
+        let path = self.nodes_path(id, version);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut f = OpenOptions::new().create(true).append(true).open(&path)?;
+        for node in nodes {
+            let line = serde_json::to_vec(node)?;
+            f.write_all(&line)?;
+            f.write_all(b"\n")?;
+        }
+        Ok(())
+    }
+
+    fn read_envelope(&self, id: &str, version: u32) -> Result<MetaEnvelope> {
+        let path = self.meta_path(id, version);
+        let data = fs::read(path)?;
+        Ok(serde_json::from_slice(&data)?)
+    }
+
+    fn read_nodes(&self, id: &str, version: u32) -> Result<Vec<ScriptNode>> {
+        let path = self.nodes_path(id, version);
+        let raw = fs::read_to_string(path)?;
+        let mut nodes = Vec::new();
+        for line in raw.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<ScriptNode>(line) {
+                Ok(node) => nodes.push(node),
+                Err(_) => {
+                    // 容忍崩溃遗留的半行，跳过
+                    tracing::warn!(id, version, "skip malformed node line");
+                }
+            }
+        }
+        Ok(nodes)
     }
 
     fn rebuild_index(&self) -> Result<()> {
@@ -40,11 +129,11 @@ impl FileScriptStore {
                 continue;
             }
             for file in fs::read_dir(&dir).into_iter().flatten().flatten() {
-                let path = file.path();
-                if path.extension().map(|e| e == "json").unwrap_or(false) {
-                    if let Ok(data) = fs::read(&path) {
-                        if let Ok(script) = serde_json::from_slice::<Script>(&data) {
-                            metas.push(script.meta);
+                let name = file.file_name().to_string_lossy().to_string();
+                if name.ends_with(".meta.json") {
+                    if let Ok(data) = fs::read(file.path()) {
+                        if let Ok(envelope) = serde_json::from_slice::<MetaEnvelope>(&data) {
+                            metas.push(envelope.meta);
                         }
                     }
                 }
@@ -56,19 +145,89 @@ impl FileScriptStore {
         }
         Ok(())
     }
+
+    /// 全量写（导入 / 组复制 / 首建）：meta + 全部节点行，原子替换。
+    fn write_script(&self, script: &Script, bump: bool) -> Result<()> {
+        let mut script = script.clone();
+        script.meta.node_count = script.nodes.len();
+        self.write_meta(&script.meta, script.request_raw.as_ref())?;
+        self.write_nodes(&script.meta.id, script.meta.version, &script.nodes)?;
+        if bump {
+            self.revision.fetch_add(1, Ordering::Relaxed);
+        }
+        self.index
+            .write()
+            .map_err(lock_err)?
+            .upsert(script.meta);
+        Ok(())
+    }
 }
 
 fn lock_err<E>(_e: E) -> Error {
     Error::Internal("script store lock poisoned".into())
 }
 
+fn key_repr(key: &MatchKey) -> String {
+    match key {
+        MatchKey::Exact(s) => format!("e:{s}"),
+        MatchKey::Prefix(p) => format!("p:{p}"),
+        MatchKey::Structured(k) => format!("s:{k:?}"),
+    }
+}
+
 impl ScriptStore for FileScriptStore {
     fn put_script(&self, script: &Script) -> Result<()> {
+        crate::common::helpers::validate_id(&script.meta.id)?;
         self.write_script(script, true)
     }
 
+    /// 录制实时写入：已有剧本时增量追加新节点（O(1) 写放大），
+    /// 仅当出现同键替换或剧本不存在时回退整文件写；不递增 revision。
     fn put_script_live(&self, script: &Script) -> Result<()> {
-        self.write_script(script, false)
+        crate::common::helpers::validate_id(&script.meta.id)?;
+        let id = &script.meta.id;
+        let existing = self.get_script(id, None).ok();
+        let mut script = script.clone();
+        script.meta.node_count = script.nodes.len();
+        match existing {
+            None => self.write_script(&script, false),
+            Some(old) => {
+                let old_keys: std::collections::HashSet<String> =
+                    old.nodes.iter().map(|n| key_repr(&n.match_key)).collect();
+                let mut replaced = false;
+                let fresh: Vec<ScriptNode> = script
+                    .nodes
+                    .iter()
+                    .filter(|n| {
+                        let kr = key_repr(&n.match_key);
+                        if old_keys.contains(&kr) {
+                            if let Some(o) = old.nodes.iter().find(|o| key_repr(&o.match_key) == kr)
+                            {
+                                if serde_json::to_vec(o).ok() != serde_json::to_vec(n).ok() {
+                                    replaced = true;
+                                }
+                            }
+                            false
+                        } else {
+                            true
+                        }
+                    })
+                    .cloned()
+                    .collect();
+                if replaced {
+                    // 同键内容变化：整文件重写（低频路径）
+                    self.write_script(&script, false)
+                } else {
+                    self.append_nodes(id, script.meta.version, &fresh)?;
+                    self.write_meta(&script.meta, script.request_raw.as_ref())?;
+                    self.index
+                        .write()
+                        .map_err(lock_err)?
+                        .upsert(script.meta);
+                    Ok(())
+                }
+            }
+        }
     }
 
     fn get_script(&self, id: &str, version: Option<u32>) -> Result<Script> {
@@ -83,12 +242,13 @@ impl ScriptStore for FileScriptStore {
                 v
             }
         };
-        let path = self.script_path(id, version);
-        if !path.exists() {
-            return Err(Error::NotFound(format!("script {id} v{version}")));
-        }
-        let data = fs::read(path)?;
-        Ok(serde_json::from_slice(&data)?)
+        let envelope = self.read_envelope(id, version)?;
+        let nodes = self.read_nodes(id, version)?;
+        Ok(Script {
+            meta: envelope.meta,
+            nodes,
+            request_raw: envelope.request_raw,
+        })
     }
 
     fn latest_version(&self, id: &str) -> Result<u32> {
@@ -120,34 +280,5 @@ impl ScriptStore for FileScriptStore {
 
     fn bump_revision(&self) {
         self.revision.fetch_add(1, Ordering::Relaxed);
-    }
-}
-
-impl FileScriptStore {
-    fn write_script(&self, script: &Script, bump: bool) -> Result<()> {
-        let mut script = script.clone();
-        script.meta.node_count = script.nodes.len();
-        let id = &script.meta.id;
-        crate::common::helpers::validate_id(id)?;
-        if id.is_empty() {
-            return Err(Error::Invalid("script id is empty".into()));
-        }
-        let path = self.script_path(id, script.meta.version);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let data = serde_json::to_vec_pretty(&script)?;
-        // 原子替换：先写同目录临时文件再 rename，避免崩溃/并发留下半截 JSON。
-        let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-        fs::write(&tmp, data)?;
-        fs::rename(&tmp, &path)?;
-        if bump {
-            self.revision.fetch_add(1, Ordering::Relaxed);
-        }
-        self.index
-            .write()
-            .map_err(lock_err)?
-            .upsert(script.meta.clone());
-        Ok(())
     }
 }

@@ -19,7 +19,7 @@ curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions 
 响应结束后检查产物：
 
 ```bash
-cat data/scripts/demo-001/v1.json
+cat data/scripts/demo-001/v1.meta.json
 ```
 
 剧本的 `match_key` 默认是 **prefix**（消息内容拼接）；`chunks[].ts_ms` 记录了逐 chunk 的真实到达时间，供 `recorded` 档保真回放。
@@ -32,7 +32,7 @@ cat data/scripts/demo-001/v1.json
 curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions \
   -H 'content-type: application/json' \
   -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
-ls data/scripts/demo-001/   # v1.json v2.json
+ls data/scripts/demo-001/   # v1.meta.json / v1.nodes.jsonl（再次录制追加节点）
 ```
 
 ## 3. 回放
@@ -61,11 +61,11 @@ curl -N http://127.0.0.1:8080/groups/demo/replay/v1/chat/completions \
 
 ## 4. 保真回放（recorded 档）
 
-想按录制时的真实节奏回放，把（默认组或组级）策略的 `shaping.mode` 切到 `recorded`；响应内容与时间戳均来自 `v1.json` 的录制数据。
+想按录制时的真实节奏回放，把（默认组或组级）策略的 `shaping.mode` 切到 `recorded`；响应内容与时间戳均来自 `v1.nodes.jsonl` 的录制数据。
 
 ## 5. 手工制作剧本
 
-不需要真实请求也能造剧本：手写 JSON 放入 `data/scripts/<id>/v1.json`（格式见 [API 参考](../api.zh.md#剧本文件格式)），然后**重启服务**（启动时重建索引；运行期缓存不会自动刷新）。
+不需要真实请求也能造剧本：手写 `v1.meta.json` 与 `v1.nodes.jsonl` 放入 `data/scripts/<id>/`（格式见 [API 参考](../api.zh.md#剧本文件格式)），然后**重启服务**（启动时重建索引；运行期缓存不会自动刷新）。
 
 多分支场景可在 `nodes` 里放多个节点：用不同的 `match_key` 区分请求，回放按策略确定性选择（prefix 取最长前缀；structured 取最高分）。`weight` 字段为预留扩展，当前不参与选择。
 
