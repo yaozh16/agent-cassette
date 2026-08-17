@@ -248,6 +248,9 @@ async fn handle_chat(
                 .map(|s| s.to_string())
         })
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    if let Err(e) = crate::common::helpers::validate_id(&session_id) {
+        return (StatusCode::BAD_REQUEST, e.to_string()).into_response();
+    }
     let request_id = uuid::Uuid::new_v4().to_string();
     let ctx = BackendContext {
         session_id: session_id.clone(),

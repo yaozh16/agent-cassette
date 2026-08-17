@@ -8,6 +8,7 @@ use agent_cassette::control::script::{create_script_control, ScriptControlConfig
 use agent_cassette::gateway::router::{BackendContext, LlmBackend, ShapeOverrides};
 use agent_cassette::recorder::create_recorder;
 use agent_cassette::recorder::session::{ChunkRecord, Trajectory};
+use agent_cassette::recorder::SessionRecording;
 use agent_cassette::replay::create_replay;
 use agent_cassette::script_store::{
     create_store, ScriptStore, ScriptStoreConfig, ScriptUpdateSink,
@@ -301,4 +302,67 @@ async fn session_script_appends_nodes_live() {
     assert!(text.contains("B"), "追加节点后应立即回放命中: {text}");
     let text = replay_text(&replay_backend, ctx("s1"), "alpha").await;
     assert!(text.contains("A"), "原节点仍可回放: {text}");
+}
+
+#[tokio::test]
+async fn concurrent_same_session_record_keeps_all_nodes() {
+    let work = temp_dir("concurrent-record");
+    let scripts = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let cfg = parse_config(&base_toml(
+        free_port(),
+        scripts.to_str().unwrap(),
+        telemetry_path.to_str().unwrap(),
+        "direct",
+    ));
+    let telemetry = start_telemetry(&cfg.telemetry).unwrap();
+    let sink = telemetry.sink();
+    let store = create_store(&cfg.script_store).unwrap();
+    let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let recorder: Arc<dyn SessionRecording> =
+        create_recorder(&cfg.recorder, store.clone(), sink, group_stores, sinks).unwrap();
+
+    let tasks: Vec<_> = (0..20)
+        .map(|i| {
+            let recorder = recorder.clone();
+            let traj = Trajectory {
+                session_id: "s1".to_string(),
+                group: String::new(),
+                provider: "dashscope".to_string(),
+                model: "GLM-5.2".to_string(),
+                request: NormalizedRequest {
+                    model: "GLM-5.2".to_string(),
+                    role_seq: vec!["user".to_string()],
+                    content_sig: format!("content-{i}"),
+                    has_tools: false,
+                },
+                request_raw: None,
+                chunks: vec![ChunkRecord {
+                    delta: format!("D{i}"),
+                    ts_ms: 10,
+                    tool_calls: vec![],
+                }],
+                ttft_ms: 10,
+                tpot_ms: Some(20),
+                finish_reason: Some("stop".to_string()),
+            };
+            tokio::spawn(async move {
+                recorder.record_trajectory(traj).await.unwrap();
+            })
+        })
+        .collect();
+    for task in tasks {
+        task.await.unwrap();
+    }
+
+    let script = store.get_script("s1", None).unwrap();
+    assert_eq!(script.meta.version, 1);
+    assert_eq!(
+        script.nodes.len(),
+        20,
+        "同 session 并发录制不应丢节点（per-session 互斥）"
+    );
 }

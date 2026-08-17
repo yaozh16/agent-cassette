@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -16,7 +17,8 @@ use super::super::correlate::Correlator;
 use super::super::export::Exporter;
 
 pub struct Ingestor {
-    tx: mpsc::UnboundedSender<TelemetryEvent>,
+    tx: mpsc::Sender<TelemetryEvent>,
+    dropped: Arc<AtomicU64>,
     buffer: Arc<Buffer>,
     exporter: Arc<dyn Exporter>,
     clock: ClockNormalizer,
@@ -30,9 +32,11 @@ const RECENT_CAPACITY: usize = 1024;
 
 impl Ingestor {
     pub fn start(cfg: &TelemetryConfig, exporter: Arc<dyn Exporter>) -> Result<Arc<Self>> {
-        let (tx, rx) = mpsc::unbounded_channel();
+        let capacity = (cfg.buffer_capacity * 4).max(1024);
+        let (tx, rx) = mpsc::channel(capacity);
         let ingestor = Arc::new(Self {
             tx,
+            dropped: Arc::new(AtomicU64::new(0)),
             buffer: Arc::new(Buffer::new(cfg.buffer_capacity)),
             exporter,
             clock: ClockNormalizer,
@@ -50,7 +54,12 @@ impl Ingestor {
 
     /// 供各容器使用的打点传输。
     pub fn sink(&self) -> Arc<dyn TelemetrySink> {
-        channel_sink(self.tx.clone())
+        channel_sink(self.tx.clone(), Arc::clone(&self.dropped))
+    }
+
+    /// 因通道打满被丢弃的事件数（高压下的数据面损失可观测）。
+    pub fn dropped_events(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
     }
 
     /// 最近事件快照（供控制面查询，容量上限 RECENT_CAPACITY）。
@@ -62,7 +71,7 @@ impl Ingestor {
             .unwrap_or_default()
     }
 
-    async fn run(&self, mut rx: mpsc::UnboundedReceiver<TelemetryEvent>) {
+    async fn run(&self, mut rx: mpsc::Receiver<TelemetryEvent>) {
         let mut tick = tokio::time::interval(self.flush_interval);
         loop {
             tokio::select! {

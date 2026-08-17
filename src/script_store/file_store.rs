@@ -64,6 +64,7 @@ impl ScriptStore for FileScriptStore {
         let mut script = script.clone();
         script.meta.node_count = script.nodes.len();
         let id = &script.meta.id;
+        crate::common::helpers::validate_id(id)?;
         if id.is_empty() {
             return Err(Error::Invalid("script id is empty".into()));
         }
@@ -72,7 +73,10 @@ impl ScriptStore for FileScriptStore {
             fs::create_dir_all(parent)?;
         }
         let data = serde_json::to_vec_pretty(&script)?;
-        fs::write(&path, data)?;
+        // 原子替换：先写同目录临时文件再 rename，避免崩溃/并发留下半截 JSON。
+        let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+        fs::write(&tmp, data)?;
+        fs::rename(&tmp, &path)?;
         self.index
             .write()
             .map_err(lock_err)?
@@ -81,6 +85,7 @@ impl ScriptStore for FileScriptStore {
     }
 
     fn get_script(&self, id: &str, version: Option<u32>) -> Result<Script> {
+        crate::common::helpers::validate_id(id)?;
         let version = match version {
             Some(v) => v,
             None => {
@@ -112,6 +117,7 @@ impl ScriptStore for FileScriptStore {
     }
 
     fn delete_script(&self, id: &str) -> Result<()> {
+        crate::common::helpers::validate_id(id)?;
         let dir = self.root.join(id);
         if dir.exists() {
             fs::remove_dir_all(&dir)?;

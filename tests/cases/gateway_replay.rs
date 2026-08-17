@@ -514,3 +514,51 @@ async fn session_url_controls_record_session_id() {
         .iter()
         .any(|(s, g, m)| s == "grp-session" && g == "g1" && m == "record"));
 }
+
+#[tokio::test]
+async fn invalid_session_and_group_ids_rejected() {
+    let work = temp_dir("idcheck");
+    let scripts = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let port = free_port();
+    let base = start_gateway(
+        &scripts,
+        &telemetry_path,
+        port,
+        "direct",
+        vec![sample_script()],
+    )
+    .await;
+    let client = reqwest::Client::new();
+    let body = group_chat_body();
+
+    // session 路径穿越（URL 解码后的 ../..）
+    let resp = client
+        .post(format!(
+            "{base}/mode/record/sessions/..%2F..%2Fevil/v1/chat/completions"
+        ))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 400, "路径穿越 session 应被拒绝");
+
+    // x-session-id 头同样校验
+    let resp = client
+        .post(format!("{base}/mode/replay/v1/chat/completions"))
+        .header("x-session-id", "../evil")
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 400, "非法 x-session-id 应被拒绝");
+
+    // 服务组 id 路径穿越
+    let resp = client
+        .post(format!("{base}/internal/groups"))
+        .json(&serde_json::json!({"id": "../evil"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 400, "非法服务组 id 应被拒绝");
+}

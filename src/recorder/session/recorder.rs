@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use crate::common::contracts::protocol::{LlmRequest, ToolCall};
 use crate::common::contracts::request::NormalizedRequest;
@@ -47,6 +47,8 @@ pub struct SessionRecorder {
     telemetry: RecorderTelemetry,
     group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
     sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
+    /// per-session 互斥：串行化"读旧剧本 -> 合并 -> 写回"，防止并发录制丢节点。
+    session_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
 }
 
 impl SessionRecorder {
@@ -66,6 +68,7 @@ impl SessionRecorder {
             telemetry: RecorderTelemetry::new(sink),
             group_stores,
             sinks,
+            session_locks: Arc::new(Mutex::new(HashMap::new())),
         }))
     }
 
@@ -75,6 +78,18 @@ impl SessionRecorder {
         script = self.trimmer.trim(script)?;
         script = self.formatter.format(script)?;
         let id = script.meta.id.clone();
+        let session_guard = {
+            let mut map = self
+                .session_locks
+                .lock()
+                .map_err(|_| Error::Internal("session locks poisoned".into()))?;
+            map.entry(id.clone())
+                .or_insert_with(|| Arc::new(Mutex::new(())))
+                .clone()
+        };
+        let _guard = session_guard
+            .lock()
+            .map_err(|_| Error::Internal("session lock poisoned".into()))?;
         let existing = self.store.get_script(&id, None).ok();
         match existing {
             Some(mut old) => {

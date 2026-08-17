@@ -62,6 +62,7 @@ impl GroupControl {
         let id = id
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| format!("grp-{}", &uuid::Uuid::new_v4().to_string()[..8]));
+        crate::common::helpers::validate_id(&id)?;
         if self.router.get(&id).is_some() {
             return Err(Error::Invalid(format!("group {id} already exists")));
         }

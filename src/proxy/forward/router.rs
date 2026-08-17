@@ -90,7 +90,8 @@ impl ForwardRouter {
         );
         let provider_stream = adapter.stream_chat(body_for_provider).await?;
 
-        let (tx, rx) = mpsc::unbounded_channel();
+        // 有界通道：慢消费者时向 Provider 流施加背压，避免无界内存增长。
+        let (tx, rx) = mpsc::channel(1024);
         let recording = self
             .policy
             .read()
@@ -116,12 +117,12 @@ impl ForwardRouter {
                             total_chars += chunk.delta.chars().count();
                             observer.record(chunk, now_ms);
                         }
-                        if tx.send(Ok(sse)).is_err() {
+                        if tx.send(Ok(sse)).await.is_err() {
                             break;
                         }
                     }
                     Err(e) => {
-                        let _ = tx.send(Err(e));
+                        let _ = tx.send(Err(e)).await;
                         break;
                     }
                 }
