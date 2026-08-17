@@ -1,7 +1,9 @@
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -28,7 +30,11 @@ pub struct FileScriptStore {
     root: PathBuf,
     index: Arc<RwLock<MetaIndex>>,
     revision: Arc<AtomicU64>,
+    /// 录制实时合并用的节点缓存（避免每次追加重读整份 nodes.jsonl，长会话 O(N) -> O(1)）。
+    live_nodes: Arc<Mutex<HashMap<String, (u32, Vec<ScriptNode>)>>>,
 }
+
+const LIVE_CACHE_CAP: usize = 16;
 
 impl FileScriptStore {
     pub fn open(cfg: &ScriptStoreConfig) -> Result<Arc<dyn ScriptStore>> {
@@ -37,6 +43,7 @@ impl FileScriptStore {
             root: cfg.root.clone(),
             index: Arc::new(RwLock::new(MetaIndex::default())),
             revision: Arc::new(AtomicU64::new(0)),
+            live_nodes: Arc::new(Mutex::new(HashMap::new())),
         };
         store.rebuild_index()?;
         Ok(Arc::new(store))
@@ -121,6 +128,35 @@ impl FileScriptStore {
         Ok(nodes)
     }
 
+    /// 取旧节点：优先 live 缓存，未命中回退读文件（并缓存）。
+    fn old_nodes(&self, id: &str, version: u32) -> Result<Vec<ScriptNode>> {
+        if let Ok(cache) = self.live_nodes.lock() {
+            if let Some((v, nodes)) = cache.get(id) {
+                if *v == version {
+                    return Ok(nodes.clone());
+                }
+            }
+        }
+        self.read_nodes(id, version)
+    }
+
+    fn cache_live_nodes(&self, id: &str, version: u32, nodes: Vec<ScriptNode>) {
+        if let Ok(mut cache) = self.live_nodes.lock() {
+            cache.insert(id.to_string(), (version, nodes));
+            if cache.len() > LIVE_CACHE_CAP {
+                if let Some(key) = cache.keys().next().cloned() {
+                    cache.remove(&key);
+                }
+            }
+        }
+    }
+
+    fn drop_live_nodes(&self, id: &str) {
+        if let Ok(mut cache) = self.live_nodes.lock() {
+            cache.remove(id);
+        }
+    }
+
     fn rebuild_index(&self) -> Result<()> {
         let mut metas = Vec::new();
         for entry in fs::read_dir(&self.root).into_iter().flatten().flatten() {
@@ -158,7 +194,8 @@ impl FileScriptStore {
         self.index
             .write()
             .map_err(lock_err)?
-            .upsert(script.meta);
+            .upsert(script.meta.clone());
+        self.drop_live_nodes(&script.meta.id);
         Ok(())
     }
 }
@@ -186,47 +223,52 @@ impl ScriptStore for FileScriptStore {
     fn put_script_live(&self, script: &Script) -> Result<()> {
         crate::common::helpers::validate_id(&script.meta.id)?;
         let id = &script.meta.id;
-        let existing = self.get_script(id, None).ok();
         let mut script = script.clone();
         script.meta.node_count = script.nodes.len();
-        match existing {
-            None => self.write_script(&script, false),
-            Some(old) => {
-                let old_keys: std::collections::HashSet<String> =
-                    old.nodes.iter().map(|n| key_repr(&n.match_key)).collect();
-                let mut replaced = false;
-                let fresh: Vec<ScriptNode> = script
-                    .nodes
-                    .iter()
-                    .filter(|n| {
-                        let kr = key_repr(&n.match_key);
-                        if old_keys.contains(&kr) {
-                            if let Some(o) = old.nodes.iter().find(|o| key_repr(&o.match_key) == kr)
-                            {
-                                if serde_json::to_vec(o).ok() != serde_json::to_vec(n).ok() {
-                                    replaced = true;
-                                }
-                            }
-                            false
-                        } else {
-                            true
+        let exists = self.latest_version(id).is_ok();
+        if !exists {
+            self.write_script(&script, false)?;
+            self.cache_live_nodes(id, script.meta.version, script.nodes);
+            return Ok(());
+        }
+        let old_nodes = self.old_nodes(id, script.meta.version)?;
+        let old_keys: std::collections::HashSet<String> =
+            old_nodes.iter().map(|n| key_repr(&n.match_key)).collect();
+        let mut replaced = false;
+        let fresh: Vec<ScriptNode> = script
+            .nodes
+            .iter()
+            .filter(|n| {
+                let kr = key_repr(&n.match_key);
+                if old_keys.contains(&kr) {
+                    if let Some(o) = old_nodes.iter().find(|o| key_repr(&o.match_key) == kr) {
+                        if serde_json::to_vec(o).ok() != serde_json::to_vec(n).ok() {
+                            replaced = true;
                         }
-                    })
-                    .cloned()
-                    .collect();
-                if replaced {
-                    // 同键内容变化：整文件重写（低频路径）
-                    self.write_script(&script, false)
+                    }
+                    false
                 } else {
-                    self.append_nodes(id, script.meta.version, &fresh)?;
-                    self.write_meta(&script.meta, script.request_raw.as_ref())?;
-                    self.index
-                        .write()
-                        .map_err(lock_err)?
-                        .upsert(script.meta);
-                    Ok(())
+                    true
                 }
+            })
+            .cloned()
+            .collect();
+        if replaced {
+            // 同键内容变化：整文件重写（低频路径）
+            self.write_script(&script, false)?;
+            self.cache_live_nodes(id, script.meta.version, script.nodes);
+            Ok(())
+        } else {
+            self.append_nodes(id, script.meta.version, &fresh)?;
+            self.write_meta(&script.meta, script.request_raw.as_ref())?;
+            let version = script.meta.version;
+            self.index.write().map_err(lock_err)?.upsert(script.meta);
+            let mut merged = old_nodes;
+            for node in &fresh {
+                merged.push(node.clone());
             }
+            self.cache_live_nodes(id, version, merged);
+            Ok(())
         }
     }
 
@@ -270,6 +312,7 @@ impl ScriptStore for FileScriptStore {
             fs::remove_dir_all(&dir)?;
         }
         self.revision.fetch_add(1, Ordering::Relaxed);
+        self.drop_live_nodes(id);
         self.index.write().map_err(lock_err)?.remove(id);
         Ok(())
     }
