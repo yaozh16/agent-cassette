@@ -1,0 +1,101 @@
+[gateway.transport]
+listen_addr = "127.0.0.1:8080"
+# tls_cert = "certs/server.crt"
+# tls_key = "certs/server.key"
+
+[gateway.protocol]
+
+[gateway.router]
+default_mode = "replay"
+
+[gateway.auth]
+enabled = false
+
+[gateway.control]
+
+[gateway.telemetry]
+
+[proxy.forward]
+recording = true
+
+[proxy.governance]
+enabled = false
+rate_per_sec = 10
+burst = 20
+
+[proxy.account]
+
+[proxy.provider]
+provider = "dashscope"
+model = "GLM-5.2"
+api_base = "http://113.46.219.251:8080/v1"
+api_key_env = "DASHSCOPE_API_KEY"
+
+[proxy.trajectory]
+
+[proxy.telemetry]
+
+[recorder.session]
+
+[recorder.builder]
+
+[recorder.trim]
+allow_tools = []
+
+[recorder.format]
+provider = "openai"
+
+[recorder.version]
+
+[recorder.telemetry]
+
+[replay]
+seed = 42
+
+[replay.matcher]
+strategy = "prefix"
+
+[replay.shaping]
+mode = "direct"
+
+[replay.shaping.direct]
+ttft_ms = 50
+tpot_ms = 20
+
+[replay.shaping.model.base]
+ttft_ms = 50
+tpot_ms = 20
+
+[replay.shaping.model.queue]
+limit = 100
+
+[replay.shaping.model.kv]
+cache_hit_rate = 0.5
+
+[replay.shaping.model.prefix]
+tokens_per_ms = 100.0
+
+[replay.shaping.model.pd]
+separated = false
+
+[replay.fault]
+enabled = false
+heavy_tail_ms = 500
+heavy_tail_prob = 0.05
+# error_code = "rate_limit_exceeded"
+
+[replay.telemetry]
+
+[script_store]
+root = "data/scripts"
+
+[control.runtime]
+
+[control.script]
+
+[control.account]
+
+[telemetry]
+export_path = "data/telemetry.ndjson"
+buffer_capacity = 1024
+flush_interval_ms = 50

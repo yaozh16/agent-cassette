@@ -1,0 +1,374 @@
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, RwLock};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use futures::Stream;
+
+use crate::common::contracts::protocol::{
+    ChunkChoice, Delta, LlmChunk, SseEvent, ToolCallDelta, ToolFunctionDelta,
+};
+use crate::common::contracts::request::NormalizedRequest;
+use crate::common::helpers::error::{Error, Result};
+use crate::common::telemetry::sink::TelemetrySink;
+use crate::control::runtime::policy::RuntimePolicy;
+use crate::gateway::router::{BackendContext, BackendStream, LlmBackend};
+use crate::script_store::ScriptStore;
+
+use super::config::ReplayConfig;
+use super::fault::create_fault;
+use super::matcher::{GlobalIndex, MatcherStrategy};
+use super::rng::SeededRng;
+use super::script::ScriptLoader;
+use super::shaping::{create_shaper, ChunkTiming, LatencyShaper, ShapeContext};
+use super::telemetry::ReplayTelemetry;
+
+pub struct ReplayEngine {
+    loader: Arc<ScriptLoader>,
+    strategy: MatcherStrategy,
+    global: Arc<RwLock<Option<(Vec<(String, u32)>, Arc<GlobalIndex>)>>>,
+    model_shaper: Arc<dyn LatencyShaper>,
+    in_flight: Arc<AtomicUsize>,
+    policy: Arc<RwLock<RuntimePolicy>>,
+    telemetry: ReplayTelemetry,
+}
+
+impl ReplayEngine {
+    pub fn new(
+        cfg: &ReplayConfig,
+        store: Arc<dyn ScriptStore>,
+        policy: Arc<RwLock<RuntimePolicy>>,
+        sink: Arc<dyn TelemetrySink>,
+    ) -> Result<Self> {
+        Ok(Self {
+            loader: Arc::new(ScriptLoader::new(store)),
+            strategy: cfg.matcher.strategy,
+            global: Arc::new(RwLock::new(None)),
+            model_shaper: create_shaper(&cfg.shaping),
+            in_flight: Arc::new(AtomicUsize::new(0)),
+            policy,
+            telemetry: ReplayTelemetry::new(sink),
+        })
+    }
+
+    fn ensure_global(&self) -> Result<Arc<GlobalIndex>> {
+        let fp = self.loader.fingerprint()?;
+        {
+            let cache = self
+                .global
+                .read()
+                .map_err(|_| Error::Internal("global index lock poisoned".into()))?;
+            if let Some((cached, idx)) = cache.as_ref() {
+                if *cached == fp {
+                    return Ok(Arc::clone(idx));
+                }
+            }
+        }
+        let mut scripts = Vec::new();
+        for (id, _) in &fp {
+            scripts.push((id.clone(), self.loader.load_latest(id)?));
+        }
+        let idx = Arc::new(GlobalIndex::build(&scripts));
+        let mut cache = self
+            .global
+            .write()
+            .map_err(|_| Error::Internal("global index lock poisoned".into()))?;
+        *cache = Some((fp, Arc::clone(&idx)));
+        Ok(idx)
+    }
+}
+
+#[async_trait]
+impl LlmBackend for ReplayEngine {
+    async fn stream(
+        &self,
+        ctx: BackendContext,
+        req: crate::common::contracts::protocol::LlmRequest,
+        _raw: serde_json::Value,
+    ) -> Result<BackendStream> {
+        let normalized = NormalizedRequest::from(&req);
+        let policy = self
+            .policy
+            .read()
+            .map(|p| p.clone())
+            .map_err(|_| Error::Internal("policy lock poisoned".into()))?;
+
+        let global = self.ensure_global()?;
+        let (script_id, node_idx) = global
+            .find(&normalized, self.strategy)
+            .ok_or_else(|| Error::NotFound("no script node matched".into()))?;
+        let script = self.loader.load_latest(&script_id)?;
+        let node = &script.nodes[node_idx];
+
+        if let Some(code) = &policy.fault.error_code {
+            let msg = serde_json::json!({
+                "error": { "message": "injected fault", "type": code }
+            })
+            .to_string();
+            let events =
+                futures::stream::iter(vec![Ok(SseEvent::data(msg)), Ok(SseEvent::data("[DONE]"))]);
+            return Ok(BackendStream {
+                events: Box::pin(events),
+            });
+        }
+
+        // 运行时策略驱动整形与扰动（M3 动态调参入口）
+        let shape_cfg = super::shaping::config::ShapingConfig {
+            mode: policy.shaping.mode.clone(),
+            direct: super::shaping::config::DirectConfig {
+                ttft_ms: policy.shaping.direct.ttft_ms,
+                tpot_ms: policy.shaping.direct.tpot_ms,
+            },
+            model: cfg_model_from_policy(),
+        };
+        let shaper: Arc<dyn LatencyShaper> = if policy.shaping.mode == "model" {
+            Arc::clone(&self.model_shaper)
+        } else {
+            create_shaper(&shape_cfg)
+        };
+        let fault_cfg = super::fault::config::FaultConfig {
+            enabled: policy.fault.enabled,
+            heavy_tail_ms: policy.fault.heavy_tail_ms,
+            heavy_tail_prob: policy.fault.heavy_tail_prob,
+            mid_stream_after: policy.fault.mid_stream_after,
+            reset_after: policy.fault.reset_after,
+            error_code: policy.fault.error_code.clone(),
+        };
+        let fault = create_fault(&fault_cfg);
+
+        let in_flight = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        let ctx_shape = ShapeContext {
+            concurrency: in_flight,
+            prefix_len: normalized.content_sig.len(),
+            ttft_override: ctx.shape.ttft_ms,
+            tpot_override: ctx.shape.tpot_ms,
+        };
+        let mut timings = shaper.schedule(node, &ctx_shape);
+        let mut rng = SeededRng::new(seed_for(policy.seed, &ctx.request_id));
+        let reset_after = fault.inject(&mut timings, &mut rng);
+
+        self.telemetry.emit(
+            "replay.match",
+            &ctx.session_id,
+            &ctx.request_id,
+            serde_json::json!({ "script": script.meta.id, "node": node_idx, "reset_after": reset_after }),
+        );
+
+        let events = build_replay_stream(
+            node,
+            timings,
+            reset_after,
+            &ctx.session_id,
+            &req.model,
+            &ctx.request_id,
+            self.telemetry.clone(),
+        );
+        Ok(BackendStream {
+            events: Box::pin(events),
+        })
+    }
+}
+
+/// 流计数包装：连接结束（含客户端断开）时递减在飞请求计数，用于负载感知整形。
+pub struct CountedStream<S> {
+    inner: S,
+    counter: Arc<AtomicUsize>,
+}
+
+impl<S: futures::Stream + Unpin> futures::Stream for CountedStream<S> {
+    type Item = S::Item;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Pin::new(&mut self.inner).poll_next(cx)
+    }
+}
+
+impl<S> Drop for CountedStream<S> {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn cfg_model_from_policy() -> super::shaping::model::config::ModelConfig {
+    super::shaping::model::config::ModelConfig {
+        base: super::shaping::config::DirectConfig {
+            ttft_ms: 50,
+            tpot_ms: 20,
+        },
+        queue: super::shaping::model::config::QueueConfig { limit: 100 },
+        kv: super::shaping::model::config::KvConfig {
+            cache_hit_rate: 0.5,
+        },
+        prefix: super::shaping::model::config::PrefixConfig {
+            tokens_per_ms: 100.0,
+        },
+        pd: super::shaping::model::config::PdConfig { separated: false },
+    }
+}
+
+fn seed_for(seed: u64, request_id: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    seed.hash(&mut hasher);
+    request_id.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn build_replay_stream(
+    node: &crate::common::contracts::script::ScriptNode,
+    timings: Vec<ChunkTiming>,
+    reset_after: Option<usize>,
+    session_id: &str,
+    model: &str,
+    request_id: &str,
+    telemetry: ReplayTelemetry,
+) -> impl Stream<Item = Result<SseEvent>> + Send {
+    let chunks = node.response.chunks.clone();
+    let session_id = session_id.to_string();
+    let request_id = request_id.to_string();
+    let model = model.to_string();
+    let finished = false;
+
+    futures::stream::unfold(
+        (
+            timings.into_iter(),
+            chunks,
+            reset_after,
+            finished,
+            telemetry,
+            session_id,
+            request_id,
+            model,
+        ),
+        |(
+            mut timings,
+            chunks,
+            reset_after,
+            mut finished,
+            telemetry,
+            session_id,
+            request_id,
+            model,
+        )| async move {
+            if finished {
+                return None;
+            }
+            match timings.next() {
+                Some(timing) => {
+                    if timing.delay_ms > 0 {
+                        tokio::time::sleep(Duration::from_millis(timing.delay_ms)).await;
+                    }
+                    if let Some(after) = reset_after {
+                        if timing.index >= after {
+                            finished = true;
+                            telemetry.emit(
+                                "replay.reset",
+                                &session_id,
+                                &request_id,
+                                serde_json::json!({ "after": after }),
+                            );
+                            return Some((
+                                Ok(SseEvent::data("connection reset").with_event("error")),
+                                (
+                                    timings,
+                                    chunks,
+                                    reset_after,
+                                    finished,
+                                    telemetry,
+                                    session_id,
+                                    request_id,
+                                    model,
+                                ),
+                            ));
+                        }
+                    }
+                    telemetry.emit(
+                        "replay.chunk",
+                        &session_id,
+                        &request_id,
+                        serde_json::json!({ "chunk_index": timing.index, "delay_ms": timing.delay_ms }),
+                    );
+                    let recorded = chunks.get(timing.index);
+                    let delta_content = recorded.and_then(|c| {
+                        if c.delta.is_empty() {
+                            None
+                        } else {
+                            Some(c.delta.clone())
+                        }
+                    });
+                    let tool_calls: Vec<ToolCallDelta> = recorded
+                        .map(|c| {
+                            c.tool_calls
+                                .iter()
+                                .enumerate()
+                                .map(|(i, tc)| ToolCallDelta {
+                                    index: i,
+                                    id: Some(tc.id.clone()),
+                                    function: Some(ToolFunctionDelta {
+                                        name: Some(tc.function.name.clone()),
+                                        arguments: Some(tc.function.arguments.clone()),
+                                    }),
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let chunk = LlmChunk {
+                        id: request_id.clone(),
+                        object: "chat.completion.chunk".to_string(),
+                        created: now_secs(),
+                        model: model.clone(),
+                        choices: vec![ChunkChoice {
+                            index: 0,
+                            delta: Delta {
+                                content: delta_content,
+                                role: None,
+                                tool_calls,
+                            },
+                            finish_reason: None,
+                        }],
+                    };
+                    let ev = SseEvent::data(serde_json::to_string(&chunk).unwrap_or_default());
+                    Some((
+                        Ok(ev),
+                        (
+                            timings,
+                            chunks,
+                            reset_after,
+                            finished,
+                            telemetry,
+                            session_id,
+                            request_id,
+                            model,
+                        ),
+                    ))
+                }
+                None => {
+                    finished = true;
+                    Some((
+                        Ok(SseEvent::data("[DONE]")),
+                        (
+                            timings,
+                            chunks,
+                            reset_after,
+                            finished,
+                            telemetry,
+                            session_id,
+                            request_id,
+                            model,
+                        ),
+                    ))
+                }
+            }
+        },
+    )
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}

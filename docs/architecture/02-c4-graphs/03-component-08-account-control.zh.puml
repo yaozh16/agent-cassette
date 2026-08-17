@@ -1,0 +1,27 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title MockLLM 测试基座 —— 组件图：账号管理面
+
+Person(admin, "账号/平台管理员", "管理 MaaS 账号池、配额、计费与访问策略")
+Container(proxy, "真实转发服务", "Rust", "真实转发与账号治理")
+
+Container_Boundary(account_control, "账号管理面") {
+    Component(account_api, "账号管理 API", "Rust", "接收账号、凭据、配额与计费策略管理操作")
+    Component(credential_vault, "凭据保管库", "Rust / 加密存储", "安全保存与读取 Provider 凭据")
+    Component(quota_mgr, "配额与限流策略", "Rust", "维护账号配额、限流与计费策略")
+    Component(health_check, "账号健康检查", "Rust", "探测账号可用性与配额余量")
+    Component(dispatcher, "账号池下发", "Rust", "向真实转发服务推送账号池与治理策略")
+}
+
+Rel(admin, account_api, "管理账号池")
+Rel(account_api, credential_vault, "读写凭据")
+Rel(account_api, quota_mgr, "配置配额与限流")
+Rel(account_api, health_check, "发起健康检查")
+Rel(health_check, proxy, "探测账号可用性")
+Rel(quota_mgr, dispatcher, "生成治理策略")
+Rel(credential_vault, dispatcher, "提供安全凭据")
+Rel(dispatcher, proxy, "下发账号池与治理策略")
+@enduml

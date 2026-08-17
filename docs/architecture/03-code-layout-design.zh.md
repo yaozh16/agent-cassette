@@ -1,0 +1,280 @@
+# 代码布局
+
+> 本文档：定义 src/ 代码目录结构与容器/模块分层，落实模块与目录一一映射、config 嵌套组装、接口级依赖等布局约定
+
+> 边界：本页只描述布局与边界，不含具体实现细节。
+
+> 布局约定（与 AGENTS.md 一致）：
+> - 模块路径与目录一一对应（`{A}/{B}/{C}.rs`）；每个目录必须有 `mod.rs`，仅作声明与导出入口（`mod` + `pub use`），业务实现放独立子文件。
+> - 单文件超过 500 行或单目录超过 7 个文件时强制拆分。
+> - 同一抽象的多实现采用 interface + config 结构体 + factory 模式；上层 config 只嵌入子模块 config，不做字段扁平化。
+> - 容器间仅依赖接口（依赖倒置），公共逻辑下沉 `common/`；谨慎 export。
+
+```text
+src/
+├── lib.rs                    # crate 入口，pub use 各 container 对外接口
+├── common/                   # 共享基础层（契约/工具/打点传输）
+│   ├── mod.rs                # common 声明与导出
+│   ├── contracts/            # 跨容器共享数据契约
+│   │   ├── mod.rs            # 数据契约导出
+│   │   ├── protocol/         # LLM 协议类型
+│   │   │   ├── mod.rs        # 协议类型导出
+│   │   │   ├── request.rs        # LLM 请求类型
+│   │   │   ├── response.rs       # LLM 响应类型
+│   │   │   ├── sse.rs            # SSE chunk 与流式事件
+│   │   │   └── tool_call.rs      # 工具调用类型
+│   │   ├── script/           # 剧本数据结构
+│   │   │   ├── mod.rs        # 剧本结构导出
+│   │   │   ├── script.rs         # 剧本及版本元数据
+│   │   │   ├── node.rs           # 剧本节点与匹配键
+│   │   │   └── response_data.rs  # 录制响应及时间戳
+│   │   ├── telemetry/        # 遥测事件类型
+│   │   │   ├── mod.rs        # 遥测事件导出
+│   │   │   └── event.rs          # 遥测事件类型
+│   │   └── request/          # 规范化请求表示
+│   │       ├── mod.rs        # 规范化请求导出
+│   │       └── normalized.rs     # 规范化请求表示
+│   ├── helpers/              # 通用工具集
+│   │   ├── mod.rs            # 工具集导出
+│   │   ├── time/             # 计时与时钟抽象
+│   │   │   ├── mod.rs        # 时间工具导出
+│   │   │   └── clock.rs          # 高精度计时与时钟抽象
+│   │   ├── error/            # 统一错误类型
+│   │   │   ├── mod.rs        # 错误类型导出
+│   │   │   └── error.rs          # 统一错误类型
+│   │   └── serde/            # 序列化辅助
+│   │       ├── mod.rs        # 序列化辅助导出
+│   │       └── serde_helpers.rs  # 自定义序列化逻辑
+│   └── telemetry/            # 打点传输（上报 telemetry 容器）
+│       ├── mod.rs            # TelemetrySink trait 导出
+│       ├── config.rs         # SinkConfig
+│       └── sink.rs           # 批量上报实现（发往 telemetry/ingest）
+├── gateway/                  # 统一接入网关
+│   ├── mod.rs                # Gateway 对外接口导出
+│   ├── config.rs             # GatewayConfig，仅组合子模块 Config
+│   ├── transport/            # HTTP/HTTPS 监听与 TLS 终止
+│   │   ├── mod.rs            # Listener trait, ListenerFactory
+│   │   ├── config.rs         # TransportConfig
+│   │   ├── http.rs           # HTTP 监听器
+│   │   └── https.rs          # HTTPS 监听器（TLS 终止）
+│   ├── protocol/             # LLM 协议解析与 SSE 装配
+│   │   ├── mod.rs            # ProtocolAdapter trait, ProtocolFactory
+│   │   ├── config.rs         # ProtocolConfig
+│   │   ├── llm.rs            # 标准 LLM API 解析
+│   │   └── sse.rs            # SSE 流式事件装配
+│   ├── router/               # 模式路由
+│   │   ├── mod.rs            # ModeRouter trait, RouterFactory
+│   │   ├── config.rs         # RouterConfig
+│   │   └── mode.rs           # 模式路由（转发/回放）
+│   ├── auth/                 # 鉴权与账户级限流
+│   │   ├── mod.rs            # Auth trait, AuthFactory
+│   │   ├── config.rs         # AuthConfig
+│   │   └── limiter.rs        # 鉴权与账户级限流
+│   ├── control/              # 控制面 REST API
+│   │   ├── mod.rs            # ControlApi trait, ControlApiFactory
+│   │   ├── config.rs         # ControlConfig
+│   │   └── api.rs            # 控制面 REST API（接收策略下发）
+│   └── telemetry/            # 接入打点
+│       ├── mod.rs            # EdgeTelemetry trait
+│       ├── config.rs         # EdgeTelemetryConfig
+│       └── emitter.rs        # 打点发射（复用 common 传输）
+├── proxy/                    # 真实转发服务
+│   ├── mod.rs                # Proxy 对外接口导出
+│   ├── config.rs             # ProxyConfig，仅组合子模块 Config
+│   ├── forward/              # 请求转发与 SSE 会话维持
+│   │   ├── mod.rs            # ForwardRouter trait, ForwardRouterFactory
+│   │   ├── config.rs         # ForwardConfig
+│   │   └── router.rs         # 请求转发（维持 SSE 会话）
+│   ├── governance/           # 访问治理（限流/计费）
+│   │   ├── mod.rs            # Governance trait, GovernanceFactory
+│   │   ├── config.rs         # GovernanceConfig
+│   │   ├── quota.rs          # 账户限流
+│   │   └── billing.rs        # 计费统计
+│   ├── account/              # 账号池管理
+│   │   ├── mod.rs            # AccountManager trait, AccountManagerFactory
+│   │   ├── config.rs         # AccountConfig
+│   │   └── pool.rs           # 账号池缓存与健康状态
+│   ├── provider/             # Provider API 适配
+│   │   ├── mod.rs            # ProviderAdapter trait, ProviderRegistry, ProviderFactory
+│   │   ├── config.rs         # ProviderConfig
+│   │   ├── openai.rs         # OpenAI API 适配器
+│   │   ├── anthropic.rs      # Anthropic API 适配器
+│   │   └── custom.rs         # 自建集群适配器
+│   ├── trajectory/           # 轨迹观测
+│   │   ├── mod.rs            # TrajectoryObserver trait, TrajectoryObserverFactory
+│   │   ├── config.rs         # TrajectoryConfig
+│   │   └── observer.rs       # 轨迹观测
+│   └── telemetry/            # 转发打点
+│       ├── mod.rs            # ProxyTelemetry trait
+│       ├── config.rs         # ProxyTelemetryConfig
+│       └── emitter.rs        # 打点发射（复用 common 传输）
+├── recorder/                 # 录制与剧本生产服务
+│   ├── mod.rs                # Recorder 对外接口导出
+│   ├── config.rs             # RecorderConfig，仅组合子模块 Config
+│   ├── session/              # 会话录制（逐 chunk 时间戳）
+│   │   ├── mod.rs            # SessionRecorder trait, SessionRecorderFactory
+│   │   ├── config.rs         # SessionConfig
+│   │   └── recorder.rs       # 逐 chunk 时间戳录制
+│   ├── builder/              # 剧本构建
+│   │   ├── mod.rs            # ScriptBuilder trait, ScriptBuilderFactory
+│   │   ├── config.rs         # BuilderConfig
+│   │   └── builder.rs        # 轨迹 → 结构化剧本
+│   ├── trim/                 # 工具集剪切与归一化
+│   │   ├── mod.rs            # ToolTrim trait, ToolTrimFactory
+│   │   ├── config.rs         # TrimConfig
+│   │   └── trimmer.rs        # 工具集剪切与归一化
+│   ├── format/               # 跨 Provider 剧本格式适配
+│   │   ├── mod.rs            # ProviderFormatter trait, ProviderFormatterFactory
+│   │   ├── config.rs         # FormatterConfig
+│   │   ├── openai.rs         # OpenAI 剧本格式
+│   │   ├── anthropic.rs      # Anthropic 剧本格式
+│   │   └── custom.rs         # 自建集群剧本格式
+│   ├── version/              # 版本/元数据/发布
+│   │   ├── mod.rs            # VersionManager trait, VersionManagerFactory
+│   │   ├── config.rs         # VersionConfig
+│   │   └── manager.rs        # 版本/元数据/发布
+│   └── telemetry/            # 录制打点
+│       ├── mod.rs            # RecorderTelemetry trait
+│       ├── config.rs         # RecorderTelemetryConfig
+│       └── emitter.rs        # 打点发射（复用 common 传输）
+├── replay/                   # 回放引擎
+│   ├── mod.rs                # ReplayEngine 导出
+│   ├── engine.rs             # 编排：匹配→加载→整形→注入→回放
+│   ├── config.rs             # ReplayConfig，仅组合子模块 Config
+│   ├── matcher/              # 请求匹配
+│   │   ├── mod.rs            # Matcher trait, MatcherFactory
+│   │   ├── config.rs         # MatcherConfig
+│   │   ├── exact.rs          # 严格匹配
+│   │   ├── prefix.rs         # 前缀模糊匹配
+│   │   ├── max_match.rs      # 最大匹配
+│   │   └── structured.rs     # 结构化匹配
+│   ├── shaping/              # 延迟整形
+│   │   ├── mod.rs            # LatencyShaper trait, ShaperFactory
+│   │   ├── config.rs         # ShaperConfig
+│   │   ├── direct.rs         # 直接指标整形
+│   │   └── model/            # 模型化延迟计算
+│   │       ├── mod.rs        # ModelBasedShaper
+│   │       ├── config.rs     # ModelConfig
+│   │       ├── queue.rs      # 阻塞/排队模型
+│   │       ├── kv.rs         # KV 策略模型
+│   │       ├── prefix.rs     # 前缀长度模型
+│   │       └── pd.rs         # PD 分离模型
+│   ├── fault/                # 扰动注入
+│   │   ├── mod.rs            # FaultInjector trait, FaultInjectorFactory
+│   │   ├── config.rs         # FaultConfig
+│   │   ├── heavy_tail.rs     # 重尾延迟注入
+│   │   ├── mid_stream.rs     # mid-stream 停顿注入
+│   │   └── reset.rs          # 连接重置注入
+│   ├── script/               # 剧本加载
+│   │   ├── mod.rs            # ScriptLoader trait, ScriptLoaderFactory
+│   │   ├── config.rs         # ScriptLoaderConfig
+│   │   └── loader.rs         # 剧本加载（依赖 script_store::ScriptStore）
+│   └── telemetry/            # 回放打点
+│       ├── mod.rs            # ReplayTelemetry trait
+│       ├── config.rs         # ReplayTelemetryConfig
+│       └── emitter.rs        # 打点发射（复用 common 传输）
+├── script_store/             # 剧本仓库（版本化文件存储/元数据）
+│   ├── mod.rs                # ScriptStore trait, ScriptStoreFactory 导出
+│   ├── config.rs             # ScriptStoreConfig
+│   ├── file_store.rs         # 文件系统实现（版本化目录）
+│   └── meta.rs               # 元数据与版本索引
+├── control/                  # 运行/剧本/账号三个管理面
+│   ├── mod.rs                # 导出 RuntimeControl/ScriptControl/AccountControl 接口
+│   ├── runtime/              # 运行控制面
+│   │   ├── mod.rs            # RuntimeControl 对外接口导出
+│   │   ├── config.rs         # RuntimeControlConfig，仅组合子模块 Config
+│   │   ├── api/              # 配置 API
+│   │   │   ├── mod.rs        # ConfigApi trait, ConfigApiFactory
+│   │   │   ├── config.rs     # ApiConfig
+│   │   │   └── api.rs        # 配置 API（接收实验参数）
+│   │   ├── policy/           # 策略管理（校验/版本化/合并）
+│   │   │   ├── mod.rs        # PolicyManager trait, PolicyManagerFactory
+│   │   │   ├── config.rs     # PolicyConfig
+│   │   │   └── manager.rs    # 校验/版本化/合并策略
+│   │   ├── store/            # 策略存储
+│   │   │   ├── mod.rs        # PolicyStore trait, PolicyStoreFactory
+│   │   │   ├── config.rs     # PolicyStoreConfig
+│   │   │   └── file_store.rs # 策略文件存储
+│   │   └── dispatch/         # 策略下发
+│   │       ├── mod.rs        # Dispatcher trait, DispatcherFactory
+│   │       ├── config.rs     # DispatchConfig
+│   │       └── dispatcher.rs # 向数据面推送策略变更
+│   ├── script/               # 剧本管理面
+│   │   ├── mod.rs            # ScriptControl 对外接口导出
+│   │   ├── config.rs         # ScriptControlConfig，仅组合子模块 Config
+│   │   ├── api/              # 剧本管理 API
+│   │   │   ├── mod.rs        # MgmtApi trait, MgmtApiFactory
+│   │   │   ├── config.rs     # ApiConfig
+│   │   │   └── api.rs        # 剧本管理 API
+│   │   ├── job/              # 录制任务编排
+│   │   │   ├── mod.rs        # RecordJob trait, RecordJobFactory
+│   │   │   ├── config.rs     # JobConfig
+│   │   │   └── job.rs        # 录制任务编排（启停/跟踪）
+│   │   ├── version/          # 剧本版本管理
+│   │   │   ├── mod.rs        # VersionManager trait, VersionManagerFactory
+│   │   │   ├── config.rs     # VersionConfig
+│   │   │   └── manager.rs    # 剧本版本/元数据/发布
+│   │   └── store/            # 仓库访问
+│   │       ├── mod.rs        # StoreAccess trait, StoreAccessFactory
+│   │       ├── config.rs     # StoreAccessConfig
+│   │       └── access.rs     # 剧本仓库读写（依赖 script_store::ScriptStore）
+│   └── account/              # 账号管理面
+│       ├── mod.rs            # AccountControl 对外接口导出
+│       ├── config.rs         # AccountControlConfig，仅组合子模块 Config
+│       ├── api/              # 账号管理 API
+│       │   ├── mod.rs        # AccountApi trait, AccountApiFactory
+│       │   ├── config.rs     # ApiConfig
+│       │   └── api.rs        # 账号管理 API
+│       ├── vault/            # 凭据保管库
+│       │   ├── mod.rs        # CredentialVault trait, CredentialVaultFactory
+│       │   ├── config.rs     # VaultConfig
+│       │   └── vault.rs      # 凭据加密存储
+│       ├── quota/            # 配额与限流策略
+│       │   ├── mod.rs        # QuotaManager trait, QuotaManagerFactory
+│       │   ├── config.rs     # QuotaConfig
+│       │   └── manager.rs    # 配额/限流/计费策略
+│       ├── health/           # 账号健康检查
+│       │   ├── mod.rs        # HealthChecker trait, HealthCheckerFactory
+│       │   ├── config.rs     # HealthConfig
+│       │   └── checker.rs    # 账号健康检查
+│       └── dispatch/         # 账号池下发
+│           ├── mod.rs        # Dispatcher trait, DispatcherFactory
+│           ├── config.rs     # DispatchConfig
+│           └── dispatcher.rs # 账号池与治理策略下发
+└── telemetry/                # 全量打点导出器
+    ├── mod.rs                # Ingestor 入口导出
+    ├── config.rs             # TelemetryConfig，仅组合子模块 Config
+    ├── ingest/               # 打点接收
+    │   ├── mod.rs            # Ingestor trait, IngestorFactory
+    │   ├── config.rs         # IngestConfig
+    │   └── ingestor.rs       # 接收各容器打点
+    ├── clock/                # 时钟对齐
+    │   ├── mod.rs            # ClockNormalizer trait, ClockNormalizerFactory
+    │   ├── config.rs         # ClockConfig
+    │   └── align.rs          # 多实例时钟对齐
+    ├── correlate/            # 会话关联
+    │   ├── mod.rs            # Correlator trait, CorrelatorFactory
+    │   ├── config.rs         # CorrelateConfig
+    │   └── correlator.rs     # 会话/请求/chunk 关联
+    ├── buffer/               # 缓冲队列（削峰容错）
+    │   ├── mod.rs            # Buffer trait, BufferFactory
+    │   ├── config.rs         # BufferConfig
+    │   └── queue.rs          # 本地持久化缓冲（削峰容错）
+    └── export/               # 标准格式导出
+        ├── mod.rs            # Exporter trait, ExporterFactory
+        ├── config.rs         # ExportConfig
+        └── exporter.rs       # 标准格式导出
+```
+
+## 容器间依赖（接口级）
+
+- `gateway` → `proxy` / `replay`（模式路由），`gateway` → `telemetry`（打点）
+- `proxy` → `recorder`（录制模式输出轨迹），`proxy` → `telemetry`
+- `recorder` / `script_control` → `script_store`（写剧本），`replay` → `script_store`（读剧本）
+- `control/runtime` → `gateway` / `proxy` / `replay`（下发策略）
+- `control/account` → `proxy`（下发账号池与治理策略）
+- 各容器 → `common/telemetry`（复用打点传输）→ `telemetry`（汇聚导出）
+
+## 测试约定
+
+不写模块层级以下的单元测试；测试最小单元是 container 功能。端到端回归测试统一放 `tests/`，按 container 走真实使用流程（真实进程、真实端口），禁止任何 Mock。

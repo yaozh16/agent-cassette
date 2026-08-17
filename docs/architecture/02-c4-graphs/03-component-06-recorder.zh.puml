@@ -1,0 +1,31 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title MockLLM 测试基座 —— 组件图：录制与剧本生产服务
+
+Container(proxy, "真实转发服务", "Rust", "真实转发与轨迹观测")
+Container(script_control, "剧本管理面", "Rust", "管理录制与剧本")
+Container(script_store, "剧本仓库", "版本化文件存储 / 元数据库", "保存剧本版本与元数据")
+Container(telemetry, "全量打点导出器", "Rust", "接收并导出打点数据")
+
+Container_Boundary(recorder, "录制与剧本生产服务") {
+    Component(session_recorder, "会话录制器", "Rust", "逐 chunk 记录时间戳与会话状态")
+    Component(script_builder, "剧本构建器", "Rust", "将轨迹转换为结构化剧本")
+    Component(tool_trim, "工具集剪切", "Rust", "剪裁与归一化工具调用")
+    Component(provider_adapter, "跨 Provider 适配", "Rust", "转换 Provider 差异")
+    Component(version_mgr, "版本管理", "Rust", "生成版本、元数据与发布")
+}
+
+Rel(proxy, session_recorder, "输出会话轨迹", "录制模式")
+Rel(script_control, session_recorder, "启停录制任务")
+Rel(script_control, version_mgr, "版本管理操作")
+Rel(session_recorder, script_builder, "构建剧本")
+Rel(script_builder, tool_trim, "剪切工具集")
+Rel(tool_trim, provider_adapter, "适配 Provider")
+Rel(provider_adapter, version_mgr, "提交剧本")
+Rel(version_mgr, script_store, "写入/更新剧本与版本")
+Rel(session_recorder, telemetry, "录制打点")
+Rel(version_mgr, telemetry, "剧本生产打点")
+@enduml

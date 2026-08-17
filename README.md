@@ -1,0 +1,51 @@
+# AgentCassette
+
+> 面向 Agent 集群负载测试的 MockLLM 测试基座：把 LLM 从不可控的外部依赖，变成精确可控、可编程的实验变量。
+> A controllable MockLLM test base for agent cluster load testing — a unified LLM endpoint that forwards, records, replays, shapes, and perturbs traffic.
+
+## 核心能力
+
+- **统一端点 · 三档模式路由**：OpenAI / Anthropic 兼容接口，forward / record / replay 一键切换，可叠加整形后转发（混合模式）
+- **确定性回放**：录制 → 制作 → 版本管理全链路；全局 trie 索引匹配，匹配开销与剧本数量解耦
+- **流量整形**：direct / model / recorded 三档响应策略，逐流 header 覆盖，运行期动态热调参
+- **故障注入**：重尾延迟、中途停顿、连接重置、错误码注入，覆盖 Agent 的异常路径
+- **治理与计费**：令牌桶限流、计费、账号池与配额管理
+- **观测与校准**：全量 NDJSON 打点（chunk 级）、会话轨迹还原、自校准 API 与漂移报告
+- **工程化**：TLS 传输、跨 Provider 转发、剧本导入 / 导出 / 删除
+
+## 性能指标（release 构建实测）
+
+数据由 [scripts/overhead_bench.py](scripts/overhead_bench.py) 本地实测，可一键复现（`python3 scripts/overhead_bench.py`）：
+
+| 指标 | 实测 |
+|---|---|
+| 首 chunk 框架开销（HTTP + 匹配 + SSE 全链路，0 整形） | p50 **0.71ms** / p99 **1.03ms** |
+| 匹配 + 路由开销（telemetry 推断） | p99 ≈ **0.02ms** |
+| 定时精度（单流，目标间隔 5ms） | 误差 p99 **1.73ms** |
+| 并发定时精度（100 并发） | 误差 p99 **5.09ms** |
+| 100K token 前缀匹配 | 首 chunk p99 **47.3ms** |
+| 并发吞吐（50 并发） | **739 req/s** |
+| 千剧本并发回放（1000 个异构剧本） | **726 req/s** |
+
+## 快速开始
+
+```bash
+cargo build --release
+cp config.example.toml config.toml
+export DASHSCOPE_API_KEY=your_key   # 自建推理后端，也可换用其它 OpenAI 兼容 provider
+./target/release/agent-cassette config.toml
+```
+
+默认配置 [config.example.toml](config.example.toml) 已内置 dashscope（自建推理后端）预设，切换 provider 只需修改 `proxy.provider` 段。
+
+## 文档入口
+
+开发/合入前请先通读 [docs/architecture/06-coding-plan.zh.md](docs/architecture/06-coding-plan.zh.md)（编码计划：必读引导 + 已读确认清单），并按清单通读 `docs/architecture/` 下全部文档：
+
+| 文档 | 内容 |
+|---|---|
+| [01-project_target.zh.md](docs/architecture/01-project_target.zh.md) | 项目目标、场景、需求与约束 |
+| [02-C4-graphs.zh.md](docs/architecture/02-C4-graphs.zh.md) | C4 架构图（含 02-c4-graphs/ 全部组件图） |
+| [03-code-layout-design.zh.md](docs/architecture/03-code-layout-design.zh.md) | 代码布局与编码约定 |
+| [04-usecases.zh.md](docs/architecture/04-usecases.zh.md) | 关键用例与里程碑 |
+| [05-roadmap.zh.md](docs/architecture/05-roadmap.zh.md) | 编码路线图与 Provider 配置 |

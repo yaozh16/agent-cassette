@@ -1,0 +1,86 @@
+use std::sync::Arc;
+
+use crate::common::contracts::protocol::{LlmRequest, ToolCall};
+use crate::common::contracts::request::NormalizedRequest;
+use crate::common::contracts::script::Script;
+use crate::common::helpers::error::Result;
+use crate::common::telemetry::sink::TelemetrySink;
+use crate::script_store::ScriptStore;
+
+use super::super::builder::ScriptBuilder;
+use super::super::config::RecorderConfig;
+use super::super::format::ProviderFormatter;
+use super::super::telemetry::RecorderTelemetry;
+use super::super::trim::ToolTrim;
+use super::super::version::VersionManager;
+use super::super::SessionRecording;
+
+#[derive(Debug, Clone)]
+pub struct ChunkRecord {
+    pub delta: String,
+    pub ts_ms: u32,
+    pub tool_calls: Vec<ToolCall>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Trajectory {
+    pub session_id: String,
+    pub provider: String,
+    pub model: String,
+    pub request: NormalizedRequest,
+    pub request_raw: Option<LlmRequest>,
+    pub chunks: Vec<ChunkRecord>,
+    pub ttft_ms: u32,
+    pub tpot_ms: Option<u32>,
+    pub finish_reason: Option<String>,
+}
+
+pub struct SessionRecorder {
+    builder: ScriptBuilder,
+    trimmer: Arc<dyn ToolTrim>,
+    formatter: Arc<dyn ProviderFormatter>,
+    version: VersionManager,
+    store: Arc<dyn ScriptStore>,
+    telemetry: RecorderTelemetry,
+}
+
+impl SessionRecorder {
+    pub fn new(
+        cfg: &RecorderConfig,
+        store: Arc<dyn ScriptStore>,
+        sink: Arc<dyn TelemetrySink>,
+    ) -> Result<Arc<dyn SessionRecording>> {
+        Ok(Arc::new(Self {
+            builder: ScriptBuilder::new(),
+            trimmer: super::super::trim::create_trim(&cfg.trim),
+            formatter: super::super::format::create_formatter(&cfg.format),
+            version: VersionManager::new(),
+            store,
+            telemetry: RecorderTelemetry::new(sink),
+        }))
+    }
+
+    async fn record(&self, traj: Trajectory) -> Result<Script> {
+        let mut script = self.builder.build(&traj)?;
+        script = self.trimmer.trim(script)?;
+        script = self.formatter.format(script)?;
+        script.meta.version = self
+            .version
+            .next_version(&script.meta.id, self.store.as_ref())?;
+        self.store.put_script(&script)?;
+        self.telemetry.emit(
+            "script_produced",
+            &traj.session_id,
+            &traj.session_id,
+            serde_json::json!({ "script_id": script.meta.id, "version": script.meta.version }),
+        );
+        Ok(script)
+    }
+}
+
+#[async_trait::async_trait]
+impl SessionRecording for SessionRecorder {
+    async fn record_trajectory(&self, traj: Trajectory) -> Result<Script> {
+        self.record(traj).await
+    }
+}

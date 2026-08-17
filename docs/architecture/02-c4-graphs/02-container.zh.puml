@@ -1,0 +1,59 @@
+@startuml
+!include <C4/C4_Container>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title MockLLM 测试基座 —— 容器图（C4 第②层）
+
+Person(tester, "压测实验者", "设计运行负载实验、动态调参、查看实验结果")
+Person(scripter, "剧本工程师", "录制、剪裁、版本化管理剧本")
+Person(admin, "账号/平台管理员", "管理 MaaS 账号池、配额、计费与访问策略")
+
+System_Boundary(mockllm, "MockLLM 测试基座") {
+    Container(edge, "统一接入网关", "Rust / Tokio", "对外提供统一 LLM 端点，完成协议解析、限流与模式路由")
+    Container(runtime_control, "运行控制面", "Rust", "接收实验配置，向数据面容器下发模式、整形与扰动策略")
+    Container(script_control, "剧本管理面", "Rust", "接收剧本管理操作，调度录制、剪裁、版本与跨 Provider 适配任务")
+    Container(account_control, "账号管理面", "Rust", "管理 MaaS 账号池、凭据、配额与计费策略")
+    Container(proxy, "真实转发服务", "Rust", "将请求转发到真实 MaaS，承担访问治理、计费统计和轨迹观测")
+    Container(replay, "回放引擎", "Rust", "基于请求匹配定位剧本位置，执行确定性回放、延迟整形和扰动注入")
+    Container(recorder, "录制与剧本生产服务", "Rust", "录制真实会话为剧本，完成工具集剪切、跨 Provider 适配和版本化管理")
+    ContainerDb(script_store, "剧本仓库", "版本化文件存储 / 元数据库", "保存可复用剧本及其版本和元数据")
+    Container(telemetry, "全量打点导出器", "Rust", "汇集各容器打点，关联会话并导出标准数据格式")
+}
+
+System_Ext(driver, "负载发生器", "批量触发 Agent 任务（外部控制面，非本系统管控）")
+System_Ext(sut, "被测 Agent 集群（SUT）", "编排层 + 沙箱 + 会话状态")
+System_Ext(analysis, "分析/观测平台", "请求级+会话级指标分析")
+System_Ext(maas, "真实推理后端 / MaaS", "OpenAI / Anthropic / 自建集群")
+
+Rel(tester, runtime_control, "配置模式、整形模型、注入扰动")
+Rel(scripter, script_control, "录制会话、管理剧本")
+Rel(admin, account_control, "管理账号池与访问策略")
+
+Rel(driver, sut, "触发批量 Agent 任务")
+Rel(sut, edge, "LLM 调用", "标准 API / SSE 流式")
+
+Rel(edge, proxy, "转发档 / 录制档路由")
+Rel(edge, replay, "回放档路由")
+
+Rel(proxy, maas, "转发真实流量", "Provider API")
+Rel(proxy, recorder, "输出会话轨迹", "录制模式")
+
+Rel(recorder, script_store, "写入/更新剧本与版本")
+Rel(replay, script_store, "加载剧本与响应数据")
+
+Rel(runtime_control, edge, "下发路由策略")
+Rel(runtime_control, proxy, "下发转发与治理策略")
+Rel(runtime_control, replay, "下发回放与扰动参数")
+Rel(script_control, recorder, "管理录制与剧本生产")
+Rel(script_control, script_store, "管理剧本版本与元数据")
+Rel(account_control, proxy, "下发账号池与治理策略")
+
+Rel(edge, telemetry, "上报请求与流打点")
+Rel(proxy, telemetry, "上报转发与轨迹打点")
+Rel(replay, telemetry, "上报回放与匹配打点")
+Rel(recorder, telemetry, "上报录制与剧本生产打点")
+
+Rel(telemetry, analysis, "导出全量打点数据", "标准数据格式")
+Rel(tester, analysis, "查看实验结果")
+@enduml

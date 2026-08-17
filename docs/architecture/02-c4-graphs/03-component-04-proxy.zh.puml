@@ -1,0 +1,35 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title MockLLM 测试基座 —— 组件图：真实转发服务
+
+Container(edge, "统一接入网关", "Rust / Tokio", "统一 LLM 端点与模式路由")
+Container(recorder, "录制与剧本生产服务", "Rust", "录制真实会话并生成剧本")
+Container(runtime_control, "运行控制面", "Rust", "下发运行策略")
+Container(account_control, "账号管理面", "Rust", "管理账号池、配额与计费策略")
+Container(telemetry, "全量打点导出器", "Rust", "接收并导出打点数据")
+System_Ext(maas, "真实推理后端 / MaaS", "OpenAI / Anthropic / 自建集群")
+
+Container_Boundary(proxy, "真实转发服务") {
+    Component(forward_router, "请求转发器", "Rust", "接收并转发请求，维持 SSE 会话")
+    Component(governance, "访问治理", "Rust", "账户限流、计费统计")
+    Component(account_mgr, "账号管理器", "Rust", "缓存账号池，选择可用账号并维护健康状态")
+    Component(provider_registry, "Provider 适配", "Rust", "维护 OpenAI/Anthropic/自建集群适配器")
+    Component(trajectory_obs, "轨迹观测", "Rust", "记录请求响应轨迹")
+    Component(proxy_telemetry, "打点发射器", "Rust", "上报转发与轨迹打点")
+}
+
+Rel(edge, forward_router, "真实转发请求")
+Rel(forward_router, governance, "治理检查")
+Rel(governance, account_mgr, "申请可用账号")
+Rel(account_mgr, provider_registry, "绑定 Provider 账号")
+Rel(provider_registry, maas, "调用 Provider API")
+Rel(forward_router, trajectory_obs, "镜像轨迹")
+Rel(trajectory_obs, recorder, "输出会话轨迹", "录制模式")
+Rel(trajectory_obs, proxy_telemetry, "转发/轨迹打点")
+Rel(proxy_telemetry, telemetry, "上报打点")
+Rel(runtime_control, governance, "下发治理策略")
+Rel(account_control, account_mgr, "下发账号池与治理策略")
+@enduml

@@ -1,0 +1,5 @@
+//! 跨容器共享基础层：数据契约、通用工具与打点传输。
+
+pub mod contracts;
+pub mod helpers;
+pub mod telemetry;

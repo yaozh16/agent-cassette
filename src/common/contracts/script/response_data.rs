@@ -1,0 +1,21 @@
+use serde::{Deserialize, Serialize};
+
+use crate::common::contracts::protocol::ToolCall;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecordedResponseData {
+    pub chunks: Vec<RecordedChunk>,
+    pub ttft_ms: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tpot_ms: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecordedChunk {
+    pub delta: String,
+    pub ts_ms: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<ToolCall>,
+}

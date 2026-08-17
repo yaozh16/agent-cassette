@@ -1,0 +1,32 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title MockLLM 测试基座 —— 组件图：回放引擎
+
+Container(edge, "统一接入网关", "Rust / Tokio", "统一 LLM 端点与模式路由")
+Container(script_store, "剧本仓库", "版本化文件存储 / 元数据库", "保存剧本版本与元数据")
+Container(runtime_control, "运行控制面", "Rust", "下发运行策略")
+Container(telemetry, "全量打点导出器", "Rust", "接收并导出打点数据")
+
+Container_Boundary(replay, "回放引擎") {
+    Component(matcher, "请求匹配器", "Rust", "按请求前缀/内容定位剧本位置，不维护会话状态")
+    Component(script_loader, "剧本加载器", "Rust", "从仓库加载剧本与响应数据")
+    Component(latency_shaper, "延迟整形器", "Rust", "逐流生成 TTFT/TPOT 延迟")
+    Component(fault_injector, "扰动注入器", "Rust", "注入重尾、停顿、重置等故障")
+    Component(replay_telemetry, "打点发射器", "Rust", "上报匹配、回放与整形打点")
+}
+
+Rel(edge, matcher, "回放请求")
+Rel(matcher, script_loader, "加载候选剧本")
+Rel(script_loader, script_store, "加载剧本")
+Rel(matcher, latency_shaper, "按匹配结果生成应答时序")
+Rel(latency_shaper, fault_injector, "叠加扰动")
+Rel(fault_injector, edge, "流式回放响应")
+Rel(runtime_control, latency_shaper, "下发整形参数")
+Rel(runtime_control, fault_injector, "下发扰动参数")
+Rel(matcher, replay_telemetry, "匹配打点")
+Rel(latency_shaper, replay_telemetry, "整形打点")
+Rel(replay_telemetry, telemetry, "上报打点")
+@enduml

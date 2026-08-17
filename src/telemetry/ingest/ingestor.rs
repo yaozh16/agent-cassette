@@ -1,0 +1,90 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::mpsc;
+
+use crate::common::contracts::telemetry::event::TelemetryEvent;
+use crate::common::helpers::error::Result;
+use crate::common::telemetry::sink::{channel_sink, TelemetrySink};
+
+use super::super::buffer::Buffer;
+use super::super::clock::ClockNormalizer;
+use super::super::config::TelemetryConfig;
+use super::super::correlate::Correlator;
+use super::super::export::Exporter;
+
+pub struct Ingestor {
+    tx: mpsc::UnboundedSender<TelemetryEvent>,
+    buffer: Arc<Buffer>,
+    exporter: Arc<dyn Exporter>,
+    clock: ClockNormalizer,
+    correlator: Correlator,
+    flush_interval: Duration,
+    flush_threshold: usize,
+}
+
+impl Ingestor {
+    pub fn start(cfg: &TelemetryConfig, exporter: Arc<dyn Exporter>) -> Result<Arc<Self>> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let ingestor = Arc::new(Self {
+            tx,
+            buffer: Arc::new(Buffer::new(cfg.buffer_capacity)),
+            exporter,
+            clock: ClockNormalizer,
+            correlator: Correlator,
+            flush_interval: Duration::from_millis(cfg.flush_interval_ms),
+            flush_threshold: cfg.buffer_capacity.min(256),
+        });
+        let worker = Arc::clone(&ingestor);
+        tokio::spawn(async move {
+            worker.run(rx).await;
+        });
+        Ok(ingestor)
+    }
+
+    /// 供各容器使用的打点传输。
+    pub fn sink(&self) -> Arc<dyn TelemetrySink> {
+        channel_sink(self.tx.clone())
+    }
+
+    async fn run(&self, mut rx: mpsc::UnboundedReceiver<TelemetryEvent>) {
+        let mut tick = tokio::time::interval(self.flush_interval);
+        loop {
+            tokio::select! {
+                ev = rx.recv() => {
+                    match ev {
+                        Some(ev) => {
+                            let ev = self.correlator.correlate(self.clock.normalize(ev));
+                            self.buffer.push(ev);
+                            if self.buffer.len() >= self.flush_threshold {
+                                self.flush().await;
+                            }
+                        }
+                        None => {
+                            self.flush().await;
+                            break;
+                        }
+                    }
+                }
+                _ = tick.tick() => {
+                    self.flush().await;
+                }
+            }
+        }
+    }
+
+    /// 批量落盘：同步文件 IO 放入 spawn_blocking，避免阻塞 tokio worker。
+    async fn flush(&self) {
+        let batch = self.buffer.drain();
+        if batch.is_empty() {
+            return;
+        }
+        let exporter = Arc::clone(&self.exporter);
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Err(err) = exporter.export(&batch) {
+                tracing::warn!("telemetry export failed: {err}");
+            }
+        })
+        .await;
+    }
+}

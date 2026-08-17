@@ -1,0 +1,57 @@
+//! 真实转发服务。
+
+use std::sync::{Arc, RwLock};
+
+use crate::common::helpers::error::Result;
+use crate::common::telemetry::sink::TelemetrySink;
+use crate::control::runtime::policy::RuntimePolicy;
+use crate::recorder::SessionRecording;
+
+pub mod account;
+pub mod config;
+pub mod forward;
+pub mod governance;
+pub mod provider;
+pub mod telemetry;
+pub mod trajectory;
+
+use forward::ForwardRouter;
+
+pub use account::AccountManager;
+pub use config::ProxyConfig;
+pub use forward::ForwardStream;
+pub use governance::Governance;
+pub use provider::{ProviderAdapter, ProviderRegistry, ProviderStream};
+pub use trajectory::TrajectoryObserver;
+
+pub struct Proxy {
+    router: Arc<ForwardRouter>,
+}
+
+impl Proxy {
+    pub fn router(&self) -> &Arc<ForwardRouter> {
+        &self.router
+    }
+}
+
+pub fn create_proxy(
+    cfg: &ProxyConfig,
+    recorder: Option<Arc<dyn SessionRecording>>,
+    policy: Arc<RwLock<RuntimePolicy>>,
+    sink: Arc<dyn TelemetrySink>,
+) -> Result<Arc<Proxy>> {
+    let account = account::create_account_manager(&cfg.account, &cfg.provider)?;
+    let registry = Arc::new(provider::ProviderRegistry::new(&cfg.provider)?);
+    let governance = governance::create_governance(&cfg.governance);
+    let telemetry = telemetry::ProxyTelemetry::new(sink);
+    let router = Arc::new(forward::ForwardRouter::new(
+        &cfg.forward,
+        registry,
+        account,
+        governance,
+        recorder,
+        policy,
+        telemetry,
+    )?);
+    Ok(Arc::new(Proxy { router }))
+}

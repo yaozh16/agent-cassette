@@ -1,0 +1,27 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title MockLLM 测试基座 —— 组件图：运行控制面
+
+Person(tester, "压测实验者", "设计运行负载实验、动态调参")
+Container(edge, "统一接入网关", "Rust / Tokio", "统一 LLM 端点与模式路由")
+Container(proxy, "真实转发服务", "Rust", "真实转发与访问治理")
+Container(replay, "回放引擎", "Rust", "确定性回放与延迟整形")
+
+Container_Boundary(runtime_control, "运行控制面") {
+    Component(config_api, "配置 API", "Rust", "接收模式、整形、扰动等动态配置")
+    Component(policy_mgr, "策略管理", "Rust", "校验、版本化并合并运行策略")
+    Component(policy_store, "策略存储", "Rust / 文件", "保存当前及历史运行策略")
+    Component(dispatcher, "策略下发", "Rust", "向数据面推送策略变更")
+}
+
+Rel(tester, config_api, "配置实验参数")
+Rel(config_api, policy_mgr, "提交配置")
+Rel(policy_mgr, policy_store, "读写策略")
+Rel(policy_mgr, dispatcher, "发布策略")
+Rel(dispatcher, edge, "下发路由策略")
+Rel(dispatcher, proxy, "下发转发与治理策略")
+Rel(dispatcher, replay, "下发回放与扰动参数")
+@enduml
