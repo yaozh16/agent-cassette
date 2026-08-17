@@ -2,11 +2,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
+use crate::common::contracts::script::ScriptMeta;
 use crate::common::helpers::error::{Error, Result};
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
 use crate::gateway::router::{GroupEntry, GroupRouter};
 use crate::replay::{create_replay, ReplayConfig};
+use crate::script_store::ScriptUpdateSink;
 use crate::script_store::{
     copy_scripts, create_store, CandidateStore, ScriptStore, ScriptStoreConfig,
 };
@@ -30,7 +32,9 @@ pub struct GroupControl {
     sink: Arc<dyn TelemetrySink>,
     global_store: Arc<dyn ScriptStore>,
     group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
+    candidate_stores: Arc<RwLock<HashMap<String, Arc<CandidateStore>>>>,
     candidates: Arc<RwLock<HashMap<String, Arc<RwLock<Vec<String>>>>>>,
+    sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
 }
 
 impl GroupControl {
@@ -40,6 +44,7 @@ impl GroupControl {
         sink: Arc<dyn TelemetrySink>,
         global_store: Arc<dyn ScriptStore>,
         group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
+        sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
     ) -> Self {
         Self {
             router,
@@ -47,7 +52,9 @@ impl GroupControl {
             sink,
             global_store,
             group_stores,
+            candidate_stores: Arc::new(RwLock::new(HashMap::new())),
             candidates: Arc::new(RwLock::new(HashMap::new())),
+            sinks,
         }
     }
 
@@ -85,6 +92,11 @@ impl GroupControl {
             Arc::clone(&policy_handle),
             self.sink.clone(),
         )?;
+        let sink: Arc<dyn ScriptUpdateSink> = replay.clone();
+        self.sinks
+            .write()
+            .map_err(|_| Error::Internal("sinks lock poisoned".into()))?
+            .insert(id.clone(), sink);
         let entry = Arc::new(GroupEntry {
             id: id.clone(),
             policy: policy_handle,
@@ -99,6 +111,10 @@ impl GroupControl {
         self.group_stores
             .write()
             .map_err(|_| Error::Internal("group stores lock poisoned".into()))?
+            .insert(id.clone(), store.clone());
+        self.candidate_stores
+            .write()
+            .map_err(|_| Error::Internal("candidate stores lock poisoned".into()))?
             .insert(id.clone(), store);
         self.candidates
             .write()
@@ -113,9 +129,17 @@ impl GroupControl {
             .write()
             .map_err(|_| Error::Internal("group stores lock poisoned".into()))?
             .remove(id);
+        self.candidate_stores
+            .write()
+            .map_err(|_| Error::Internal("candidate stores lock poisoned".into()))?
+            .remove(id);
         self.candidates
             .write()
             .map_err(|_| Error::Internal("candidates lock poisoned".into()))?
+            .remove(id);
+        self.sinks
+            .write()
+            .map_err(|_| Error::Internal("sinks lock poisoned".into()))?
             .remove(id);
         Ok(())
     }
@@ -200,5 +224,21 @@ impl GroupControl {
             .get(id)
             .ok_or_else(|| Error::NotFound(format!("group {id}")))?
             .set_modes(modes)
+    }
+
+    /// 全局剧本 / session 列表（录制 session URL 即剧本 id）。
+    pub fn list_global_scripts(&self) -> Result<Vec<ScriptMeta>> {
+        self.global_store.list_meta()
+    }
+
+    /// 服务组内剧本列表（组目录全量，不按候选过滤）。
+    pub fn list_group_scripts(&self, id: &str) -> Result<Vec<ScriptMeta>> {
+        self.candidate_stores
+            .read()
+            .map_err(|_| Error::Internal("candidate stores lock poisoned".into()))?
+            .get(id)
+            .ok_or_else(|| Error::NotFound(format!("group {id}")))?
+            .inner()
+            .list_meta()
     }
 }

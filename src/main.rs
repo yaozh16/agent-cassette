@@ -22,7 +22,9 @@ use agent_cassette::gateway::{Gateway, GatewayConfig};
 use agent_cassette::proxy::{create_proxy, Proxy, ProxyConfig};
 use agent_cassette::recorder::{create_recorder, RecorderConfig, SessionRecording};
 use agent_cassette::replay::{create_replay, ReplayConfig};
-use agent_cassette::script_store::{create_store, ScriptStore, ScriptStoreConfig};
+use agent_cassette::script_store::{
+    create_store, ScriptStore, ScriptStoreConfig, ScriptUpdateSink,
+};
 use agent_cassette::telemetry::{start_telemetry, TelemetryConfig};
 
 #[derive(Debug, serde::Deserialize)]
@@ -63,6 +65,8 @@ async fn main() -> Result<()> {
     // 服务组剧本仓库注册表（组录制同步回全局的写入目标）
     let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
         Arc::new(RwLock::new(HashMap::new()));
+    let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
 
     // 录制（proxy 录制模式的消费端）
     let recorder: Arc<dyn SessionRecording> = create_recorder(
@@ -70,6 +74,7 @@ async fn main() -> Result<()> {
         store.clone(),
         sink.clone(),
         group_stores.clone(),
+        sinks.clone(),
     )?;
 
     // 运行策略（控制面与数据面共享）
@@ -113,6 +118,13 @@ async fn main() -> Result<()> {
         policy_handle.clone(),
         sink.clone(),
     )?;
+    let default_sink: Arc<dyn ScriptUpdateSink> = replay.clone();
+    sinks
+        .write()
+        .map_err(|_| {
+            agent_cassette::common::helpers::error::Error::Internal("sinks lock poisoned".into())
+        })?
+        .insert("default".to_string(), default_sink);
 
     // 服务组两级路由：默认组 + 模式路径；混合后端按组策略实时构造
     let governance = proxy.governance();
@@ -132,6 +144,7 @@ async fn main() -> Result<()> {
         sink.clone(),
         store.clone(),
         group_stores.clone(),
+        sinks.clone(),
     ));
     for (id, gc) in &cfg.service_groups {
         group_control.create(Some(id.clone()), gc)?;

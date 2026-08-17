@@ -44,6 +44,13 @@ pub async fn list_groups(State(gw): State<Arc<Gateway>>) -> Response {
     }
 }
 
+pub async fn get_scripts(State(gw): State<Arc<Gateway>>) -> Response {
+    match gw.groups().list_global_scripts() {
+        Ok(scripts) => Json(scripts).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 pub async fn create_group(
     State(gw): State<Arc<Gateway>>,
     Json(req): Json<CreateGroupRequest>,
@@ -99,13 +106,16 @@ pub async fn get_group_scripts(
     State(gw): State<Arc<Gateway>>,
     Path(group): Path<String>,
 ) -> Response {
-    match gw.groups().get_candidates(&group) {
-        Ok(candidates) => Json(serde_json::json!({
+    let candidates = gw.groups().get_candidates(&group);
+    let scripts = gw.groups().list_group_scripts(&group);
+    match (candidates, scripts) {
+        (Ok(candidates), Ok(scripts)) => Json(serde_json::json!({
             "group": group,
             "candidates": candidates,
+            "scripts": scripts,
         }))
         .into_response(),
-        Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+        (Err(e), _) | (_, Err(e)) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
     }
 }
 

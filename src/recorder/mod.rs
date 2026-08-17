@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use crate::common::contracts::script::Script;
 use crate::common::helpers::error::Result;
 use crate::common::telemetry::sink::TelemetrySink;
-use crate::script_store::ScriptStore;
+use crate::script_store::{ScriptStore, ScriptUpdateSink};
 
 pub mod builder;
 pub mod config;
@@ -36,7 +36,8 @@ pub fn create_recorder(
     store: Arc<dyn ScriptStore>,
     sink: Arc<dyn TelemetrySink>,
     group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
+    sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
 ) -> Result<Arc<dyn SessionRecording>> {
-    let recorder = session::SessionRecorder::new(cfg, store, sink, group_stores)?;
+    let recorder = session::SessionRecorder::new(cfg, store, sink, group_stores, sinks)?;
     Ok(recorder)
 }

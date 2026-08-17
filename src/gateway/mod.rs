@@ -131,6 +131,7 @@ impl Gateway {
             .route("/internal/billing", get(control::get_billing))
             .route("/internal/telemetry", get(control::get_telemetry))
             .route("/internal/calibration", get(control::get_calibration))
+            .route("/internal/scripts", get(control::get_scripts))
             .with_state(Arc::clone(&self));
         let listener = TcpListener::bind(&self.listen).await?;
         tracing::info!(addr = %self.listen, "gateway listening");

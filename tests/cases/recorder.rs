@@ -1,14 +1,45 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+use agent_cassette::common::contracts::protocol::{ChatMessage, LlmRequest};
 use agent_cassette::common::contracts::request::NormalizedRequest;
+use agent_cassette::control::runtime::policy::{Mode, RuntimePolicy};
 use agent_cassette::control::script::{create_script_control, ScriptControlConfig};
+use agent_cassette::gateway::router::{BackendContext, LlmBackend, ShapeOverrides};
 use agent_cassette::recorder::create_recorder;
 use agent_cassette::recorder::session::{ChunkRecord, Trajectory};
-use agent_cassette::script_store::{create_store, ScriptStore, ScriptStoreConfig};
+use agent_cassette::replay::create_replay;
+use agent_cassette::script_store::{
+    create_store, ScriptStore, ScriptStoreConfig, ScriptUpdateSink,
+};
 use agent_cassette::telemetry::start_telemetry;
+use futures::StreamExt;
 
 use crate::common::*;
+
+async fn replay_text(backend: &Arc<dyn LlmBackend>, ctx: BackendContext, content: &str) -> String {
+    let req = LlmRequest {
+        model: "GLM-5.2".to_string(),
+        messages: vec![ChatMessage {
+            role: "user".to_string(),
+            content: Some(content.to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let stream = backend
+        .stream(ctx, req, serde_json::json!({}))
+        .await
+        .unwrap();
+    let mut texts = String::new();
+    let mut events = stream.events;
+    while let Some(ev) = events.next().await {
+        if let Ok(sse) = ev {
+            texts.push_str(&sse.data);
+        }
+    }
+    texts
+}
 
 #[tokio::test]
 async fn recorder_produces_versioned_script() {
@@ -28,7 +59,10 @@ async fn recorder_produces_versioned_script() {
     let store = create_store(&cfg.script_store).unwrap();
     let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
         Arc::new(RwLock::new(HashMap::new()));
-    let recorder = create_recorder(&cfg.recorder, store.clone(), sink, group_stores).unwrap();
+    let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let recorder =
+        create_recorder(&cfg.recorder, store.clone(), sink, group_stores, sinks).unwrap();
 
     let traj = Trajectory {
         session_id: "rec-session-1".to_string(),
@@ -62,10 +96,11 @@ async fn recorder_produces_versioned_script() {
     let first = recorder.record_trajectory(traj.clone()).await.unwrap();
     assert_eq!(first.meta.version, 1);
     let second = recorder.record_trajectory(traj).await.unwrap();
-    assert_eq!(second.meta.version, 2);
+    // 就地更新：同 id 剧本保持版本不变（节点同键替换）
+    assert_eq!(second.meta.version, 1);
 
     let loaded = store.get_script(&first.meta.id, None).unwrap();
-    assert_eq!(loaded.meta.version, 2);
+    assert_eq!(loaded.meta.version, 1);
     assert_eq!(loaded.nodes.len(), 1);
     assert_eq!(loaded.nodes[0].response.chunks.len(), 2);
 }
@@ -130,7 +165,10 @@ async fn group_recording_syncs_to_global() {
         .write()
         .unwrap()
         .insert("g1".to_string(), group_store.clone());
-    let recorder = create_recorder(&cfg.recorder, global.clone(), sink, group_stores).unwrap();
+    let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let recorder =
+        create_recorder(&cfg.recorder, global.clone(), sink, group_stores, sinks).unwrap();
 
     let traj = Trajectory {
         session_id: "rec-group-session".to_string(),
@@ -165,7 +203,8 @@ async fn group_recording_syncs_to_global() {
             .unwrap()
             .meta
             .version,
-        2
+        1,
+        "同 id 就地更新不递增版本"
     );
     assert_eq!(
         group_store
@@ -173,7 +212,93 @@ async fn group_recording_syncs_to_global() {
             .unwrap()
             .meta
             .version,
-        2,
-        "组目录版本应随全局同步递增"
+        1,
+        "组目录就地更新不递增版本"
     );
+}
+
+#[tokio::test]
+async fn session_script_appends_nodes_live() {
+    let work = temp_dir("sessionappend");
+    let scripts = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let cfg = parse_config(&base_toml(
+        free_port(),
+        scripts.to_str().unwrap(),
+        telemetry_path.to_str().unwrap(),
+        "direct",
+    ));
+    let telemetry = start_telemetry(&cfg.telemetry).unwrap();
+    let sink = telemetry.sink();
+    let store = create_store(&cfg.script_store).unwrap();
+    let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let recorder = create_recorder(
+        &cfg.recorder,
+        store.clone(),
+        sink.clone(),
+        group_stores,
+        sinks.clone(),
+    )
+    .unwrap();
+    let policy = Arc::new(RwLock::new(RuntimePolicy {
+        mode: Mode::Replay,
+        ..RuntimePolicy::default()
+    }));
+    let replay = create_replay(&cfg.replay, store.clone(), policy, sink).unwrap();
+    sinks
+        .write()
+        .unwrap()
+        .insert("default".to_string(), replay.clone());
+
+    let traj = |content: &str, delta: &str| Trajectory {
+        session_id: "s1".to_string(),
+        group: String::new(),
+        provider: "dashscope".to_string(),
+        model: "GLM-5.2".to_string(),
+        request: NormalizedRequest {
+            model: "GLM-5.2".to_string(),
+            role_seq: vec!["user".to_string()],
+            content_sig: content.to_string(),
+            has_tools: false,
+        },
+        request_raw: None,
+        chunks: vec![ChunkRecord {
+            delta: delta.to_string(),
+            ts_ms: 10,
+            tool_calls: vec![],
+        }],
+        ttft_ms: 10,
+        tpot_ms: Some(20),
+        finish_reason: Some("stop".to_string()),
+    };
+
+    let replay_backend: Arc<dyn LlmBackend> = replay;
+    let ctx = |session: &str| BackendContext {
+        session_id: session.to_string(),
+        request_id: "r1".to_string(),
+        shape: ShapeOverrides::default(),
+        group: String::new(),
+        force_recording: false,
+    };
+
+    // 第一次录制（node1），先回放一次让索引建立
+    recorder
+        .record_trajectory(traj("alpha", "A"))
+        .await
+        .unwrap();
+    let text = replay_text(&replay_backend, ctx("s1"), "alpha").await;
+    assert!(text.contains("A"), "首次回放应命中 node1: {text}");
+
+    // 同 session 追加 node2：应实时插入索引，无需重建
+    recorder.record_trajectory(traj("beta", "B")).await.unwrap();
+    let loaded = store.get_script("s1", None).unwrap();
+    assert_eq!(loaded.meta.version, 1);
+    assert_eq!(loaded.nodes.len(), 2, "同 session 应追加节点而非新版本");
+    let text = replay_text(&replay_backend, ctx("s1"), "beta").await;
+    assert!(text.contains("B"), "追加节点后应立即回放命中: {text}");
+    let text = replay_text(&replay_backend, ctx("s1"), "alpha").await;
+    assert!(text.contains("A"), "原节点仍可回放: {text}");
 }

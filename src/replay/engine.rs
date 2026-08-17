@@ -13,11 +13,12 @@ use crate::common::contracts::protocol::{
     ChunkChoice, Delta, LlmChunk, SseEvent, ToolCallDelta, ToolFunctionDelta,
 };
 use crate::common::contracts::request::NormalizedRequest;
+use crate::common::contracts::script::{MatchKey, Script};
 use crate::common::helpers::error::{Error, Result};
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
 use crate::gateway::router::{BackendContext, BackendStream, LlmBackend};
-use crate::script_store::ScriptStore;
+use crate::script_store::{ScriptStore, ScriptUpdateSink};
 
 use super::config::ReplayConfig;
 use super::fault::create_fault;
@@ -30,7 +31,7 @@ use super::telemetry::ReplayTelemetry;
 pub struct ReplayEngine {
     loader: Arc<ScriptLoader>,
     strategy: MatcherStrategy,
-    global: Arc<RwLock<Option<(Vec<(String, u32)>, Arc<GlobalIndex>)>>>,
+    global: Arc<RwLock<Option<(Vec<(String, u32)>, Arc<RwLock<GlobalIndex>>)>>>,
     model_shaper: Arc<dyn LatencyShaper>,
     in_flight: Arc<AtomicUsize>,
     policy: Arc<RwLock<RuntimePolicy>>,
@@ -55,7 +56,7 @@ impl ReplayEngine {
         })
     }
 
-    fn ensure_global(&self) -> Result<Arc<GlobalIndex>> {
+    fn ensure_global(&self) -> Result<Arc<RwLock<GlobalIndex>>> {
         let fp = self.loader.fingerprint()?;
         {
             let cache = self
@@ -72,13 +73,52 @@ impl ReplayEngine {
         for (id, _) in &fp {
             scripts.push((id.clone(), self.loader.load_latest(id)?));
         }
-        let idx = Arc::new(GlobalIndex::build(&scripts));
+        let idx = Arc::new(RwLock::new(GlobalIndex::build(&scripts)));
         let mut cache = self
             .global
             .write()
             .map_err(|_| Error::Internal("global index lock poisoned".into()))?;
         *cache = Some((fp, Arc::clone(&idx)));
         Ok(idx)
+    }
+}
+
+fn match_key_repr(key: &MatchKey) -> String {
+    match key {
+        MatchKey::Exact(s) => format!("e:{s}"),
+        MatchKey::Prefix(p) => format!("p:{p}"),
+        MatchKey::Structured(k) => format!("s:{k:?}"),
+    }
+}
+
+/// 录制追加节点后就地插入内存索引（不触发指纹重建 / 全局失效）。
+impl ScriptUpdateSink for ReplayEngine {
+    fn on_script_updated(&self, script: Arc<Script>) {
+        let id = script.meta.id.clone();
+        let old_keys: std::collections::HashSet<String> = self
+            .loader
+            .load_latest(&id)
+            .ok()
+            .map(|old| {
+                old.nodes
+                    .iter()
+                    .map(|n| match_key_repr(&n.match_key))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Ok(mut global) = self.global.write() {
+            if let Some((_, idx)) = global.as_mut() {
+                if let Ok(mut idx) = idx.write() {
+                    for (i, node) in script.nodes.iter().enumerate() {
+                        let kr = match_key_repr(&node.match_key);
+                        if !old_keys.contains(&kr) {
+                            idx.insert(&id, i, &node.match_key);
+                        }
+                    }
+                }
+            }
+        }
+        self.loader.update_cache(script);
     }
 }
 
@@ -104,9 +144,13 @@ impl LlmBackend for ReplayEngine {
             Some("structured") => MatcherStrategy::Structured,
             _ => self.strategy,
         };
-        let (script_id, node_idx) = global
-            .find(&normalized, strategy)
-            .ok_or_else(|| Error::NotFound("no script node matched".into()))?;
+        let (script_id, node_idx) = {
+            let idx = global
+                .read()
+                .map_err(|_| Error::Internal("global index lock poisoned".into()))?;
+            idx.find(&normalized, strategy)
+                .ok_or_else(|| Error::NotFound("no script node matched".into()))?
+        };
         let script = self.loader.load_latest(&script_id)?;
         let node = &script.nodes[node_idx];
 

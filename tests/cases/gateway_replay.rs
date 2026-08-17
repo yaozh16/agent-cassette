@@ -14,7 +14,7 @@ use agent_cassette::proxy::create_proxy;
 use agent_cassette::recorder::create_recorder;
 use agent_cassette::replay::calibrate::drift_report;
 use agent_cassette::replay::create_replay;
-use agent_cassette::script_store::{create_store, ScriptStore};
+use agent_cassette::script_store::{create_store, ScriptStore, ScriptUpdateSink};
 use agent_cassette::telemetry::start_telemetry;
 
 use crate::common::*;
@@ -39,11 +39,14 @@ async fn replay_through_gateway_returns_scripted_stream() {
 
     let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
         Arc::new(RwLock::new(HashMap::new()));
+    let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
     let recorder = create_recorder(
         &cfg.recorder,
         store.clone(),
         sink.clone(),
         group_stores.clone(),
+        sinks.clone(),
     )
     .unwrap();
     let policy = Arc::new(RwLock::new(RuntimePolicy {
@@ -52,6 +55,11 @@ async fn replay_through_gateway_returns_scripted_stream() {
     }));
     let proxy = create_proxy(&cfg.proxy, Some(recorder), policy.clone(), sink.clone()).unwrap();
     let replay = create_replay(&cfg.replay, store.clone(), policy.clone(), sink.clone()).unwrap();
+    let default_sink: Arc<dyn ScriptUpdateSink> = replay.clone();
+    sinks
+        .write()
+        .unwrap()
+        .insert("default".to_string(), default_sink);
 
     let governance = proxy.governance();
     let forward: Arc<dyn LlmBackend> = Arc::new(ForwardBackend { proxy });
@@ -68,6 +76,7 @@ async fn replay_through_gateway_returns_scripted_stream() {
         sink.clone(),
         store.clone(),
         group_stores,
+        sinks,
     ));
     let auth = create_auth(&cfg.gateway.auth);
     let edge = Arc::new(EdgeTelemetry::new(sink));

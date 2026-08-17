@@ -67,6 +67,23 @@ impl GlobalIndex {
         }
     }
 
+    /// 就地插入一个剧本节点（录制追加节点时使用，避免全局重建）。
+    pub fn insert(&mut self, script_id: &str, node_idx: usize, key: &MatchKey) {
+        match key {
+            MatchKey::Exact(s) => {
+                self.exact
+                    .insert(s.clone(), (script_id.to_string(), node_idx));
+            }
+            MatchKey::Prefix(p) => {
+                self.prefix.insert(p, (script_id.to_string(), node_idx));
+            }
+            MatchKey::Structured(k) => {
+                self.structured
+                    .push((k.clone(), script_id.to_string(), node_idx));
+            }
+        }
+    }
+
     fn best_structured(&self, req: &NormalizedRequest) -> Option<(String, usize)> {
         let mut best: Option<(i32, (String, usize))> = None;
         for (key, id, idx) in &self.structured {

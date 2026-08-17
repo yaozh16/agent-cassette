@@ -48,4 +48,11 @@ impl ScriptLoader {
             cache.remove(id);
         }
     }
+
+    /// 就地更新缓存条目（录制追加节点后由回放引擎调用，免磁盘重读）。
+    pub fn update_cache(&self, script: Arc<Script>) {
+        if let Ok(mut cache) = self.cache.write() {
+            cache.insert(script.meta.id.clone(), script);
+        }
+    }
 }

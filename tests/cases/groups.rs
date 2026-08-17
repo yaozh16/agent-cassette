@@ -34,6 +34,12 @@ async fn service_group_coexists_and_isolates() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
+    let resp = client
+        .post(format!("{base}/groups/g1/replay/v1/chat/completions"))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
     let text = resp.text().await.unwrap();
     assert!(chunk_contents(&text).iter().any(|c| c.contains("你")));
 
