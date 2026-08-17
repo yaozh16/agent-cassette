@@ -107,6 +107,7 @@ impl GroupControl {
             } else {
                 cfg.enabled_modes.clone()
             }),
+            mixed: std::sync::OnceLock::new(),
         });
         self.router.register(Arc::clone(&entry))?;
         self.group_stores
@@ -217,6 +218,14 @@ impl GroupControl {
             .ok_or_else(|| Error::NotFound(format!("group {id}")))?
             .write()
             .map_err(|_| Error::Internal("candidates lock poisoned".into()))? = list;
+        if let Some(store) = self
+            .group_stores
+            .read()
+            .map_err(|_| Error::Internal("group stores lock poisoned".into()))?
+            .get(id)
+        {
+            store.bump_revision();
+        }
         Ok(())
     }
 

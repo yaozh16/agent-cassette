@@ -5,6 +5,9 @@ use crate::common::contracts::script::Script;
 use crate::common::helpers::error::Result;
 use crate::script_store::ScriptStore;
 
+/// 剧本缓存上限：超出后逐出任意条目（下次访问从磁盘重载）。
+const CACHE_CAP: usize = 4096;
+
 pub struct ScriptLoader {
     store: Arc<dyn ScriptStore>,
     cache: Arc<RwLock<HashMap<String, Arc<Script>>>>,
@@ -25,6 +28,7 @@ impl ScriptLoader {
         let script = Arc::new(self.store.get_script(id, None)?);
         if let Ok(mut cache) = self.cache.write() {
             cache.insert(id.to_string(), Arc::clone(&script));
+            evict(&mut cache);
         }
         Ok(script)
     }
@@ -33,14 +37,9 @@ impl ScriptLoader {
         Ok(self.store.list_meta()?.into_iter().map(|m| m.id).collect())
     }
 
-    /// 剧本集合指纹（id + 最新版本），用于全局索引失效检测。
-    pub fn fingerprint(&self) -> Result<Vec<(String, u32)>> {
-        Ok(self
-            .store
-            .list_meta()?
-            .into_iter()
-            .map(|m| (m.id, m.version))
-            .collect())
+    /// 仓库写入代际号（O(1)），用于全局索引失效检测。
+    pub fn revision(&self) -> Result<u64> {
+        Ok(self.store.revision())
     }
 
     pub fn invalidate(&self, id: &str) {
@@ -53,6 +52,15 @@ impl ScriptLoader {
     pub fn update_cache(&self, script: Arc<Script>) {
         if let Ok(mut cache) = self.cache.write() {
             cache.insert(script.meta.id.clone(), script);
+            evict(&mut cache);
+        }
+    }
+}
+
+fn evict(cache: &mut HashMap<String, Arc<Script>>) {
+    if cache.len() > CACHE_CAP {
+        if let Some(key) = cache.keys().next().cloned() {
+            cache.remove(&key);
         }
     }
 }

@@ -68,6 +68,7 @@ async fn replay_through_gateway_returns_scripted_stream() {
         policy: policy.clone(),
         replay,
         enabled_modes: RwLock::new(cfg.gateway.router.enabled_modes.clone()),
+        mixed: std::sync::OnceLock::new(),
     });
     let router = Arc::new(GroupRouter::new(default_entry, forward));
     let groups = Arc::new(GroupControl::new(

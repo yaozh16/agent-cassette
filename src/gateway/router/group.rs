@@ -1,7 +1,7 @@
 //! 服务组两级路由（M4）：group 解析 → mode 分发 → 后端。
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::common::helpers::error::{Error, Result};
 use crate::control::runtime::policy::RuntimePolicy;
@@ -14,6 +14,8 @@ pub struct GroupEntry {
     pub policy: Arc<RwLock<RuntimePolicy>>,
     pub replay: Arc<dyn LlmBackend>,
     pub enabled_modes: RwLock<Vec<String>>,
+    /// 惰性构建的混合整形后端（避免每请求 new）。
+    pub mixed: OnceLock<Arc<dyn LlmBackend>>,
 }
 
 impl GroupEntry {
@@ -99,13 +101,16 @@ impl GroupRouter {
         match mode {
             "forward" | "record" => Ok(Arc::clone(&self.forward)),
             "replay" => Ok(Arc::clone(&entry.replay)),
-            "mixed" => {
-                let mixed: Arc<dyn LlmBackend> = Arc::new(super::mixed::MixedBackend::new(
-                    Arc::clone(&self.forward),
-                    Arc::clone(&entry.policy),
-                ));
-                Ok(mixed)
-            }
+            "mixed" => Ok(entry
+                .mixed
+                .get_or_init(|| {
+                    let mixed: Arc<dyn LlmBackend> = Arc::new(super::mixed::MixedBackend::new(
+                        Arc::clone(&self.forward),
+                        Arc::clone(&entry.policy),
+                    ));
+                    mixed
+                })
+                .clone()),
             _ => Err(Error::NotFound(format!("mode {mode}"))),
         }
     }

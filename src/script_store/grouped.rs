@@ -37,6 +37,10 @@ impl ScriptStore for CandidateStore {
         self.inner.put_script(script)
     }
 
+    fn put_script_live(&self, script: &Script) -> Result<()> {
+        self.inner.put_script_live(script)
+    }
+
     fn get_script(&self, id: &str, version: Option<u32>) -> Result<Script> {
         self.inner.get_script(id, version)
     }
@@ -61,5 +65,13 @@ impl ScriptStore for CandidateStore {
 
     fn delete_script(&self, id: &str) -> Result<()> {
         self.inner.delete_script(id)
+    }
+
+    fn revision(&self) -> u64 {
+        self.inner.revision()
+    }
+
+    fn bump_revision(&self) {
+        self.inner.bump_revision();
     }
 }

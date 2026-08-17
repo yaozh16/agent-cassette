@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use crate::common::contracts::script::{Script, ScriptMeta};
@@ -12,6 +13,7 @@ use super::ScriptStore;
 pub struct FileScriptStore {
     root: PathBuf,
     index: Arc<RwLock<MetaIndex>>,
+    revision: Arc<AtomicU64>,
 }
 
 impl FileScriptStore {
@@ -20,6 +22,7 @@ impl FileScriptStore {
         let store = Self {
             root: cfg.root.clone(),
             index: Arc::new(RwLock::new(MetaIndex::default())),
+            revision: Arc::new(AtomicU64::new(0)),
         };
         store.rebuild_index()?;
         Ok(Arc::new(store))
@@ -61,27 +64,11 @@ fn lock_err<E>(_e: E) -> Error {
 
 impl ScriptStore for FileScriptStore {
     fn put_script(&self, script: &Script) -> Result<()> {
-        let mut script = script.clone();
-        script.meta.node_count = script.nodes.len();
-        let id = &script.meta.id;
-        crate::common::helpers::validate_id(id)?;
-        if id.is_empty() {
-            return Err(Error::Invalid("script id is empty".into()));
-        }
-        let path = self.script_path(id, script.meta.version);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let data = serde_json::to_vec_pretty(&script)?;
-        // 原子替换：先写同目录临时文件再 rename，避免崩溃/并发留下半截 JSON。
-        let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-        fs::write(&tmp, data)?;
-        fs::rename(&tmp, &path)?;
-        self.index
-            .write()
-            .map_err(lock_err)?
-            .upsert(script.meta.clone());
-        Ok(())
+        self.write_script(script, true)
+    }
+
+    fn put_script_live(&self, script: &Script) -> Result<()> {
+        self.write_script(script, false)
     }
 
     fn get_script(&self, id: &str, version: Option<u32>) -> Result<Script> {
@@ -122,7 +109,45 @@ impl ScriptStore for FileScriptStore {
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
+        self.revision.fetch_add(1, Ordering::Relaxed);
         self.index.write().map_err(lock_err)?.remove(id);
+        Ok(())
+    }
+
+    fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Relaxed)
+    }
+
+    fn bump_revision(&self) {
+        self.revision.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+impl FileScriptStore {
+    fn write_script(&self, script: &Script, bump: bool) -> Result<()> {
+        let mut script = script.clone();
+        script.meta.node_count = script.nodes.len();
+        let id = &script.meta.id;
+        crate::common::helpers::validate_id(id)?;
+        if id.is_empty() {
+            return Err(Error::Invalid("script id is empty".into()));
+        }
+        let path = self.script_path(id, script.meta.version);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let data = serde_json::to_vec_pretty(&script)?;
+        // 原子替换：先写同目录临时文件再 rename，避免崩溃/并发留下半截 JSON。
+        let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+        fs::write(&tmp, data)?;
+        fs::rename(&tmp, &path)?;
+        if bump {
+            self.revision.fetch_add(1, Ordering::Relaxed);
+        }
+        self.index
+            .write()
+            .map_err(lock_err)?
+            .upsert(script.meta.clone());
         Ok(())
     }
 }

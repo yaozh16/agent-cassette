@@ -16,6 +16,9 @@ use super::super::trim::ToolTrim;
 use super::super::version::VersionManager;
 use super::super::SessionRecording;
 
+/// per-session 锁条目上限：超出后逐出一条（仅影响并发录制窗口，无正确性影响）。
+const SESSION_LOCKS_CAP: usize = 8192;
+
 #[derive(Debug, Clone)]
 pub struct ChunkRecord {
     pub delta: String,
@@ -87,6 +90,13 @@ impl SessionRecorder {
                 .or_insert_with(|| Arc::new(Mutex::new(())))
                 .clone()
         };
+        if let Ok(mut map) = self.session_locks.lock() {
+            if map.len() > SESSION_LOCKS_CAP {
+                if let Some(key) = map.keys().next().cloned() {
+                    map.remove(&key);
+                }
+            }
+        }
         let _guard = session_guard
             .lock()
             .map_err(|_| Error::Internal("session lock poisoned".into()))?;
@@ -109,7 +119,7 @@ impl SessionRecorder {
                 script.meta.version = self.version.next_version(&id, self.store.as_ref())?;
             }
         }
-        self.store.put_script(&script)?;
+        self.store.put_script_live(&script)?;
         self.telemetry.emit(
             "script_produced",
             &group,
@@ -154,7 +164,7 @@ impl SessionRecorder {
                             self.version.next_version(&synced.meta.id, store.as_ref())?;
                     }
                 }
-                store.put_script(&synced)?;
+                store.put_script_live(&synced)?;
                 self.telemetry.emit(
                     "group_script_synced",
                     &group,

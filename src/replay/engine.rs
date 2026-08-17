@@ -31,7 +31,7 @@ use super::telemetry::ReplayTelemetry;
 pub struct ReplayEngine {
     loader: Arc<ScriptLoader>,
     strategy: MatcherStrategy,
-    global: Arc<RwLock<Option<(Vec<(String, u32)>, Arc<RwLock<GlobalIndex>>)>>>,
+    global: Arc<RwLock<Option<(u64, Arc<RwLock<GlobalIndex>>)>>>,
     model_shaper: Arc<dyn LatencyShaper>,
     in_flight: Arc<AtomicUsize>,
     policy: Arc<RwLock<RuntimePolicy>>,
@@ -57,20 +57,21 @@ impl ReplayEngine {
     }
 
     fn ensure_global(&self) -> Result<Arc<RwLock<GlobalIndex>>> {
-        let fp = self.loader.fingerprint()?;
+        let rev = self.loader.revision()?;
         {
             let cache = self
                 .global
                 .read()
                 .map_err(|_| Error::Internal("global index lock poisoned".into()))?;
             if let Some((cached, idx)) = cache.as_ref() {
-                if *cached == fp {
+                if *cached == rev {
                     return Ok(Arc::clone(idx));
                 }
             }
         }
+        let ids = self.loader.list_ids()?;
         let mut scripts = Vec::new();
-        for (id, _) in &fp {
+        for id in &ids {
             scripts.push((id.clone(), self.loader.load_latest(id)?));
         }
         let idx = Arc::new(RwLock::new(GlobalIndex::build(&scripts)));
@@ -78,7 +79,7 @@ impl ReplayEngine {
             .global
             .write()
             .map_err(|_| Error::Internal("global index lock poisoned".into()))?;
-        *cache = Some((fp, Arc::clone(&idx)));
+        *cache = Some((rev, Arc::clone(&idx)));
         Ok(idx)
     }
 }
@@ -217,7 +218,8 @@ impl LlmBackend for ReplayEngine {
         );
 
         let events = build_replay_stream(
-            node,
+            script,
+            node_idx,
             timings,
             reset_after,
             &ctx.session_id,
@@ -304,7 +306,8 @@ fn seed_for(seed: u64, request_id: &str) -> u64 {
 }
 
 fn build_replay_stream(
-    node: &crate::common::contracts::script::ScriptNode,
+    script: Arc<Script>,
+    node_idx: usize,
     timings: Vec<ChunkTiming>,
     reset_after: Option<usize>,
     session_id: &str,
@@ -313,7 +316,6 @@ fn build_replay_stream(
     group: &str,
     telemetry: ReplayTelemetry,
 ) -> impl Stream<Item = Result<SseEvent>> + Send {
-    let chunks = node.response.chunks.clone();
     let session_id = session_id.to_string();
     let request_id = request_id.to_string();
     let model = model.to_string();
@@ -323,7 +325,6 @@ fn build_replay_stream(
     futures::stream::unfold(
         (
             timings.into_iter(),
-            chunks,
             reset_after,
             finished,
             telemetry,
@@ -331,10 +332,11 @@ fn build_replay_stream(
             request_id,
             model,
             group,
+            script,
+            node_idx,
         ),
         |(
             mut timings,
-            chunks,
             reset_after,
             mut finished,
             telemetry,
@@ -342,6 +344,8 @@ fn build_replay_stream(
             request_id,
             model,
             group,
+            script,
+            node_idx,
         )| async move {
             if finished {
                 return None;
@@ -365,7 +369,6 @@ fn build_replay_stream(
                                 Ok(SseEvent::data("connection reset").with_event("error")),
                                 (
                                     timings,
-                                    chunks,
                                     reset_after,
                                     finished,
                                     telemetry,
@@ -373,6 +376,8 @@ fn build_replay_stream(
                                     request_id,
                                     model,
                                     group,
+                                    script,
+                                    node_idx,
                                 ),
                             ));
                         }
@@ -384,7 +389,8 @@ fn build_replay_stream(
                         &request_id,
                         serde_json::json!({ "chunk_index": timing.index, "delay_ms": timing.delay_ms }),
                     );
-                    let recorded = chunks.get(timing.index);
+                    let node = &script.nodes[node_idx];
+                    let recorded = node.response.chunks.get(timing.index);
                     let delta_content = recorded.and_then(|c| {
                         if c.delta.is_empty() {
                             None
@@ -428,7 +434,6 @@ fn build_replay_stream(
                         Ok(ev),
                         (
                             timings,
-                            chunks,
                             reset_after,
                             finished,
                             telemetry,
@@ -436,6 +441,8 @@ fn build_replay_stream(
                             request_id,
                             model,
                             group,
+                            script,
+                            node_idx,
                         ),
                     ))
                 }
@@ -445,7 +452,6 @@ fn build_replay_stream(
                         Ok(SseEvent::data("[DONE]")),
                         (
                             timings,
-                            chunks,
                             reset_after,
                             finished,
                             telemetry,
@@ -453,6 +459,8 @@ fn build_replay_stream(
                             request_id,
                             model,
                             group,
+                            script,
+                            node_idx,
                         ),
                     ))
                 }

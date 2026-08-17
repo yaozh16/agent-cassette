@@ -1,4 +1,3 @@
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -25,10 +24,7 @@ pub struct Ingestor {
     correlator: Correlator,
     flush_interval: Duration,
     flush_threshold: usize,
-    recent: Arc<Mutex<VecDeque<TelemetryEvent>>>,
 }
-
-const RECENT_CAPACITY: usize = 1024;
 
 impl Ingestor {
     pub fn start(cfg: &TelemetryConfig, exporter: Arc<dyn Exporter>) -> Result<Arc<Self>> {
@@ -43,7 +39,6 @@ impl Ingestor {
             correlator: Correlator,
             flush_interval: Duration::from_millis(cfg.flush_interval_ms),
             flush_threshold: cfg.buffer_capacity.min(256),
-            recent: Arc::new(Mutex::new(VecDeque::new())),
         });
         let worker = Arc::clone(&ingestor);
         tokio::spawn(async move {
@@ -62,13 +57,9 @@ impl Ingestor {
         self.dropped.load(Ordering::Relaxed)
     }
 
-    /// 最近事件快照（供控制面查询，容量上限 RECENT_CAPACITY）。
+    /// 最近事件快照（供控制面查询）。
     pub fn recent_events(&self, limit: usize) -> Vec<TelemetryEvent> {
-        let limit = limit.min(RECENT_CAPACITY);
-        self.recent
-            .lock()
-            .map(|q| q.iter().rev().take(limit).cloned().collect())
-            .unwrap_or_default()
+        self.buffer.recent_snapshot(limit)
     }
 
     async fn run(&self, mut rx: mpsc::Receiver<TelemetryEvent>) {
@@ -79,13 +70,7 @@ impl Ingestor {
                     match ev {
                         Some(ev) => {
                             let ev = self.correlator.correlate(self.clock.normalize(ev));
-                            self.buffer.push(ev.clone());
-                            if let Ok(mut recent) = self.recent.lock() {
-                                if recent.len() >= RECENT_CAPACITY {
-                                    recent.pop_front();
-                                }
-                                recent.push_back(ev);
-                            }
+                            self.buffer.push(ev);
                             if self.buffer.len() >= self.flush_threshold {
                                 self.flush().await;
                             }

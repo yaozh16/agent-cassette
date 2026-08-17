@@ -134,6 +134,7 @@ async fn main() -> Result<()> {
         policy: policy_handle.clone(),
         replay,
         enabled_modes: RwLock::new(cfg.gateway.router.enabled_modes.clone()),
+        mixed: std::sync::OnceLock::new(),
     });
     let group_router = Arc::new(GroupRouter::new(default_entry, forward_backend));
 
