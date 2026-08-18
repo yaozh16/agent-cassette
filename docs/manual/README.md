@@ -21,7 +21,7 @@ AgentCassette（`agent-cassette`）的使用文档，面向**使用者**：测�
 | concepts.zh.md | 模式、剧本、匹配、整形、故障、治理、遥测的心智模型 |
 | configuration.zh.md | 每个配置项的含义 / 默认值 / 示例 |
 | api.zh.md | 端点、运行策略、剧本文件格式、遥测事件格式 |
-| guides/ | 录制回放、整形故障、治理、观测、部署五类任务的手把手指南 |
+| guides/ | 录制回放、整形故障、治理、观测、Web 配置、部署六类任务的手把手指南 |
 | troubleshooting.zh.md | 常见症状 → 原因 → 解法 |
 
 ## 阅读路径

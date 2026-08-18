@@ -1,11 +1,14 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::fault::config::FaultConfig;
 use super::matcher::config::MatcherConfig;
 use super::probe::config::ProbeConfig;
 use super::shaping::config::ShapingConfig;
+use crate::common::helpers::error::Result;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ReplayConfig {
     pub matcher: MatcherConfig,
     pub shaping: ShapingConfig,
@@ -18,4 +21,23 @@ pub struct ReplayConfig {
 
 fn default_seed() -> u64 {
     42
+}
+
+impl crate::common::config::Config for ReplayConfig {
+    fn validate(&self) -> Result<()> {
+        self.probe.validate()?;
+        Ok(())
+    }
+}
+
+impl Default for ReplayConfig {
+    fn default() -> Self {
+        Self {
+            matcher: Default::default(),
+            shaping: Default::default(),
+            fault: Default::default(),
+            seed: default_seed(),
+            probe: Default::default(),
+        }
+    }
 }

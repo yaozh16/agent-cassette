@@ -1,8 +1,10 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::common::helpers::error::Result;
 use crate::replay::probe::config::ProbeConfig;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Forward,
@@ -29,7 +31,7 @@ impl Default for Mode {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DirectShapePolicy {
     #[serde(default = "default_ttft")]
     pub ttft_ms: u32,
@@ -45,7 +47,7 @@ fn default_tpot() -> u32 {
     20
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ShapingPolicy {
     #[serde(default = "default_shaping_mode")]
     pub mode: String,
@@ -57,7 +59,7 @@ fn default_shaping_mode() -> String {
 }
 
 /// model 档整形参数（运行期可调；缺省使用启动配置）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ModelShapePolicy {
     #[serde(default = "default_ttft")]
     pub ttft_ms: u32,
@@ -81,7 +83,7 @@ fn default_tokens_per_ms() -> f64 {
     100.0
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FaultPolicy {
     #[serde(default)]
     pub enabled: bool,
@@ -97,14 +99,14 @@ pub struct FaultPolicy {
     pub error_code: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ProxyPolicy {
     #[serde(default)]
     pub recording: bool,
 }
 
 /// 运行策略：由控制面维护、数据面（gateway/replay）读取。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct RuntimePolicy {
     #[serde(default = "default_mode")]
     pub mode: Mode,
@@ -157,5 +159,73 @@ impl Default for RuntimePolicy {
             matcher: None,
             model: None,
         }
+    }
+}
+
+impl crate::common::config::Config for DirectShapePolicy {}
+impl crate::common::config::Config for ShapingPolicy {}
+impl crate::common::config::Config for ModelShapePolicy {}
+impl crate::common::config::Config for FaultPolicy {}
+impl crate::common::config::Config for ProxyPolicy {}
+impl crate::common::config::Config for RuntimePolicy {
+    fn validate(&self) -> Result<()> {
+        if !matches!(self.shaping.mode.as_str(), "direct" | "model" | "recorded") {
+            return Err(crate::common::helpers::error::Error::Invalid(format!(
+                "policy.shaping.mode '{}' must be direct/model/recorded",
+                self.shaping.mode
+            )));
+        }
+        self.probe.validate()?;
+        Ok(())
+    }
+}
+
+impl Default for DirectShapePolicy {
+    fn default() -> Self {
+        Self {
+            ttft_ms: default_ttft(),
+            tpot_ms: default_tpot(),
+        }
+    }
+}
+
+impl Default for ShapingPolicy {
+    fn default() -> Self {
+        Self {
+            mode: default_shaping_mode(),
+            direct: Default::default(),
+        }
+    }
+}
+
+impl Default for ModelShapePolicy {
+    fn default() -> Self {
+        Self {
+            ttft_ms: default_ttft(),
+            tpot_ms: default_tpot(),
+            queue_limit: default_queue_limit(),
+            cache_hit_rate: 0.0,
+            tokens_per_ms: default_tokens_per_ms(),
+            pd_separated: false,
+        }
+    }
+}
+
+impl Default for FaultPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            heavy_tail_ms: 0,
+            heavy_tail_prob: 0.0,
+            mid_stream_after: None,
+            reset_after: None,
+            error_code: None,
+        }
+    }
+}
+
+impl Default for ProxyPolicy {
+    fn default() -> Self {
+        Self { recording: false }
     }
 }

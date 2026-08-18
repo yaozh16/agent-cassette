@@ -1,6 +1,6 @@
 //! 服务组两级路由（M4）：group 解析 → mode 分发 → 后端。
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::common::helpers::error::{Error, Result};
@@ -13,7 +13,7 @@ pub struct GroupEntry {
     pub id: String,
     pub policy: Arc<RwLock<RuntimePolicy>>,
     pub replay: Arc<dyn LlmBackend>,
-    pub enabled_modes: RwLock<Vec<String>>,
+    pub enabled_modes: RwLock<BTreeMap<String, bool>>,
     /// 惰性构建的混合整形后端（避免每请求 new）。
     pub mixed: OnceLock<Arc<dyn LlmBackend>>,
 }
@@ -22,18 +22,33 @@ impl GroupEntry {
     pub fn mode_enabled(&self, mode: &str) -> bool {
         self.enabled_modes
             .read()
-            .map(|m| m.iter().any(|x| x == mode))
+            .map(|m| m.get(mode).copied().unwrap_or(false))
             .unwrap_or(false)
     }
 
-    pub fn modes(&self) -> Vec<String> {
+    pub fn mode_enable(&self) -> BTreeMap<String, bool> {
         self.enabled_modes
             .read()
             .map(|m| m.clone())
             .unwrap_or_default()
     }
 
-    pub fn set_modes(&self, modes: Vec<String>) -> Result<()> {
+    pub fn modes(&self) -> Vec<String> {
+        let mut enabled: Vec<String> = self
+            .enabled_modes
+            .read()
+            .map(|m| {
+                m.iter()
+                    .filter(|(_, on)| **on)
+                    .map(|(k, _)| k.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        enabled.sort();
+        enabled
+    }
+
+    pub fn set_modes(&self, modes: BTreeMap<String, bool>) -> Result<()> {
         *self
             .enabled_modes
             .write()

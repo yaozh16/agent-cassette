@@ -4,9 +4,10 @@
 
 | 症状 | 最可能原因 | 解法 |
 |---|---|---|
+| 启动报 `Io(Os { code: 2, ... NotFound ... "No such file or directory" })` | 默认配置路径 `config.toml` 不存在（仓库只带 `config.example.toml` 模板） | `cp config.example.toml config.toml` 并填写 `CHANGE_ME` 必填字段；或启动时显式传路径 `./target/release/agent-cassette /path/to/config.toml` |
 | 启动报 `env xxx not set` | `proxy.provider.api_key_env` 对应环境变量未设置 | `export <该变量>=...` 后重启 |
 | 回放返回 `502 no script node matched` | 剧本不存在 / 请求内容不匹配 / 组候选集未包含 | 检查 `data/scripts/`；确认请求以剧本内容开头；检查组 `candidates`；重启 |
-| 访问 `/groups/xxx/...` 返回 `404` | 服务组不存在 / 已删除 / 模式未启用 | 查 `GET /internal/groups`；调整 `enabled_modes` |
+| 访问 `/groups/xxx/...` 返回 `404` | 服务组不存在 / 已删除 / 模式未启用 | 查 `GET /internal/groups`；调整 `mode_enable` |
 | 改了剧本文件但不生效 | 回放侧缓存未刷新 | 重启服务 |
 | 录制后没有剧本产出 | 未走 record 路径 | 使用 `/mode/record/...` 或 `/groups/<id>/record/...`；检查 `x-session-id` |
 | 转发返回 `502` | Provider 不可达 / Key 错误 / model 名错误 | 检查网络、`api_base`、环境变量、model |

@@ -1,0 +1,45 @@
+// JSON Schema（schemars 1.2）解析辅助：$ref/$defs 解析与 anyOf 归一化。
+
+// 沿 $ref 查找 $defs/definitions 中的定义（防循环）。
+export function deref(schema, root, seen = new Set()) {
+  if (!schema || typeof schema !== 'object') return schema;
+  if (schema.$ref) {
+    const key = String(schema.$ref).split('/').pop();
+    const defs = (root && (root.$defs || root.definitions)) || {};
+    const target = defs[key];
+    if (target && !seen.has(key)) {
+      const next = new Set(seen);
+      next.add(key);
+      const resolved = deref(target, root, next);
+      // 合并 $ref 包装层上的元数据（default/description/title）
+      const meta = {};
+      for (const k of ['default', 'description', 'title']) {
+        if (schema[k] !== undefined) meta[k] = schema[k];
+      }
+      return Object.keys(meta).length ? { ...resolved, ...meta } : resolved;
+    }
+  }
+  return schema;
+}
+
+// 取 anyOf/oneOf 中第一个非 null 分支（对应 Option/联合类型）。
+export function pickBranch(schema) {
+  const branches = schema && (schema.anyOf || schema.oneOf);
+  if (Array.isArray(branches)) {
+    const alt = branches.find((b) => (b.type || (b.$ref ? 'ref' : '')) !== 'null');
+    return alt || schema;
+  }
+  return schema;
+}
+
+// 归一化：解析 $ref 并跳过 null 分支。
+export function effective(schema, root) {
+  return pickBranch(deref(schema, root));
+}
+
+// snake_case → 可读标签。
+export function humanize(name) {
+  return name
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}

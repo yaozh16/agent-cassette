@@ -8,4 +8,5 @@
 | [整形与故障注入](shaping-faults.zh.md) | 精确控制响应节奏、注入异常行为 |
 | [治理：限流与计费](governance.zh.md) | 给转发路径加限流、统计用量 |
 | [观测与校准](observability.zh.md) | 用遥测还原轨迹、验证保真度 |
+| [Web 界面配置](web-config.zh.md) | 用 schema 驱动的管理控制台配置策略与服务组 |
 | [部署](deployment.zh.md) | 生产化运行：TLS、systemd、数据目录、多实例 |

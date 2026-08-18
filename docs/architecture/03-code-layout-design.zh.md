@@ -13,8 +13,13 @@
 ```text
 src/
 ├── lib.rs                    # crate 入口，pub use 各 container 对外接口
+├── config.rs                 # 根配置：AppConfig 强类型装配 + config_sections() section 注册表
 ├── common/                   # 共享基础层（契约/工具/打点传输）
 │   ├── mod.rs                # common 声明与导出
+│   ├── config/               # 配置自管理契约
+│   │   ├── mod.rs            # 配置模块导出
+│   │   ├── trait_impl.rs     # Config trait（from_json/to_json/schema/validate，零 section 感知）
+│   │   └── section.rs        # SectionSpec：config 与 section 路径的唯一映射点
 │   ├── contracts/            # 跨容器共享数据契约
 │   │   ├── mod.rs            # 数据契约导出
 │   │   ├── protocol/         # LLM 协议类型
@@ -301,6 +306,12 @@ src/
 - 前端只通过网关控制面 API（`/internal/*`）与后端交互（接口契约见 docs/manual/api.zh.md），部署时前后端可分离（同机或异机）；
 - 技术形态：Rust BFF 托管 React/Vite 构建产物，`/api` 同源代理到控制面（免 CORS，未来可叠加鉴权）；
 - 边界：前端不含数据面逻辑（录制/回放/匹配/整形均在核心进程），也不直连剧本仓库或遥测文件，一律经控制面 API。
+
+## 配置生成工具（独立二进制，可选运行）
+
+- `src/bin/config_gen.rs`：从 `config_sections()` 注册表（JsonSchema）生成 `config.example.toml` 与 `docs/manual/configuration.zh.md`，防止手写文档漂移；
+- 用法：`cargo run --release --bin config_gen -- [example.toml 路径] [配置文档路径]`；运行 `config_gen dump` 可输出各 section 的 JSON Schema；
+- 每个 config 结构体派生 `Serialize + Deserialize + JsonSchema` 并实现 `Config`（见 `common/config`），section 名只出现在根 `config_sections()`，config 本身零感知。
 
 ## 测试约定
 

@@ -102,7 +102,6 @@ tokens_per_ms = 100.0
 separated = false
 [replay.fault]
 enabled = false
-[replay.telemetry]
 
 [script_store]
 root = "{script_root}"
@@ -275,7 +274,7 @@ pub async fn start_gateway(
         id: "default".to_string(),
         policy: policy.clone(),
         replay,
-        enabled_modes: RwLock::new(cfg.gateway.router.enabled_modes.clone()),
+        enabled_modes: RwLock::new(cfg.gateway.router.mode_enable.clone()),
         mixed: std::sync::OnceLock::new(),
     });
     let router = Arc::new(GroupRouter::new(default_entry, forward));

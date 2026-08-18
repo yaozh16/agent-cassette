@@ -1,16 +1,25 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 
+use crate::common::config::Config;
+use crate::config::AppConfig;
 use crate::control::group::CreateGroupRequest;
 use crate::control::runtime::policy::RuntimePolicy;
 use crate::proxy::governance::GovernanceConfig;
 use crate::replay::calibrate::{run_timing_calibration, CalibrationConfig};
 
 use super::super::Gateway;
+
+/// 配置 root schema（AppConfig::schema()）：web 按 `#/$defs/<Type>` 取子 schema 动态渲染。
+pub async fn get_schema() -> Response {
+    static SCHEMA: OnceLock<serde_json::Value> = OnceLock::new();
+    let schema = SCHEMA.get_or_init(|| serde_json::Value::from(AppConfig::schema()));
+    Json(schema).into_response()
+}
 
 /// 默认组策略快照（兼容旧 /internal/policy）。
 pub async fn get_policy(State(gw): State<Arc<Gateway>>) -> Response {
@@ -60,7 +69,7 @@ pub async fn create_group(
             StatusCode::CREATED,
             Json(serde_json::json!({
                 "id": entry.id,
-                "enabled_modes": entry.modes(),
+                "mode_enable": entry.mode_enable(),
             })),
         )
             .into_response(),
@@ -133,7 +142,7 @@ pub async fn put_group_scripts(
 #[derive(serde::Deserialize)]
 pub struct ModesRequest {
     #[serde(default)]
-    enabled_modes: Vec<String>,
+    mode_enable: std::collections::BTreeMap<String, bool>,
 }
 
 pub async fn put_group_modes(
@@ -141,7 +150,7 @@ pub async fn put_group_modes(
     Path(group): Path<String>,
     Json(req): Json<ModesRequest>,
 ) -> Response {
-    match gw.groups().put_modes(&group, req.enabled_modes) {
+    match gw.groups().put_modes(&group, req.mode_enable) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }

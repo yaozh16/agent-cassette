@@ -73,7 +73,7 @@ async fn control_plane_runtime_apis() {
     assert_eq!(resp.status(), 201);
     let resp = client
         .put(format!("{base}/internal/groups/g1/modes"))
-        .json(&serde_json::json!({"enabled_modes": ["replay"]}))
+        .json(&serde_json::json!({"mode_enable": {"replay": true}}))
         .send()
         .await
         .unwrap();

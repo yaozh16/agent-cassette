@@ -16,7 +16,7 @@ AgentCassette 是一个**可控的假 LLM 端点**：把它配置成 Agent 的 `
 | `/mode/replay-proxy/...` | 按剧本回放，同时裁剪请求经真实后端计时——sync 门控首包对齐真实 TTFT，async 仅测量 |
 | `/mode/mixed/...` | 转发真实 Provider，同时按策略实时整形延迟 / 注入重尾扰动 |
 
-以上为**默认组**端点；服务组端点形态为 `/groups/<group>/<mode>/...`。模式是否可用由 `gateway.router.enabled_modes` 配置（未启用路径返回 404）；旧裸路径 `/v1/chat/completions` 保留为"默认组 + 策略默认模式"别名。
+以上为**默认组**端点；服务组端点形态为 `/groups/<group>/<mode>/...`。模式是否可用由 `gateway.router.mode_enable`（各模式布尔开关，未列出的模式视为禁用）配置（未启用路径返回 404）；旧裸路径 `/v1/chat/completions` 保留为"默认组 + 策略默认模式"别名。
 
 ## 服务组（Service Group）
 

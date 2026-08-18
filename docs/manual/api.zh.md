@@ -22,6 +22,7 @@
 | GET | `/internal/billing` | 计费累计 token 与治理配置 |
 | GET | `/internal/telemetry?limit=N` | 最近 N 条遥测事件（默认 100，上限 1024） |
 | GET | `/internal/calibration` | 定时精度自校准报告 |
+| GET | `/internal/schema` | 配置 root schema（`AppConfig::schema()`，web 动态表单按 `#/$defs/<Type>` 取子 schema） |
 
 ## LLM 端点
 
@@ -51,7 +52,7 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 
 - `400`：请求体非法 / 被限流
 - `401`：鉴权失败（预留，当前版本不校验）
-- `404`：模式未启用（`enabled_modes`）或服务组不存在
+- `404`：模式未启用（`mode_enable`）或服务组不存在
 - `502`：回放无匹配剧本（`no script node matched`）或真实 Provider 转发失败
 
 ## 运行策略

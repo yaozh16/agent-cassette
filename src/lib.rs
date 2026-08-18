@@ -3,6 +3,7 @@
 //! crate 入口：仅作声明与导出（mod + pub use），业务实现位于各 container 子模块。
 
 pub mod common;
+pub mod config;
 pub mod control;
 pub mod gateway;
 pub mod proxy;

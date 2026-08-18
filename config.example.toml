@@ -1,127 +1,117 @@
-[gateway.transport]
-listen_addr = "127.0.0.1:8080"
-# tls_cert = "certs/server.crt"
-# tls_key = "certs/server.key"
+# 生成的示例配置：由 config_gen 从配置 schema 生成，请勿手改。
+# 必填字段为 CHANGE_ME 占位；可选字段未列出时使用默认值。
+# 服务组可选：追加 [service_groups.<id>] section（策略/剧本/启用模式）。
 
-[gateway.protocol]
+[control.account]
 
-[gateway.router]
-default_mode = "replay"
-enabled_modes = ["forward", "record", "replay", "replay-proxy", "mixed"]
+[control.runtime]
 
-# 服务组示例（可选）：每个组一个独立端点 /groups/<id>/<mode>/v1/chat/completions
-# 组创建时默认复制全局剧本集；策略缺省继承默认组。
-# [service_groups.demo]
-# [service_groups.demo.policy]
-# mode = "replay"
-# seed = 42
-# [service_groups.demo.policy.shaping]
-# mode = "direct"
-# [service_groups.demo.policy.shaping.direct]
-# ttft_ms = 50
-# tpot_ms = 20
-# [service_groups.demo.scripts]
-# root = "data/groups/demo/scripts"
-# candidates = []
+[control.script]
 
 [gateway.auth]
 enabled = false
 
 [gateway.control]
 
+[gateway.protocol]
+
+[gateway.router]
+default_mode = "replay"
+
+[gateway.router.mode_enable]
+forward = true
+mixed = true
+record = true
+replay = true
+replay-proxy = true
+
 [gateway.telemetry]
 
-[proxy.forward]
-recording = true
-
-[proxy.governance]
-enabled = false
-rate_per_sec = 10
-burst = 20
+[gateway.transport]
+listen_addr = "CHANGE_ME"
 
 [proxy.account]
 
-[proxy.provider]
-provider = "dashscope"
-model = "GLM-5.2"
-api_base = "http://113.46.219.251:8080/v1"
-api_key_env = "DASHSCOPE_API_KEY"
+[proxy.forward]
+recording = false
 
-[proxy.trajectory]
+[proxy.governance]
+burst = 20
+enabled = false
+rate_per_sec = 10
+
+[proxy.provider]
+api_base = "CHANGE_ME"
+api_key_env = "CHANGE_ME"
+model = "CHANGE_ME"
+provider = "CHANGE_ME"
 
 [proxy.telemetry]
 
-[recorder.session]
+[proxy.trajectory]
 
 [recorder.builder]
-
-[recorder.trim]
-allow_tools = []
 
 [recorder.format]
 provider = "openai"
 
-[recorder.version]
+[recorder.session]
 
 [recorder.telemetry]
+
+[recorder.trim]
+allow_tools = []
+
+[recorder.version]
 
 [replay]
 seed = 42
 
+[replay.fault]
+enabled = false
+heavy_tail_ms = 0
+heavy_tail_prob = 0.0
+
 [replay.matcher]
-strategy = "prefix"
+strategy = "exact"
+
+[replay.probe]
+enabled = false
+max_concurrency = 64
+max_tokens = 1
+mode = "sync"
+on_error = "fallback_direct"
+strip_tools = true
+sync_tail = "burst"
+timeout_ms = 30000
 
 [replay.shaping]
 mode = "direct"
 
 [replay.shaping.direct]
-ttft_ms = 50
-tpot_ms = 20
+tpot_ms = 0
+ttft_ms = 0
 
 [replay.shaping.model.base]
-ttft_ms = 50
-tpot_ms = 20
-
-[replay.shaping.model.queue]
-limit = 100
+tpot_ms = 0
+ttft_ms = 0
 
 [replay.shaping.model.kv]
-cache_hit_rate = 0.5
-
-[replay.shaping.model.prefix]
-tokens_per_ms = 100.0
+cache_hit_rate = 0.0
 
 [replay.shaping.model.pd]
 separated = false
 
-[replay.fault]
-enabled = false
-heavy_tail_ms = 500
-heavy_tail_prob = 0.05
-# error_code = "rate_limit_exceeded"
+[replay.shaping.model.prefix]
+tokens_per_ms = 100.0
 
-[replay.probe]
-enabled = false
-mode = "sync"                 # sync: 门控首包/流尾；async: 仅测量
-sync_tail = "burst"           # burst: 流尾后一次性发完；paced/recorded 扩展
-max_tokens = 1
-strip_tools = true
-timeout_ms = 30000
-on_error = "fallback_direct"  # fallback_direct | fail
-max_concurrency = 64
-
-[replay.telemetry]
+[replay.shaping.model.queue]
+limit = 100
 
 [script_store]
-root = "data/scripts"
-
-[control.runtime]
-
-[control.script]
-
-[control.account]
+root = "CHANGE_ME"
 
 [telemetry]
-export_path = "data/telemetry.ndjson"
 buffer_capacity = 1024
+export_path = "CHANGE_ME"
 flush_interval_ms = 50

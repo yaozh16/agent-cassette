@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import SchemaForm from './components/SchemaForm';
 
 const api = async (path, opts = {}) => {
   const resp = await fetch(`/api${path}`, {
@@ -33,119 +34,6 @@ const Section = ({ title, children }) => (
   </section>
 );
 
-function PolicyForm({ policy, onChange, onSave }) {
-  const set = (fn) => (e) => onChange({ ...policy, ...fn(policy, e) });
-  const p = policy || {};
-  const shaping = p.shaping || { mode: 'direct', direct: { ttft_ms: 50, tpot_ms: 20 } };
-  const fault = p.fault || {};
-  return (
-    <div>
-      <Field label="模式">
-        <select value={p.mode || 'replay'} onChange={set((_, e) => ({ mode: e.target.value }))}>
-          <option value="forward">forward</option>
-          <option value="replay">replay</option>
-          <option value="mixed">mixed</option>
-        </select>
-      </Field>
-      <Field label="整形档位">
-        <select
-          value={shaping.mode}
-          onChange={set((cur, e) => ({ shaping: { ...cur.shaping, mode: e.target.value } }))}
-        >
-          <option value="direct">direct</option>
-          <option value="model">model</option>
-          <option value="recorded">recorded</option>
-        </select>
-      </Field>
-      <Field label="TTFT (ms)">
-        <input
-          type="number"
-          value={shaping.direct?.ttft_ms ?? 50}
-          onChange={set((cur, e) => ({
-            shaping: {
-              ...cur.shaping,
-              direct: { ...cur.shaping.direct, ttft_ms: Number(e.target.value) },
-            },
-          }))}
-        />
-      </Field>
-      <Field label="TPOT (ms)">
-        <input
-          type="number"
-          value={shaping.direct?.tpot_ms ?? 20}
-          onChange={set((cur, e) => ({
-            shaping: {
-              ...cur.shaping,
-              direct: { ...cur.shaping.direct, tpot_ms: Number(e.target.value) },
-            },
-          }))}
-        />
-      </Field>
-      <Field label="匹配策略">
-        <select
-          value={p.matcher || ''}
-          onChange={set((_, e) => ({ matcher: e.target.value || null }))}
-        >
-          <option value="">（默认）</option>
-          <option value="exact">exact</option>
-          <option value="prefix">prefix</option>
-          <option value="max_match">max_match</option>
-          <option value="structured">structured</option>
-        </select>
-      </Field>
-      <Field label="故障开关">
-        <input
-          type="checkbox"
-          checked={!!fault.enabled}
-          onChange={set((cur, e) => ({
-            fault: { ...cur.fault, enabled: e.target.checked },
-          }))}
-        />
-      </Field>
-      <Field label="重尾延迟 (ms)">
-        <input
-          type="number"
-          value={fault.heavy_tail_ms || 0}
-          onChange={set((cur, e) => ({
-            fault: { ...cur.fault, heavy_tail_ms: Number(e.target.value) },
-          }))}
-        />
-      </Field>
-      <Field label="重尾概率">
-        <input
-          type="number"
-          step="0.05"
-          value={fault.heavy_tail_prob || 0}
-          onChange={set((cur, e) => ({
-            fault: { ...cur.fault, heavy_tail_prob: Number(e.target.value) },
-          }))}
-        />
-      </Field>
-      <Field label="错误码注入">
-        <input
-          value={fault.error_code || ''}
-          placeholder="如 rate_limit_exceeded"
-          onChange={set((cur, e) => ({
-            fault: { ...cur.fault, error_code: e.target.value || null },
-          }))}
-        />
-      </Field>
-      <Field label="转发时录制">
-        <input
-          type="checkbox"
-          checked={!!p.proxy?.recording}
-          onChange={set((cur, e) => ({
-            proxy: { ...cur.proxy, recording: e.target.checked },
-          }))}
-        />
-      </Field>
-      <button onClick={onSave} disabled={!policy}>
-        保存策略
-      </button>
-    </div>
-  );
-}
-
 export default function App() {
   const [groups, setGroups] = useState([]);
   const [newGroupId, setNewGroupId] = useState('');
@@ -160,6 +48,7 @@ export default function App() {
   const [groupScripts, setGroupScripts] = useState([]);
   const [calibration, setCalibration] = useState(null);
   const [telemetry, setTelemetry] = useState([]);
+  const [schemas, setSchemas] = useState(null);
   const [error, setError] = useState('');
 
   const refreshGroups = async () => setGroups(await api('/internal/groups'));
@@ -169,6 +58,7 @@ export default function App() {
     setGovernance(await api('/internal/governance'));
     setBilling(await api('/internal/billing'));
   };
+  const loadSchemas = async () => setSchemas(await api('/internal/schema'));
 
   const refresh = async () => {
     try {
@@ -177,6 +67,7 @@ export default function App() {
         refreshScripts(),
         loadDefault(),
         loadGovernance(),
+        loadSchemas(),
       ]);
       setError('');
     } catch (e) {
@@ -199,9 +90,9 @@ export default function App() {
           api(`/internal/groups/${selected}/policy`),
           api(`/internal/groups/${selected}/scripts`),
         ]);
-        const modes = groups.find((g) => g.id === selected)?.enabled_modes || [];
+        const modes = groups.find((g) => g.id === selected)?.mode_enable || {};
         setGroupPolicy(policy);
-        setGroupModes(modes.join(','));
+        setGroupModes(modes);
         setGroupCandidates((scripts.candidates || []).join(','));
         setGroupScripts(scripts.scripts || []);
       } catch (e) {
@@ -248,9 +139,7 @@ export default function App() {
     try {
       await api(`/internal/groups/${selected}/modes`, {
         method: 'PUT',
-        body: JSON.stringify({
-          enabled_modes: groupModes.split(',').map((s) => s.trim()).filter(Boolean),
-        }),
+        body: JSON.stringify({ mode_enable: groupModes }),
       });
       await refreshGroups();
     } catch (e) {
@@ -306,7 +195,7 @@ export default function App() {
           <thead>
             <tr>
               <th>id</th>
-              <th>enabled_modes</th>
+              <th>启用模式</th>
               <th>script_count</th>
               <th>mode</th>
             </tr>
@@ -315,7 +204,12 @@ export default function App() {
             {groups.map((g) => (
               <tr key={g.id}>
                 <td>{g.id}</td>
-                <td>{(g.enabled_modes || []).join(', ')}</td>
+                <td>
+                  {Object.entries(g.mode_enable || {})
+                    .filter(([, on]) => on)
+                    .map(([m]) => m)
+                    .join(', ')}
+                </td>
                 <td>{g.script_count}</td>
                 <td>{g.policy?.mode}</td>
               </tr>
@@ -370,7 +264,19 @@ export default function App() {
       </Section>
 
       <Section title="默认组策略">
-        <PolicyForm policy={defaultPolicy} onChange={setDefaultPolicy} onSave={saveDefaultPolicy} />
+        {schemas && (
+          <div>
+            <SchemaForm
+              schema={{ $ref: '#/$defs/RuntimePolicy' }}
+              root={schemas}
+              value={defaultPolicy}
+              onChange={setDefaultPolicy}
+            />
+            <button onClick={saveDefaultPolicy} disabled={!defaultPolicy}>
+              保存策略
+            </button>
+          </div>
+        )}
       </Section>
 
       <Section title="服务组配置">
@@ -387,11 +293,33 @@ export default function App() {
         {selected && (
           <div>
             <h3>策略</h3>
-            <PolicyForm policy={groupPolicy} onChange={setGroupPolicy} onSave={saveGroupPolicy} />
+            {schemas && (
+              <div>
+                <SchemaForm
+                  schema={{ $ref: '#/$defs/RuntimePolicy' }}
+                  root={schemas}
+                  value={groupPolicy}
+                  onChange={setGroupPolicy}
+                />
+                <button onClick={saveGroupPolicy} disabled={!groupPolicy}>
+                  保存策略
+                </button>
+              </div>
+            )}
             <h3>启用模式</h3>
-            <Field label="enabled_modes">
-              <input value={groupModes} onChange={(e) => setGroupModes(e.target.value)} />
-            </Field>
+            {groupModes &&
+              Object.keys(groupModes).map((m) => (
+                <label key={m} style={{ display: 'inline-block', marginRight: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={!!groupModes[m]}
+                    onChange={(e) =>
+                      setGroupModes({ ...groupModes, [m]: e.target.checked })
+                    }
+                  />
+                  {m}
+                </label>
+              ))}
             <button onClick={saveGroupModes}>保存模式</button>
             <h3>候选剧本（逗号分隔，空 = 全部）</h3>
             <Field label="candidates">
@@ -425,29 +353,14 @@ export default function App() {
       <Section title="治理与计费">
         {governance && (
           <div>
-            <Field label="启用限流">
-              <input
-                type="checkbox"
-                checked={!!governance.enabled}
-                onChange={(e) => setGovernance({ ...governance, enabled: e.target.checked })}
+            {schemas && (
+              <SchemaForm
+                schema={{ $ref: '#/$defs/GovernanceConfig' }}
+                root={schemas}
+                value={governance}
+                onChange={setGovernance}
               />
-            </Field>
-            <Field label="速率 (req/s)">
-              <input
-                type="number"
-                value={governance.rate_per_sec}
-                onChange={(e) =>
-                  setGovernance({ ...governance, rate_per_sec: Number(e.target.value) })
-                }
-              />
-            </Field>
-            <Field label="突发容量">
-              <input
-                type="number"
-                value={governance.burst}
-                onChange={(e) => setGovernance({ ...governance, burst: Number(e.target.value) })}
-              />
-            </Field>
+            )}
             <button onClick={saveGovernance}>保存治理</button>
             <p>累计计费 token：{billing?.billed_tokens ?? 0}</p>
           </div>

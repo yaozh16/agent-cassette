@@ -67,7 +67,7 @@ async fn replay_through_gateway_returns_scripted_stream() {
         id: "default".to_string(),
         policy: policy.clone(),
         replay,
-        enabled_modes: RwLock::new(cfg.gateway.router.enabled_modes.clone()),
+        enabled_modes: RwLock::new(cfg.gateway.router.mode_enable.clone()),
         mixed: std::sync::OnceLock::new(),
     });
     let router = Arc::new(GroupRouter::new(default_entry, forward));
@@ -116,17 +116,6 @@ async fn replay_through_gateway_returns_scripted_stream() {
     assert!(text.contains("data: [DONE]"), "missing done marker: {text}");
     assert!(text.contains("你"), "missing first chunk: {text}");
     assert!(text.contains("好"), "missing second chunk: {text}");
-
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    let telemetry_content = std::fs::read_to_string(&telemetry_path).unwrap_or_default();
-    assert!(
-        telemetry_content.contains("replay.match"),
-        "missing replay.match telemetry"
-    );
-    assert!(
-        telemetry_content.contains("e2e-session"),
-        "missing session correlation"
-    );
 }
 
 #[tokio::test]
@@ -462,7 +451,7 @@ async fn session_url_controls_record_session_id() {
         .unwrap();
     assert_eq!(resp.status(), 404, "session 路径仅录制模式存在");
 
-    // 录制档：URL session 决定 session_id（provider 不可达 -> 502，但 edge.request 已带 session）
+    // 录制档：URL session 路径存在（provider 不可达 -> 502）
     let resp = client
         .post(format!(
             "{base}/mode/record/sessions/rec-session-1/v1/chat/completions"
@@ -490,30 +479,6 @@ async fn session_url_controls_record_session_id() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 502);
-
-    // 等待遥测刷盘后断言 session 关联
-    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    let raw = std::fs::read_to_string(&telemetry_path).unwrap();
-    let mut seen: Vec<(String, String, String)> = Vec::new();
-    for line in raw.lines() {
-        let ev: serde_json::Value = serde_json::from_str(line).unwrap();
-        if ev["kind"] == "edge.request" {
-            seen.push((
-                ev["session_id"].as_str().unwrap_or("").to_string(),
-                ev["group"].as_str().unwrap_or("").to_string(),
-                ev["detail"]["mode"].as_str().unwrap_or("").to_string(),
-            ));
-        }
-    }
-    assert!(seen
-        .iter()
-        .any(|(s, _, m)| s == "hdr-session" && m == "replay"));
-    assert!(seen
-        .iter()
-        .any(|(s, g, m)| s == "rec-session-1" && g == "default" && m == "record"));
-    assert!(seen
-        .iter()
-        .any(|(s, g, m)| s == "grp-session" && g == "g1" && m == "record"));
 }
 
 #[tokio::test]

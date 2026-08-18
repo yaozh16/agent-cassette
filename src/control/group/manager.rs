@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
@@ -6,6 +6,7 @@ use crate::common::contracts::script::ScriptMeta;
 use crate::common::helpers::error::{Error, Result};
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
+use crate::gateway::router::config::default_mode_enable;
 use crate::gateway::router::{GroupEntry, GroupRouter};
 use crate::replay::{create_replay_with_probe, ProbeClient, ReplayConfig};
 use crate::script_store::ScriptUpdateSink;
@@ -14,16 +15,6 @@ use crate::script_store::{
 };
 
 use super::config::ServiceGroupConfig;
-
-fn default_modes() -> Vec<String> {
-    vec![
-        "forward".to_string(),
-        "record".to_string(),
-        "replay".to_string(),
-        "replay-proxy".to_string(),
-        "mixed".to_string(),
-    ]
-}
 
 /// 服务组管理：创建时复制全局剧本集、注册独立策略与回放引擎；
 /// 组剧本目录同时登记到共享仓库表，供录制同步写回。
@@ -126,10 +117,10 @@ impl GroupControl {
             id: id.clone(),
             policy: policy_handle,
             replay,
-            enabled_modes: RwLock::new(if cfg.enabled_modes.is_empty() {
-                default_modes()
+            enabled_modes: RwLock::new(if cfg.mode_enable.is_empty() {
+                default_mode_enable()
             } else {
-                cfg.enabled_modes.clone()
+                cfg.mode_enable.clone()
             }),
             mixed: std::sync::OnceLock::new(),
         });
@@ -192,7 +183,7 @@ impl GroupControl {
                 };
                 Ok(serde_json::json!({
                     "id": entry.id,
-                    "enabled_modes": entry.modes(),
+                    "mode_enable": entry.mode_enable(),
                     "policy": policy,
                     "script_count": count,
                 }))
@@ -253,7 +244,7 @@ impl GroupControl {
         Ok(())
     }
 
-    pub fn put_modes(&self, id: &str, modes: Vec<String>) -> Result<()> {
+    pub fn put_modes(&self, id: &str, modes: BTreeMap<String, bool>) -> Result<()> {
         self.router
             .get(id)
             .ok_or_else(|| Error::NotFound(format!("group {id}")))?

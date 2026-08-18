@@ -97,7 +97,7 @@
   3. [与 2 可并行] control/group：组 CRUD、组级策略热调、组剧本候选管理 API——Team D
   4. [与 2/3 可并行] script_store 多根支持：组目录（创建复制全局）+ 全局 master；录制组→全局同步——Team B
   5. [并行] 遥测事件增加 group 字段（默认组为 default）——Team D
-  6. [并行] 模式启用开关（`gateway.router.enabled_modes`，未启用路径 404）——Team A
+  6. [并行] 模式启用开关（`gateway.router.mode_enable`，未启用路径 404）——Team A
 - **出口条件（e2e）**：同端口两组以不同模式并存互不影响；组级热调参隔离生效；组内录制同步回全局；组删除后全局剧本完好。
 
 ## 4. 并行性判断规则（粗略）

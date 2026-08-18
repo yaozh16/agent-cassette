@@ -3,10 +3,11 @@ use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
 
-use agent_cassette::common::helpers::error::Result;
+use agent_cassette::common::helpers::error::{Error, Result};
 use agent_cassette::common::telemetry::sink::TelemetrySink;
+use agent_cassette::config::AppConfig;
 use agent_cassette::control::account::vault::create_vault;
-use agent_cassette::control::group::{GroupControl, ServiceGroupConfig};
+use agent_cassette::control::group::GroupControl;
 use agent_cassette::control::runtime::policy::{
     DirectShapePolicy, FaultPolicy, ProxyPolicy, RuntimePolicy, ShapingPolicy,
 };
@@ -18,27 +19,12 @@ use agent_cassette::gateway::router::{
     BackendContext, BackendStream, GroupEntry, GroupRouter, LlmBackend,
 };
 use agent_cassette::gateway::telemetry::EdgeTelemetry;
-use agent_cassette::gateway::{Gateway, GatewayConfig};
-use agent_cassette::proxy::{create_proxy, Proxy, ProxyConfig};
-use agent_cassette::recorder::{create_recorder, RecorderConfig, SessionRecording};
-use agent_cassette::replay::{create_replay_with_probe, ReplayConfig};
-use agent_cassette::script_store::{
-    create_store, ScriptStore, ScriptStoreConfig, ScriptUpdateSink,
-};
-use agent_cassette::telemetry::{start_telemetry, TelemetryConfig};
-
-#[derive(Debug, serde::Deserialize)]
-struct AppConfig {
-    gateway: GatewayConfig,
-    proxy: ProxyConfig,
-    recorder: RecorderConfig,
-    replay: ReplayConfig,
-    script_store: ScriptStoreConfig,
-    control: agent_cassette::control::ControlConfig,
-    telemetry: TelemetryConfig,
-    #[serde(default)]
-    service_groups: HashMap<String, ServiceGroupConfig>,
-}
+use agent_cassette::gateway::Gateway;
+use agent_cassette::proxy::{create_proxy, Proxy};
+use agent_cassette::recorder::{create_recorder, SessionRecording};
+use agent_cassette::replay::create_replay_with_probe;
+use agent_cassette::script_store::{create_store, ScriptStore, ScriptUpdateSink};
+use agent_cassette::telemetry::start_telemetry;
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -52,8 +38,22 @@ async fn main() -> Result<()> {
     let config_path = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "config.toml".to_string());
-    let raw = std::fs::read_to_string(&config_path)?;
-    let cfg: AppConfig = toml::from_str(&raw)?;
+    let raw = match std::fs::read_to_string(&config_path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(Error::Invalid(format!(
+                "config file not found: {config_path}. Copy config.example.toml, \
+                 fill the required CHANGE_ME fields, then start with the config path \
+                 (e.g. ./target/release/agent-cassette config.toml)"
+            )));
+        }
+        Err(e) => {
+            return Err(Error::Invalid(format!(
+                "cannot read config file {config_path}: {e}"
+            )));
+        }
+    };
+    let cfg = AppConfig::from_toml_str(&raw)?;
 
     // 打点导出器：所有容器共享同一传输
     let telemetry = start_telemetry(&cfg.telemetry)?;
@@ -136,7 +136,7 @@ async fn main() -> Result<()> {
         id: "default".to_string(),
         policy: policy_handle.clone(),
         replay,
-        enabled_modes: RwLock::new(cfg.gateway.router.enabled_modes.clone()),
+        enabled_modes: RwLock::new(cfg.gateway.router.mode_enable.clone()),
         mixed: std::sync::OnceLock::new(),
     });
     let group_router = Arc::new(GroupRouter::new(default_entry, forward_backend));

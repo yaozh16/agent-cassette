@@ -1,9 +1,11 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::common::helpers::error::Result;
 use crate::replay::shaping::ChunkTiming;
 
 /// 探针模式：async 仅测量；sync 门控首包/流尾。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ProbeMode {
     #[default]
@@ -21,7 +23,7 @@ impl ProbeMode {
 }
 
 /// sync 模式下真实流尾之后的尾段节奏。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum SyncTailMode {
     /// 一次性发完剩余剧本 chunk（初版默认）。
@@ -44,7 +46,7 @@ impl SyncTailMode {
 }
 
 /// 探针失败/超时时的回退策略。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ProbeOnError {
     /// 回退为普通回放（按 tail 节奏），打点标记 fallback。
@@ -56,7 +58,8 @@ pub enum ProbeOnError {
 }
 
 /// 探针配置：与 shaping.mode 正交，只控制“是否探针、如何门控”。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ProbeConfig {
     #[serde(default)]
     pub enabled: bool,
@@ -114,4 +117,25 @@ pub struct ProbePlan {
     pub spec: ProbeConfig,
     /// 尾段相对节奏（async 必用；sync 下仅 Paced/Recorded 使用）。
     pub tail: Vec<ChunkTiming>,
+}
+
+impl crate::common::config::Config for ProbeConfig {
+    fn validate(&self) -> Result<()> {
+        if self.max_tokens == 0 {
+            return Err(crate::common::helpers::error::Error::Invalid(
+                "replay.probe.max_tokens must be > 0".into(),
+            ));
+        }
+        if self.timeout_ms == 0 {
+            return Err(crate::common::helpers::error::Error::Invalid(
+                "replay.probe.timeout_ms must be > 0".into(),
+            ));
+        }
+        if self.max_concurrency == 0 {
+            return Err(crate::common::helpers::error::Error::Invalid(
+                "replay.probe.max_concurrency must be > 0".into(),
+            ));
+        }
+        Ok(())
+    }
 }
