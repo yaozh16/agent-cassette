@@ -7,7 +7,7 @@ use crate::common::helpers::error::{Error, Result};
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
 use crate::gateway::router::{GroupEntry, GroupRouter};
-use crate::replay::{create_replay, ReplayConfig};
+use crate::replay::{create_replay_with_probe, ProbeClient, ReplayConfig};
 use crate::script_store::ScriptUpdateSink;
 use crate::script_store::{
     copy_scripts, create_store, CandidateStore, ScriptStore, ScriptStoreConfig,
@@ -20,6 +20,7 @@ fn default_modes() -> Vec<String> {
         "forward".to_string(),
         "record".to_string(),
         "replay".to_string(),
+        "replay-proxy".to_string(),
         "mixed".to_string(),
     ]
 }
@@ -35,6 +36,7 @@ pub struct GroupControl {
     candidate_stores: Arc<RwLock<HashMap<String, Arc<CandidateStore>>>>,
     candidates: Arc<RwLock<HashMap<String, Arc<RwLock<Vec<String>>>>>>,
     sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
+    probe_client: Option<Arc<dyn ProbeClient>>,
 }
 
 impl GroupControl {
@@ -46,6 +48,26 @@ impl GroupControl {
         group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
         sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
     ) -> Self {
+        Self::with_probe(
+            router,
+            replay_cfg,
+            sink,
+            global_store,
+            group_stores,
+            sinks,
+            None,
+        )
+    }
+
+    pub fn with_probe(
+        router: Arc<GroupRouter>,
+        replay_cfg: ReplayConfig,
+        sink: Arc<dyn TelemetrySink>,
+        global_store: Arc<dyn ScriptStore>,
+        group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
+        sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
+        probe_client: Option<Arc<dyn ProbeClient>>,
+    ) -> Self {
         Self {
             router,
             replay_cfg,
@@ -55,6 +77,7 @@ impl GroupControl {
             candidate_stores: Arc::new(RwLock::new(HashMap::new())),
             candidates: Arc::new(RwLock::new(HashMap::new())),
             sinks,
+            probe_client,
         }
     }
 
@@ -87,11 +110,12 @@ impl GroupControl {
                 .map_err(|_| Error::Internal("policy lock poisoned".into()))?,
         };
         let policy_handle = Arc::new(RwLock::new(policy));
-        let replay = create_replay(
+        let replay = create_replay_with_probe(
             &self.replay_cfg,
             store.clone(),
             Arc::clone(&policy_handle),
             self.sink.clone(),
+            self.probe_client.clone(),
         )?;
         let sink: Arc<dyn ScriptUpdateSink> = replay.clone();
         self.sinks

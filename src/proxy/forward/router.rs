@@ -21,8 +21,8 @@ pub struct ForwardStream {
 }
 
 pub struct ForwardRouter {
-    registry: Arc<ProviderRegistry>,
-    account: Arc<dyn AccountManager>,
+    pub(crate) registry: Arc<ProviderRegistry>,
+    pub(crate) account: Arc<dyn AccountManager>,
     governance: Arc<dyn Governance>,
     policy: Arc<RwLock<RuntimePolicy>>,
     recorder: Option<Arc<dyn SessionRecording>>,

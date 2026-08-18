@@ -76,6 +76,17 @@
   - 账号池与治理（低优先级，初期单账号/静态配置）——Team D
 - **出口条件（e2e）**：UC-10~13 各自容器级回归通过。
 
+#### Iteration 4b（M3 增强）：探针同步回放（UC-16）
+
+- **目标**：replay-proxy——剧本内容 + 真实时序门控（sync / async 两档），不改既有回放接口语义。
+- **入口**：Iteration 2 回放链路 + Iteration 1 Provider 通路。
+- **步骤与并行性**：
+  1. [串行] `LatencyShaper::plan` 返回 `ResponsePlan::{Timed, Probe}`，direct/model/recorded 机械适配——Team C
+  2. [依赖 1] `replay/probe`：ProbeClient 端口 + sync 门控 + 测量打点——Team C
+  3. [并行] proxy 实现 ProbeClient（透明转发 + 计时，不录制）——Team A
+  4. [并行] 路由/策略：`replay-proxy` 模式、`probe` 策略段、main 接线——Team A/D
+- **出口条件（e2e）**：真实 Provider 下 sync 首包 ≥ 真实 TTFT；async 不门控；`replay.probe` 四时间点有序。
+
 ### Iteration 5（M4）：服务组与多组隔离
 
 - **目标**：模式以路径共存、服务组提供配置 / 剧本隔离，支撑同进程多 cohort 并行对照（UC-14/15）。
@@ -105,6 +116,7 @@
 | I2 | M2 | UC-05~07 | replay、gateway、telemetry | 中 |
 | I3 | M3 | UC-08/09 | control/runtime、gateway、proxy、replay | 中 |
 | I4 | M3 | UC-10~13 | proxy、recorder、control/account、telemetry | 高（独立并行） |
+| I4b | M3 | UC-16 | replay（probe/shaping）、proxy、gateway | 中（C/A 两队在接口冻结后并行） |
 | I5 | M4 | UC-14/15 | control/group、gateway、script_store、recorder、telemetry | 中 |
 
 ## 6. 风险与对策

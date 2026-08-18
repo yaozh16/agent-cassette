@@ -85,7 +85,8 @@ src/
 │   ├── forward/              # 请求转发与 SSE 会话维持
 │   │   ├── mod.rs            # ForwardRouter trait, ForwardRouterFactory
 │   │   ├── config.rs         # ForwardConfig
-│   │   └── router.rs         # 请求转发（维持 SSE 会话）
+│   │   ├── router.rs         # 请求转发（维持 SSE 会话）
+│   │   └── probe.rs          # 实现 replay::probe::ProbeClient（透明转发 + 计时，不录制）
 │   ├── governance/           # 访问治理（限流/计费）
 │   │   ├── mod.rs            # Governance trait, GovernanceFactory
 │   │   ├── config.rs         # GovernanceConfig
@@ -150,8 +151,11 @@ src/
 │   │   ├── max_match.rs      # 最大匹配
 │   │   └── structured.rs     # 结构化匹配
 │   ├── shaping/              # 延迟整形
-│   │   ├── mod.rs            # LatencyShaper trait, ShaperFactory
+│   │   ├── mod.rs            # 声明与导出（types/shaper/factory 等）
 │   │   ├── config.rs         # ShaperConfig
+│   │   ├── types.rs          # ChunkTiming / ShapeContext
+│   │   ├── shaper.rs         # LatencyShaper trait + ResponsePlan（plan → execute 契约）
+│   │   ├── factory.rs        # create_shaper 工厂
 │   │   ├── direct.rs         # 直接指标整形
 │   │   └── model/            # 模型化延迟计算
 │   │       ├── mod.rs        # ModelBasedShaper
@@ -160,6 +164,11 @@ src/
 │   │       ├── kv.rs         # KV 策略模型
 │   │       ├── prefix.rs     # 前缀长度模型
 │   │       └── pd.rs         # PD 分离模型
+│   ├── probe/                # 探针同步回放（replay-proxy）
+│   │   ├── mod.rs            # 探针模块导出（ProbeClient / ProbeConfig / ProbePlan / 门控）
+│   │   ├── config.rs         # ProbeConfig：mode(sync/async)、sync_tail、裁剪、超时、回退
+│   │   ├── client.rs         # ProbeClient trait（replay 定义端口）+ ProbeHandle
+│   │   └── gate.rs           # sync 门控流 + 测量打点（replay.probe）
 │   ├── fault/                # 扰动注入
 │   │   ├── mod.rs            # FaultInjector trait, FaultInjectorFactory
 │   │   ├── config.rs         # FaultConfig
@@ -281,6 +290,7 @@ src/
 - `control/runtime` → `gateway` / `proxy` / `replay`（下发策略）
 - `control/group` → `gateway`（下发组策略与候选集）
 - `control/account` → `proxy`（下发账号池与治理策略）
+- `proxy` → `replay`（实现 `ProbeClient` 探针端口；运行时调用方向为 replay → proxy，依赖倒置）
 - 各容器 → `common/telemetry`（复用打点传输）→ `telemetry`（汇聚导出）
 
 > M4 服务组说明：组是配置 / 剧本隔离单元；端点形态为 `/mode/<mode>/<protocol-suffix>`（默认组）与 `/groups/<group>/<mode>/<protocol-suffix>`（服务组），协议后缀由协议层决定（当前 `v1/chat/completions`）。

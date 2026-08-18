@@ -7,13 +7,14 @@ title MockLLM 测试基座 —— 组件图：真实转发服务
 
 Container(edge, "统一接入网关", "Rust / Tokio", "统一 LLM 端点与模式路由")
 Container(recorder, "录制与剧本生产服务", "Rust", "录制真实会话并生成剧本")
+Container(replay, "回放引擎", "Rust", "回放 / replay-proxy：裁剪请求后经代理转发计时")
 Container(runtime_control, "运行控制面", "Rust", "下发运行策略")
 Container(account_control, "账号管理面", "Rust", "管理账号池、配额与计费策略")
 Container(telemetry, "全量打点导出器", "Rust", "接收并导出打点数据")
 System_Ext(maas, "真实推理后端 / MaaS", "OpenAI / Anthropic / 自建集群")
 
 Container_Boundary(proxy, "真实转发服务") {
-    Component(forward_router, "请求转发器", "Rust", "接收并转发请求，维持 SSE 会话")
+    Component(forward_router, "请求转发器", "Rust", "接收并转发请求，维持 SSE 会话；录制按调用方指定的流级模式")
     Component(governance, "访问治理", "Rust", "账户限流、计费统计")
     Component(account_mgr, "账号管理器", "Rust", "缓存账号池，选择可用账号并维护健康状态")
     Component(provider_registry, "Provider 适配", "Rust", "维护 OpenAI/Anthropic/自建集群适配器")
@@ -22,6 +23,7 @@ Container_Boundary(proxy, "真实转发服务") {
 }
 
 Rel(edge, forward_router, "真实转发请求")
+Rel(replay, forward_router, "转发请求", "已裁剪 body / 不录制")
 Rel(forward_router, governance, "治理检查")
 Rel(governance, account_mgr, "申请可用账号")
 Rel(account_mgr, provider_registry, "绑定 Provider 账号")

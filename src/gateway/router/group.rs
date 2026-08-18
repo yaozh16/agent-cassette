@@ -100,7 +100,7 @@ impl GroupRouter {
     pub fn backend(&self, entry: &GroupEntry, mode: &str) -> Result<Arc<dyn LlmBackend>> {
         match mode {
             "forward" | "record" => Ok(Arc::clone(&self.forward)),
-            "replay" => Ok(Arc::clone(&entry.replay)),
+            "replay" | "replay-proxy" => Ok(Arc::clone(&entry.replay)),
             "mixed" => Ok(entry
                 .mixed
                 .get_or_init(|| {

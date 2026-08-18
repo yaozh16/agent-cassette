@@ -16,7 +16,7 @@ System_Boundary(mockllm, "MockLLM 测试基座") {
     Container(script_control, "剧本管理面", "Rust", "接收剧本管理操作，调度录制、剪裁、版本与跨 Provider 适配任务")
     Container(account_control, "账号管理面", "Rust", "管理 MaaS 账号池、凭据、配额与计费策略")
     Container(proxy, "真实转发服务", "Rust", "将请求转发到真实 MaaS，承担访问治理、计费统计和轨迹观测")
-    Container(replay, "回放引擎", "Rust", "基于请求匹配定位剧本位置，执行确定性回放、延迟整形和扰动注入")
+    Container(replay, "回放引擎", "Rust", "基于请求匹配定位剧本位置，执行确定性回放、延迟整形、扰动注入与探针同步回放")
     Container(recorder, "录制与剧本生产服务", "Rust", "录制真实会话为剧本，完成工具集剪切、跨 Provider 适配和版本化管理")
     ContainerDb(script_store, "剧本仓库", "版本化文件存储 / 元数据库", "保存可复用剧本及其版本和元数据")
     Container(telemetry, "全量打点导出器", "Rust", "汇集各容器打点，关联会话并导出标准数据格式")
@@ -38,6 +38,7 @@ Rel(sut, edge, "LLM 调用", "标准 API / SSE 流式")
 
 Rel(edge, proxy, "转发档 / 录制档路由")
 Rel(edge, replay, "回放档路由")
+Rel(replay, proxy, "探针转发请求", "已裁剪 body / 透明转发")
 
 Rel(proxy, maas, "转发真实流量", "Provider API")
 Rel(proxy, recorder, "输出会话轨迹", "录制模式")

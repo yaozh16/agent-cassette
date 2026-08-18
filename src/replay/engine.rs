@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures::Stream;
+use tokio::sync::Semaphore;
 
 use crate::common::contracts::protocol::{
     ChunkChoice, Delta, LlmChunk, SseEvent, ToolCallDelta, ToolFunctionDelta,
@@ -18,14 +19,17 @@ use crate::common::helpers::error::{Error, Result};
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
 use crate::gateway::router::{BackendContext, BackendStream, LlmBackend};
+use crate::replay::probe::{
+    build_sync_stream, spawn_probe_measurement, ProbeClient, ProbeMode, ProbeOnError, ProbePlan,
+};
 use crate::script_store::{ScriptStore, ScriptUpdateSink};
 
 use super::config::ReplayConfig;
-use super::fault::create_fault;
+use super::fault::{create_fault, FaultInjector};
 use super::matcher::{GlobalIndex, MatcherStrategy};
 use super::rng::SeededRng;
 use super::script::ScriptLoader;
-use super::shaping::{create_shaper, ChunkTiming, LatencyShaper, ShapeContext};
+use super::shaping::{create_shaper, ChunkTiming, LatencyShaper, ResponsePlan, ShapeContext};
 use super::telemetry::ReplayTelemetry;
 
 pub struct ReplayEngine {
@@ -36,6 +40,8 @@ pub struct ReplayEngine {
     in_flight: Arc<AtomicUsize>,
     policy: Arc<RwLock<RuntimePolicy>>,
     telemetry: ReplayTelemetry,
+    probe_client: Option<Arc<dyn ProbeClient>>,
+    probe_sem: Arc<Semaphore>,
 }
 
 impl ReplayEngine {
@@ -45,6 +51,16 @@ impl ReplayEngine {
         policy: Arc<RwLock<RuntimePolicy>>,
         sink: Arc<dyn TelemetrySink>,
     ) -> Result<Self> {
+        Self::with_probe(cfg, store, policy, sink, None)
+    }
+
+    pub fn with_probe(
+        cfg: &ReplayConfig,
+        store: Arc<dyn ScriptStore>,
+        policy: Arc<RwLock<RuntimePolicy>>,
+        sink: Arc<dyn TelemetrySink>,
+        probe_client: Option<Arc<dyn ProbeClient>>,
+    ) -> Result<Self> {
         Ok(Self {
             loader: Arc::new(ScriptLoader::new(store)),
             strategy: cfg.matcher.strategy,
@@ -53,6 +69,8 @@ impl ReplayEngine {
             in_flight: Arc::new(AtomicUsize::new(0)),
             policy,
             telemetry: ReplayTelemetry::new(sink),
+            probe_client,
+            probe_sem: Arc::new(Semaphore::new(cfg.probe.max_concurrency)),
         })
     }
 
@@ -129,7 +147,7 @@ impl LlmBackend for ReplayEngine {
         &self,
         ctx: BackendContext,
         req: crate::common::contracts::protocol::LlmRequest,
-        _raw: serde_json::Value,
+        raw: serde_json::Value,
     ) -> Result<BackendStream> {
         let normalized = NormalizedRequest::from(&req);
         let policy = self
@@ -205,36 +223,176 @@ impl LlmBackend for ReplayEngine {
             ttft_override: ctx.shape.ttft_ms,
             tpot_override: ctx.shape.tpot_ms,
         };
-        let mut timings = shaper.schedule(node, &ctx_shape);
-        let mut rng = SeededRng::new(seed_for(policy.seed, &ctx.request_id));
-        let reset_after = fault.inject(&mut timings, &mut rng);
+        let plan = shaper.plan(node, &ctx_shape);
+        let probe_on = ctx.force_probe || policy.probe.enabled;
+        let plan = if probe_on {
+            match plan {
+                ResponsePlan::Timed(tail) => ResponsePlan::Probe(ProbePlan {
+                    spec: policy.probe.clone(),
+                    tail,
+                }),
+                other => other,
+            }
+        } else {
+            plan
+        };
 
-        self.telemetry.emit(
-            "replay.match",
-            &ctx.group,
-            &ctx.session_id,
-            &ctx.request_id,
-            serde_json::json!({ "script": script.meta.id, "node": node_idx, "reset_after": reset_after }),
-        );
-
-        let events = build_replay_stream(
-            script,
-            node_idx,
-            timings,
-            reset_after,
-            &ctx.session_id,
-            &req.model,
-            &ctx.request_id,
-            &ctx.group,
-            self.telemetry.clone(),
-        );
-        let events: crate::gateway::router::BoxStream<Result<SseEvent>> = Box::pin(events);
+        let events: crate::gateway::router::BoxStream<Result<SseEvent>> = match plan {
+            ResponsePlan::Timed(mut timings) => {
+                let mut rng = SeededRng::new(seed_for(policy.seed, &ctx.request_id));
+                let reset_after = fault.inject(&mut timings, &mut rng);
+                self.telemetry.emit(
+                    "replay.match",
+                    &ctx.group,
+                    &ctx.session_id,
+                    &ctx.request_id,
+                    serde_json::json!({ "script": script.meta.id, "node": node_idx, "reset_after": reset_after }),
+                );
+                Box::pin(build_replay_stream(
+                    script,
+                    node_idx,
+                    timings,
+                    reset_after,
+                    &ctx.session_id,
+                    &req.model,
+                    &ctx.request_id,
+                    &ctx.group,
+                    self.telemetry.clone(),
+                ))
+            }
+            ResponsePlan::Probe(p) => {
+                self.telemetry.emit(
+                    "replay.match",
+                    &ctx.group,
+                    &ctx.session_id,
+                    &ctx.request_id,
+                    serde_json::json!({ "script": script.meta.id, "node": node_idx, "probe": p.spec.mode.as_str() }),
+                );
+                self.build_probe_stream(script, node_idx, p, &ctx, &req, raw, policy.seed, fault)
+                    .await?
+                    .events
+            }
+        };
         Ok(BackendStream {
             events: Box::pin(CountedStream {
                 inner: events,
                 counter: Arc::clone(&self.in_flight),
             }),
         })
+    }
+}
+
+impl ReplayEngine {
+    /// 探针执行：裁剪请求 → 回调转发（t1）→ 测量打点 → async 静态流 / sync 门控流。
+    async fn build_probe_stream(
+        &self,
+        script: Arc<Script>,
+        node_idx: usize,
+        plan: ProbePlan,
+        ctx: &BackendContext,
+        req: &crate::common::contracts::protocol::LlmRequest,
+        raw: serde_json::Value,
+        seed: u64,
+        fault: Arc<dyn FaultInjector>,
+    ) -> Result<BackendStream> {
+        let client = self.probe_client.clone().ok_or_else(|| {
+            Error::Internal("probe enabled but no probe client configured".into())
+        })?;
+        let permit = self
+            .probe_sem
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| Error::Internal("probe semaphore closed".into()))?;
+        let spec = plan.spec.clone();
+        let body = trim_body(&raw, &spec);
+        let handle = match client
+            .probe(&ctx.session_id, &ctx.request_id, &ctx.group, body, &spec)
+            .await
+        {
+            Ok(h) => h,
+            Err(e) => {
+                return match spec.on_error {
+                    ProbeOnError::Fail => Err(e),
+                    ProbeOnError::FallbackDirect => {
+                        self.telemetry.emit(
+                            "replay.probe_fallback",
+                            &ctx.group,
+                            &ctx.session_id,
+                            &ctx.request_id,
+                            serde_json::json!({ "error": e.to_string() }),
+                        );
+                        let mut tail = plan.tail;
+                        let mut rng = SeededRng::new(seed_for(seed, &ctx.request_id));
+                        let reset_after = fault.inject(&mut tail, &mut rng);
+                        let events = build_replay_stream(
+                            script,
+                            node_idx,
+                            tail,
+                            reset_after,
+                            &ctx.session_id,
+                            &req.model,
+                            &ctx.request_id,
+                            &ctx.group,
+                            self.telemetry.clone(),
+                        );
+                        Ok(BackendStream {
+                            events: Box::pin(events),
+                        })
+                    }
+                };
+            }
+        };
+        spawn_probe_measurement(
+            handle.clone(),
+            &spec,
+            ctx.received_us,
+            ctx.session_id.clone(),
+            ctx.request_id.clone(),
+            ctx.group.clone(),
+            self.telemetry.clone(),
+            permit,
+        );
+        match spec.mode {
+            ProbeMode::Async => {
+                // 响应不门控：按原整形节奏输出（tail 即完整时序），探针仅测量。
+                let mut tail = plan.tail;
+                let mut rng = SeededRng::new(seed_for(seed, &ctx.request_id));
+                let reset_after = fault.inject(&mut tail, &mut rng);
+                let events = build_replay_stream(
+                    script,
+                    node_idx,
+                    tail,
+                    reset_after,
+                    &ctx.session_id,
+                    &req.model,
+                    &ctx.request_id,
+                    &ctx.group,
+                    self.telemetry.clone(),
+                );
+                Ok(BackendStream {
+                    events: Box::pin(events),
+                })
+            }
+            ProbeMode::Sync => {
+                // sync 门控：chunk_0 等真实首包，尾段等真实流尾后按 sync_tail 输出。
+                let events = build_sync_stream(
+                    script,
+                    node_idx,
+                    &spec,
+                    plan.tail,
+                    handle,
+                    ctx.session_id.clone(),
+                    ctx.request_id.clone(),
+                    req.model.clone(),
+                    ctx.group.clone(),
+                    self.telemetry.clone(),
+                );
+                Ok(BackendStream {
+                    events: Box::pin(events),
+                })
+            }
+        }
     }
 }
 
@@ -303,6 +461,73 @@ fn seed_for(seed: u64, request_id: &str) -> u64 {
     seed.hash(&mut hasher);
     request_id.hash(&mut hasher);
     hasher.finish()
+}
+
+/// 探针请求裁剪：max_tokens 上限 + 可选剥离 tools/tool_choice。
+fn trim_body(
+    raw: &serde_json::Value,
+    spec: &crate::replay::probe::ProbeConfig,
+) -> serde_json::Value {
+    let mut body = raw.clone();
+    body["max_tokens"] = serde_json::json!(spec.max_tokens);
+    if spec.strip_tools {
+        if let Some(obj) = body.as_object_mut() {
+            obj.remove("tools");
+            obj.remove("tool_choice");
+        }
+    }
+    body
+}
+
+/// 从剧本节点构造单个 SSE chunk 事件（静态流与探针门控流共用）。
+pub(crate) fn script_chunk_event(
+    script: &Script,
+    node_idx: usize,
+    chunk_index: usize,
+    request_id: &str,
+    model: &str,
+) -> SseEvent {
+    let node = &script.nodes[node_idx];
+    let recorded = node.response.chunks.get(chunk_index);
+    let delta_content = recorded.and_then(|c| {
+        if c.delta.is_empty() {
+            None
+        } else {
+            Some(c.delta.clone())
+        }
+    });
+    let tool_calls: Vec<ToolCallDelta> = recorded
+        .map(|c| {
+            c.tool_calls
+                .iter()
+                .enumerate()
+                .map(|(i, tc)| ToolCallDelta {
+                    index: i,
+                    id: Some(tc.id.clone()),
+                    function: Some(ToolFunctionDelta {
+                        name: Some(tc.function.name.clone()),
+                        arguments: Some(tc.function.arguments.clone()),
+                    }),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let chunk = LlmChunk {
+        id: request_id.to_string(),
+        object: "chat.completion.chunk".to_string(),
+        created: now_secs(),
+        model: model.to_string(),
+        choices: vec![ChunkChoice {
+            index: 0,
+            delta: Delta {
+                content: delta_content,
+                role: None,
+                tool_calls,
+            },
+            finish_reason: None,
+        }],
+    };
+    SseEvent::data(serde_json::to_string(&chunk).unwrap_or_default())
 }
 
 fn build_replay_stream(
@@ -389,47 +614,8 @@ fn build_replay_stream(
                         &request_id,
                         serde_json::json!({ "chunk_index": timing.index, "delay_ms": timing.delay_ms }),
                     );
-                    let node = &script.nodes[node_idx];
-                    let recorded = node.response.chunks.get(timing.index);
-                    let delta_content = recorded.and_then(|c| {
-                        if c.delta.is_empty() {
-                            None
-                        } else {
-                            Some(c.delta.clone())
-                        }
-                    });
-                    let tool_calls: Vec<ToolCallDelta> = recorded
-                        .map(|c| {
-                            c.tool_calls
-                                .iter()
-                                .enumerate()
-                                .map(|(i, tc)| ToolCallDelta {
-                                    index: i,
-                                    id: Some(tc.id.clone()),
-                                    function: Some(ToolFunctionDelta {
-                                        name: Some(tc.function.name.clone()),
-                                        arguments: Some(tc.function.arguments.clone()),
-                                    }),
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    let chunk = LlmChunk {
-                        id: request_id.clone(),
-                        object: "chat.completion.chunk".to_string(),
-                        created: now_secs(),
-                        model: model.clone(),
-                        choices: vec![ChunkChoice {
-                            index: 0,
-                            delta: Delta {
-                                content: delta_content,
-                                role: None,
-                                tool_calls,
-                            },
-                            finish_reason: None,
-                        }],
-                    };
-                    let ev = SseEvent::data(serde_json::to_string(&chunk).unwrap_or_default());
+                    let ev =
+                        script_chunk_event(&script, node_idx, timing.index, &request_id, &model);
                     Some((
                         Ok(ev),
                         (

@@ -21,7 +21,7 @@ use agent_cassette::gateway::telemetry::EdgeTelemetry;
 use agent_cassette::gateway::{Gateway, GatewayConfig};
 use agent_cassette::proxy::{create_proxy, Proxy, ProxyConfig};
 use agent_cassette::recorder::{create_recorder, RecorderConfig, SessionRecording};
-use agent_cassette::replay::{create_replay, ReplayConfig};
+use agent_cassette::replay::{create_replay_with_probe, ReplayConfig};
 use agent_cassette::script_store::{
     create_store, ScriptStore, ScriptStoreConfig, ScriptUpdateSink,
 };
@@ -99,6 +99,7 @@ async fn main() -> Result<()> {
         proxy: ProxyPolicy {
             recording: cfg.proxy.forward.recording,
         },
+        probe: cfg.replay.probe.clone(),
         matcher: None,
         model: None,
     }));
@@ -111,12 +112,14 @@ async fn main() -> Result<()> {
         sink.clone(),
     )?;
 
-    // 回放引擎
-    let replay = create_replay(
+    // 回放引擎（replay-proxy 探针同步回放）
+    let probe_client = proxy.probe_client();
+    let replay = create_replay_with_probe(
         &cfg.replay,
         store.clone(),
         policy_handle.clone(),
         sink.clone(),
+        Some(probe_client.clone()),
     )?;
     let default_sink: Arc<dyn ScriptUpdateSink> = replay.clone();
     sinks
@@ -139,13 +142,14 @@ async fn main() -> Result<()> {
     let group_router = Arc::new(GroupRouter::new(default_entry, forward_backend));
 
     // 服务组管理面：从配置创建初始组
-    let group_control = Arc::new(GroupControl::new(
+    let group_control = Arc::new(GroupControl::with_probe(
         group_router.clone(),
         cfg.replay.clone(),
         sink.clone(),
         store.clone(),
         group_stores.clone(),
         sinks.clone(),
+        Some(probe_client),
     ));
     for (id, gc) in &cfg.service_groups {
         group_control.create(Some(id.clone()), gc)?;

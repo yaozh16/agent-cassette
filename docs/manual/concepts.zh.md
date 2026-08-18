@@ -13,6 +13,7 @@ AgentCassette 是一个**可控的假 LLM 端点**：把它配置成 Agent 的 `
 | `/mode/forward/...` | 转发到真实 Provider（`proxy.provider` 配置） |
 | `/mode/record/...` | 转发的同时录制轨迹并产出剧本 |
 | `/mode/replay/...` | 按剧本确定性回放，不访问真实后端 |
+| `/mode/replay-proxy/...` | 按剧本回放，同时裁剪请求经真实后端计时——sync 门控首包对齐真实 TTFT，async 仅测量 |
 | `/mode/mixed/...` | 转发真实 Provider，同时按策略实时整形延迟 / 注入重尾扰动 |
 
 以上为**默认组**端点；服务组端点形态为 `/groups/<group>/<mode>/...`。模式是否可用由 `gateway.router.enabled_modes` 配置（未启用路径返回 404）；旧裸路径 `/v1/chat/completions` 保留为"默认组 + 策略默认模式"别名。
@@ -59,6 +60,17 @@ AgentCassette 是一个**可控的假 LLM 端点**：把它配置成 Agent 的 `
 - 逐流通过请求头 `x-mockllm-ttft-ms` / `x-mockllm-tpot-ms` 覆盖（FR-05 逐流独立）
 
 `model` 档还带有**负载感知**：在飞请求并发数超过队列上限时按超出比例放大 TTFT，模拟真实服务排队。
+
+## 探针同步回放（replay-proxy）
+
+`replay-proxy` 是回放档的增强：响应内容仍 100% 来自剧本，但由真实 MaaS 的实测时序驱动输出（`[replay.probe]` / 组策略 `probe` 段）：
+
+| 探针模式 | 行为 |
+|---|---|
+| `sync` | chunk_0 等真实首包再发（Agent 侧 TTFT 与真实后端对齐）；真实流尾后按 `sync_tail` 发剩余剧本（`burst` 默认一次性发完） |
+| `async` | 响应按原整形节奏输出，探针仅并行测量，不打乱响应 |
+
+探针请求会被裁剪：`max_tokens=1`、按 `strip_tools` 剥离工具集；只计时、不录制、不计费。失败/超时按 `on_error` 回退为普通回放或直接失败。探针并发受 `max_concurrency` 限制（启动期配置）。遥测事件 `replay.probe` 携带 t0/t1/t2/t2_end 四个时间点（收到请求 / 转发发出 / 真实首包 / 真实流尾）。
 
 ## 故障注入
 

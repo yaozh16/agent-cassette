@@ -11,7 +11,8 @@ pub use config::*;
 use crate::common::contracts::script::ScriptNode;
 
 use super::config::DirectConfig;
-use super::{ChunkTiming, LatencyShaper, ShapeContext};
+use super::shaper::{LatencyShaper, ResponsePlan};
+use super::types::{ChunkTiming, ShapeContext};
 
 /// 模型化整形：由队列 / KV / 前缀 / PD 模型计算 TTFT/TPOT。
 pub struct ModelBasedShaper {
@@ -35,6 +36,12 @@ impl ModelBasedShaper {
 }
 
 impl LatencyShaper for ModelBasedShaper {
+    fn plan(&self, node: &ScriptNode, ctx: &ShapeContext) -> ResponsePlan {
+        ResponsePlan::Timed(self.schedule(node, ctx))
+    }
+}
+
+impl ModelBasedShaper {
     fn schedule(&self, node: &ScriptNode, ctx: &ShapeContext) -> Vec<ChunkTiming> {
         let base_ttft = self.base.ttft_ms as u64;
         let base_tpot = self.base.tpot_ms as u64;

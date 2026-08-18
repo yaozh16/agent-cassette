@@ -6,6 +6,7 @@ use crate::common::helpers::error::Result;
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
 use crate::recorder::SessionRecording;
+use crate::replay::probe::ProbeClient;
 
 pub mod account;
 pub mod config;
@@ -35,6 +36,12 @@ impl Proxy {
 
     pub fn governance(&self) -> Arc<dyn Governance> {
         Arc::clone(&self.router.governance())
+    }
+
+    /// 探针回调端口：复用转发容器的 Provider/账号，透明转发并计时。
+    pub fn probe_client(&self) -> Arc<dyn ProbeClient> {
+        let client: Arc<dyn ProbeClient> = self.router.clone();
+        client
     }
 }
 

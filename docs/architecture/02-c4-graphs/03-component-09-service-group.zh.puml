@@ -15,7 +15,7 @@ Container_Boundary(gateway, "统一接入网关") {
 }
 
 Container(proxy, "真实转发服务", "Rust", "forward / record / mixed 后端")
-Container(replay, "回放引擎", "Rust", "replay 后端，按组策略整形与故障注入")
+Container(replay, "回放引擎", "Rust", "replay / replay-proxy 后端，按组策略整形、故障注入与探针同步")
 Container(script_store, "剧本仓库", "Rust", "全局 master 集 + 各组独立目录")
 Container(recorder, "录制服务", "Rust", "组内录制 → 写组目录并同步回全局")
 Container(telemetry, "全量打点导出", "Rust", "事件带 group 字段，按组聚合分析")

@@ -13,6 +13,7 @@ use tokio::net::TcpListener;
 
 use crate::common::contracts::protocol::LlmRequest;
 use crate::common::helpers::error::Result;
+use crate::common::helpers::time::{Clock, SystemClock};
 use crate::control::group::GroupControl;
 use crate::proxy::Governance;
 use crate::telemetry::Ingestor;
@@ -252,6 +253,7 @@ async fn handle_chat(
         return (StatusCode::BAD_REQUEST, e.to_string()).into_response();
     }
     let request_id = uuid::Uuid::new_v4().to_string();
+    let received_us = SystemClock.now_us();
     let ctx = BackendContext {
         session_id: session_id.clone(),
         request_id: request_id.clone(),
@@ -261,6 +263,8 @@ async fn handle_chat(
         },
         group: group.to_string(),
         force_recording: mode == "record",
+        force_probe: mode == "replay-proxy",
+        received_us,
     };
     let group_label = if group.is_empty() { "default" } else { group };
     gw.telemetry.emit(

@@ -16,6 +16,7 @@ fn default_enabled_modes() -> Vec<String> {
         "forward".to_string(),
         "record".to_string(),
         "replay".to_string(),
+        "replay-proxy".to_string(),
         "mixed".to_string(),
     ]
 }

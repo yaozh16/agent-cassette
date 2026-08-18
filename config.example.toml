@@ -7,7 +7,7 @@ listen_addr = "127.0.0.1:8080"
 
 [gateway.router]
 default_mode = "replay"
-enabled_modes = ["forward", "record", "replay", "mixed"]
+enabled_modes = ["forward", "record", "replay", "replay-proxy", "mixed"]
 
 # 服务组示例（可选）：每个组一个独立端点 /groups/<id>/<mode>/v1/chat/completions
 # 组创建时默认复制全局剧本集；策略缺省继承默认组。
@@ -99,6 +99,16 @@ enabled = false
 heavy_tail_ms = 500
 heavy_tail_prob = 0.05
 # error_code = "rate_limit_exceeded"
+
+[replay.probe]
+enabled = false
+mode = "sync"                 # sync: 门控首包/流尾；async: 仅测量
+sync_tail = "burst"           # burst: 流尾后一次性发完；paced/recorded 扩展
+max_tokens = 1
+strip_tools = true
+timeout_ms = 30000
+on_error = "fallback_direct"  # fallback_direct | fail
+max_concurrency = 64
 
 [replay.telemetry]
 

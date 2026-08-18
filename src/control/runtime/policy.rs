@@ -1,11 +1,15 @@
 use serde::{Deserialize, Serialize};
 
+use crate::replay::probe::config::ProbeConfig;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Forward,
     Replay,
     Mixed,
+    #[serde(rename = "replay-proxy")]
+    ReplayProxy,
 }
 
 impl Mode {
@@ -14,6 +18,7 @@ impl Mode {
             Mode::Forward => "forward",
             Mode::Replay => "replay",
             Mode::Mixed => "mixed",
+            Mode::ReplayProxy => "replay-proxy",
         }
     }
 }
@@ -109,6 +114,8 @@ pub struct RuntimePolicy {
     pub fault: FaultPolicy,
     #[serde(default)]
     pub proxy: ProxyPolicy,
+    #[serde(default)]
+    pub probe: ProbeConfig,
     /// 匹配策略覆盖（exact / prefix / max_match / structured），缺省用启动配置。
     #[serde(default)]
     pub matcher: Option<String>,
@@ -146,6 +153,7 @@ impl Default for RuntimePolicy {
                 error_code: None,
             },
             proxy: ProxyPolicy { recording: false },
+            probe: ProbeConfig::default(),
             matcher: None,
             model: None,
         }

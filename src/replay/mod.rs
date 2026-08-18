@@ -12,6 +12,7 @@ pub mod config;
 pub mod engine;
 pub mod fault;
 pub mod matcher;
+pub mod probe;
 pub mod rng;
 pub mod script;
 pub mod shaping;
@@ -20,6 +21,7 @@ pub mod telemetry;
 pub use calibrate::*;
 pub use config::*;
 pub use engine::*;
+pub use probe::ProbeClient;
 
 pub fn create_replay(
     cfg: &ReplayConfig,
@@ -27,5 +29,16 @@ pub fn create_replay(
     policy: Arc<RwLock<RuntimePolicy>>,
     sink: Arc<dyn TelemetrySink>,
 ) -> Result<Arc<ReplayEngine>> {
-    ReplayEngine::new(cfg, store, policy, sink).map(Arc::new)
+    create_replay_with_probe(cfg, store, policy, sink, None)
+}
+
+/// 带探针回调端口的回放引擎（replay-proxy 探针同步回放）。
+pub fn create_replay_with_probe(
+    cfg: &ReplayConfig,
+    store: Arc<dyn ScriptStore>,
+    policy: Arc<RwLock<RuntimePolicy>>,
+    sink: Arc<dyn TelemetrySink>,
+    probe_client: Option<Arc<dyn ProbeClient>>,
+) -> Result<Arc<ReplayEngine>> {
+    ReplayEngine::with_probe(cfg, store, policy, sink, probe_client).map(Arc::new)
 }

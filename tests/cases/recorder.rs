@@ -283,6 +283,8 @@ async fn session_script_appends_nodes_live() {
         shape: ShapeOverrides::default(),
         group: String::new(),
         force_recording: false,
+        force_probe: false,
+        received_us: 0,
     };
 
     // 第一次录制（node1），先回放一次让索引建立

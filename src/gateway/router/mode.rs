@@ -25,6 +25,10 @@ pub struct BackendContext {
     pub group: String,
     /// 路径模式为 record 时强制开启录制（不修改全局策略）。
     pub force_recording: bool,
+    /// 路径模式为 replay-proxy 时强制开启探针（不修改全局策略）。
+    pub force_probe: bool,
+    /// t0：网关收到 Agent 请求时间（us），探针打点对齐用。
+    pub received_us: u64,
 }
 
 pub struct BackendStream {
@@ -90,7 +94,7 @@ impl ModeRouter {
     ) -> Result<BackendStream> {
         match self.mode() {
             Mode::Forward => self.forward.stream(ctx, req, raw).await,
-            Mode::Replay => self.replay.stream(ctx, req, raw).await,
+            Mode::Replay | Mode::ReplayProxy => self.replay.stream(ctx, req, raw).await,
             Mode::Mixed => self.mixed.stream(ctx, req, raw).await,
         }
     }

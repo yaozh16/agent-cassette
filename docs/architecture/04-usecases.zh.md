@@ -20,6 +20,7 @@
 | UC-13 账号池与治理策略管理 | M3 | S2 | FR-09 | control/account、proxy | 低优先级，初期简化（单账号/静态配置） |
 | UC-14 服务组生命周期与隔离 | M4 | S1/S2/S3 | FR-15 | control/group、gateway、script_store | 依赖 M1~M3 全部链路，路由层改造 |
 | UC-15 多组并行对照实验 | M4 | S1/S2 | FR-02/06/15 | gateway、control/group、replay | 依赖 UC-14 |
+| UC-16 探针同步回放（replay-proxy） | M3 | S1/S2 | FR-02/05/13 | replay（probe/shaping）、proxy | 依赖 UC-05 回放链路 + UC-01 Provider 通路 |
 
 ## 里程碑说明
 
@@ -43,6 +44,14 @@
 - **目标**：一次集群压测中多个 cohort 并行：A 组 replay 确定性回放、B 组 forward+录制、C 组 mixed+故障注入，中途按组动态变更。
 - **主流程**：创建 A/B/C 组并绑定各自 Agent → 各组按路径分发至对应模式与策略 → 实验中仅修改目标组策略（如第 5 分钟给 C 组注入 20% 错误）→ 遥测按 group 字段分组分析。
 - **验收**：同端口多组并存；单组热调参期间其它组行为与遥测无变化；实验结果可按组对照复现。
+
+## UC-16 探针同步回放（replay-proxy）
+
+- **场景**：S1/S2（replay 增强）
+- **目标**：回放响应内容仍来自剧本，但以真实 MaaS 的实测时序驱动输出——sync 门控使 Agent 侧 TTFT 与真实后端对齐，async 仅测量不打乱响应。
+- **前置**：剧本仓库已有可匹配剧本；`proxy.provider` 可用（真实 MaaS 通路）。
+- **主流程**：Agent 请求 `/mode/replay-proxy/...`（或组策略 `probe.enabled` 开启的 replay 路径）→ 匹配剧本 → 整形层产出探针计划（`ProbePlan`，plan 阶段不知 TTFT）→ 引擎裁剪请求（max_tokens=1、剥 tools）经 proxy 透明转发（t1）→ 真实首包（t2）→ sync：chunk_0 与真实 TTFT 对齐，流尾（t2_end）后按 `sync_tail`（默认 burst）发完剩余剧本；async：按原整形节奏输出、探针仅测量。
+- **验收**：sync 首包延迟 ≥ 真实 TTFT（遥测 t2-t1 可核对）；响应内容为剧本内容；`replay.probe` 打点含 t0/t1/t2/t2_end 且有序；探针永不落库、不计费；探针失败按 `on_error` 回退或失败。
 
 ## UC-01 统一端点与透明转发
 
