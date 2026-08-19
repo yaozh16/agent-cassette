@@ -2,5 +2,6 @@
 
 pub mod config;
 pub mod contracts;
+pub mod daemon;
 pub mod helpers;
 pub mod telemetry;

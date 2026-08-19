@@ -33,14 +33,41 @@ use agent_cassette::telemetry::start_telemetry;
 #[command(
     name = "agent-cassette",
     version,
-    about = "Controllable MockLLM test base (unified LLM endpoint: forward / record / replay)"
+    about = "Controllable MockLLM test base (unified LLM endpoint: forward / record / replay)",
+    subcommand_precedence_over_arg = true
 )]
 struct Cli {
     /// TOML config file path (default: config.toml; generated from schema defaults if missing)
     #[arg(value_name = "CONFIG")]
     config: Option<PathBuf>,
+    /// Run in background (daemon); foreground is the default
+    #[arg(short, long)]
+    daemon: bool,
+    /// PID file for background mode (default: data/agent-cassette.pid)
+    #[arg(long, global = true)]
+    pid_file: Option<PathBuf>,
+    /// Log file for background mode (default: data/agent-cassette.log)
+    #[arg(long, global = true)]
+    log_file: Option<PathBuf>,
+    /// Internal entry for the background child process
+    #[arg(long, hide = true)]
+    daemon_child: bool,
     #[command(subcommand)]
     command: Option<Command>,
+}
+
+impl Cli {
+    fn pid_file(&self) -> PathBuf {
+        self.pid_file
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("data/agent-cassette.pid"))
+    }
+
+    fn log_file(&self) -> PathBuf {
+        self.log_file
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("data/agent-cassette.log"))
+    }
 }
 
 #[derive(Subcommand)]
@@ -56,6 +83,10 @@ enum Command {
     },
     /// Print the root config JSON Schema
     Schema,
+    /// Stop the background (-d) instance
+    Stop,
+    /// Show whether the background (-d) instance is running
+    Status,
 }
 
 #[tokio::main]
@@ -87,9 +118,19 @@ async fn main() -> Result<()> {
             );
             return Ok(());
         }
+        Some(Command::Stop) => {
+            return agent_cassette::common::daemon::stop(&cli.pid_file());
+        }
+        Some(Command::Status) => {
+            agent_cassette::common::daemon::status(&cli.pid_file())?;
+            return Ok(());
+        }
         None => {}
     }
-    let config_path = cli.config.unwrap_or_else(|| PathBuf::from("config.toml"));
+    let config_path = cli
+        .config
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("config.toml"));
     let raw = match std::fs::read_to_string(&config_path) {
         Ok(raw) => raw,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -120,6 +161,34 @@ async fn main() -> Result<()> {
     };
     let cfg = AppConfig::from_toml_str(&raw)?;
 
+    if cli.daemon {
+        let pid_file = cli.pid_file();
+        let log_file = cli.log_file();
+        let child_args = vec![
+            "--daemon-child".to_string(),
+            "--pid-file".to_string(),
+            pid_file.display().to_string(),
+            "--log-file".to_string(),
+            log_file.display().to_string(),
+            config_path.display().to_string(),
+        ];
+        return agent_cassette::common::daemon::start(
+            &child_args,
+            &pid_file,
+            &log_file,
+            std::slice::from_ref(&cfg.gateway.transport.listen_addr),
+        );
+    }
+
+    let daemon_child = cli.daemon_child;
+    let result = run_server(&cfg).await;
+    if daemon_child {
+        let _ = std::fs::remove_file(cli.pid_file());
+    }
+    result
+}
+
+async fn run_server(cfg: &AppConfig) -> Result<()> {
     // 打点导出器：所有容器共享同一传输
     let telemetry = start_telemetry(&cfg.telemetry)?;
     let sink: Arc<dyn TelemetrySink> = telemetry.sink();

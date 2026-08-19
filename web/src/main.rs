@@ -1,18 +1,23 @@
 //! AgentCassette 管理前端（独立二进制，可选部署）。
 //!
 //! 职责：托管 React 构建产物（web/dist），并把同源 /api 代理到核心控制面 API。
-//! 环境变量：
+//! 默认前台运行；`-d` 后台启动，`stop` / `status` 管理后台实例。
+//! 环境变量（--api / --dist 未显式给出时回退）：
 //! - AGENT_CASSETTE_API：核心服务控制面地址（默认 http://127.0.0.1:8080）
 //! - AGENT_CASSETTE_WEB_DIST：静态产物目录（默认 web/dist）
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use agent_cassette::common::daemon;
+use agent_cassette::common::helpers::error::{Error, Result};
 use axum::body::Body;
 use axum::extract::{OriginalUri, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::Router;
+use clap::{Parser, Subcommand};
 use reqwest::Client;
 use tower_http::services::ServeDir;
 
@@ -21,8 +26,67 @@ struct AppState {
     client: Client,
 }
 
+#[derive(Parser)]
+#[command(
+    name = "agent-cassette-web",
+    version,
+    about = "AgentCassette management UI (static assets + /api proxy to the control plane)",
+    subcommand_precedence_over_arg = true
+)]
+struct Cli {
+    /// Listen address for the web UI
+    #[arg(long, default_value = "127.0.0.1:8081")]
+    listen: String,
+    /// Upstream control-plane API base
+    #[arg(
+        long,
+        env = "AGENT_CASSETTE_API",
+        default_value = "http://127.0.0.1:8080"
+    )]
+    api: String,
+    /// Static asset directory (React build output)
+    #[arg(long, env = "AGENT_CASSETTE_WEB_DIST", default_value = "web/dist")]
+    dist: String,
+    /// Run in background (daemon); foreground is the default
+    #[arg(short, long)]
+    daemon: bool,
+    /// PID file for background mode (default: data/agent-cassette-web.pid)
+    #[arg(long, global = true)]
+    pid_file: Option<PathBuf>,
+    /// Log file for background mode (default: data/agent-cassette-web.log)
+    #[arg(long, global = true)]
+    log_file: Option<PathBuf>,
+    /// Internal entry for the background child process
+    #[arg(long, hide = true)]
+    daemon_child: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Stop the background (-d) instance
+    Stop,
+    /// Show whether the background (-d) instance is running
+    Status,
+}
+
+impl Cli {
+    fn pid_file(&self) -> PathBuf {
+        self.pid_file
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("data/agent-cassette-web.pid"))
+    }
+
+    fn log_file(&self) -> PathBuf {
+        self.log_file
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("data/agent-cassette-web.log"))
+    }
+}
+
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -30,26 +94,62 @@ async fn main() {
         )
         .init();
 
-    let api_base =
-        std::env::var("AGENT_CASSETTE_API").unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
-    let static_dir =
-        std::env::var("AGENT_CASSETTE_WEB_DIST").unwrap_or_else(|_| "web/dist".to_string());
+    let cli = Cli::parse();
+    match cli.command {
+        Some(Command::Stop) => return daemon::stop(&cli.pid_file()),
+        Some(Command::Status) => {
+            daemon::status(&cli.pid_file())?;
+            return Ok(());
+        }
+        None => {}
+    }
+
+    if cli.daemon {
+        let pid_file = cli.pid_file();
+        let log_file = cli.log_file();
+        let child_args = vec![
+            "--daemon-child".to_string(),
+            "--pid-file".to_string(),
+            pid_file.display().to_string(),
+            "--log-file".to_string(),
+            log_file.display().to_string(),
+            "--listen".to_string(),
+            cli.listen.clone(),
+            "--api".to_string(),
+            cli.api.clone(),
+            "--dist".to_string(),
+            cli.dist.clone(),
+        ];
+        return daemon::start(&child_args, &pid_file, &log_file, &[cli.listen.clone()]);
+    }
+
+    let daemon_child = cli.daemon_child;
+    let result = serve(&cli).await;
+    if daemon_child {
+        let _ = std::fs::remove_file(cli.pid_file());
+    }
+    result
+}
+
+async fn serve(cli: &Cli) -> Result<()> {
     let state = Arc::new(AppState {
-        api_base,
+        api_base: cli.api.clone(),
         client: Client::new(),
     });
 
     let app = Router::new()
         .route("/api/{*path}", any(api_proxy))
         .route("/healthz", get(|| async { "ok" }))
-        .fallback_service(ServeDir::new(&static_dir))
+        .fallback_service(ServeDir::new(&cli.dist))
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:8081")
+    let listener = tokio::net::TcpListener::bind(&cli.listen)
         .await
-        .unwrap();
-    tracing::info!("web ui listening on http://127.0.0.1:8081");
-    axum::serve(listener, app).await.unwrap();
+        .map_err(|e| Error::Invalid(format!("cannot bind {}: {e}", cli.listen)))?;
+    tracing::info!(addr = %cli.listen, "web ui listening");
+    axum::serve(listener, app)
+        .await
+        .map_err(|e| Error::Internal(format!("web serve: {e}")))
 }
 
 /// 同源代理：把 /api/* 转发到核心控制面，保持方法、查询串与请求体。

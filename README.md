@@ -49,24 +49,31 @@
 cargo build --release
 cp config.example.toml config.toml
 export DASHSCOPE_API_KEY=your_key   # 自建推理后端，也可换用其它 OpenAI 兼容 provider
-./target/release/agent-cassette config.toml
+./target/release/agent-cassette config.toml    # 前台运行（默认）
+./target/release/agent-cassette -d config.toml # 后台运行
+./target/release/agent-cassette status         # 查看后台实例状态
+./target/release/agent-cassette stop           # 停止后台实例
 ```
 
 默认配置 [config.example.toml](config.example.toml) 已内置 dashscope（自建推理后端）预设，切换 provider 只需修改 `proxy.provider` 段。
 
 ## 管理前端（可选部署）
 
-独立二进制 `agent-cassette-web`（Rust BFF 托管 React 界面），与核心进程分离、可选择性部署：
+独立二进制 `agent-cassette-web`（Rust BFF 托管 React 界面），与核心进程分离、可选择性部署；同样支持前台与后台运行：
 
 ```bash
 # 构建 UI（首次）
 cd web/ui && npm install && npm run build && cd ..
 # 构建并启动（默认代理 http://127.0.0.1:8080，监听 127.0.0.1:8081）
 cargo build --release -p agent-cassette-web
-AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web
+AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web        # 前台
+AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web -d    # 后台
+./target/release/agent-cassette-web status    # 查看后台实例状态
+./target/release/agent-cassette-web stop      # 停止后台实例
 ```
 
 浏览器打开 `http://127.0.0.1:8081` 即可管理服务组、策略、治理与遥测。前端只经控制面 API 交互，不含数据面逻辑。
+后台模式的 PID / 日志默认在 `data/agent-cassette.pid`、`data/agent-cassette.log`（web 为 `data/agent-cassette-web.pid`、`data/agent-cassette-web.log`），可通过 `--pid-file` / `--log-file` 覆盖。
 
 ## 使用手册
 

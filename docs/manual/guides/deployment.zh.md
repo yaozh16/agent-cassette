@@ -4,10 +4,18 @@
 
 ```bash
 cargo build --release
-./target/release/agent-cassette /path/to/config.toml
+./target/release/agent-cassette /path/to/config.toml              # 前台（默认）
+./target/release/agent-cassette -d /path/to/config.toml           # 后台
+./target/release/agent-cassette status                            # 后台实例状态
+./target/release/agent-cassette stop                              # 停止后台实例
 ```
 
-配置文件路径是唯一启动参数（缺省 `config.toml`）。
+配置文件路径缺省为 `config.toml`。后台模式（`-d`）下，进程脱离终端常驻（setsid），
+PID 与日志默认写入 `data/agent-cassette.pid` / `data/agent-cassette.log`，
+可用 `--pid-file` / `--log-file` 覆盖；`stop` / `status` 读取同一 PID 文件。
+
+管理前端 `agent-cassette-web` 支持相同的前台 / 后台用法（默认
+`data/agent-cassette-web.pid` / `data/agent-cassette-web.log`）。
 
 ## systemd 示例
 
