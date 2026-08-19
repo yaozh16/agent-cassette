@@ -1,49 +1,57 @@
 # 配置参考
 
-> 本文档由 config_gen 从配置 schema 自动生成，请勿手改。
+> 本文档由 agent-cassette gen-config 从配置 schema 自动生成，请勿手改。
 
 ## gateway
+
+> unified gateway: HTTP/HTTPS listening, protocol parsing, auth/rate-limit, mode routing
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `gateway.auth.enabled` | `boolean` | `false` |  |
-| `gateway.control` | `object` | `-` |  |
-| `gateway.protocol` | `object` | `-` |  |
+| `gateway.control` | `object` | `{}` | 接入控制面参数（当前无配置项）。 |
+| `gateway.protocol` | `object` | `{}` | 协议适配参数（当前无配置项）：当前仅 OpenAI chat completions。 |
 | `gateway.router.default_mode` | `string` | `"replay"` |  |
 | `gateway.router.mode_enable` | `object` | `{"forward":true,"mixed":true,"record":true,"replay":true,"replay-proxy":true}` | 各模式启用开关；未列出的模式视为禁用，字段整体缺省 = 全部启用。 |
-| `gateway.telemetry` | `object` | `-` |  |
-| `gateway.transport.listen_addr` | `string` | `-` |  |
-| `gateway.transport.tls_cert` | `object` | `-` |  |
-| `gateway.transport.tls_key` | `object` | `-` |  |
+| `gateway.telemetry` | `object` | `{}` | 接入打点参数（当前无配置项）。 |
+| `gateway.transport.listen_addr` | `string` | `"127.0.0.1:8080"` |  |
+| `gateway.transport.tls_cert` | `object` | `-` | 可选：TLS 证书路径（与 tls_key 同时给出时启用 HTTPS）。 |
+| `gateway.transport.tls_key` | `object` | `-` | 可选：TLS 私钥路径。 |
 
 ## proxy
 
+> real forward service: provider adapters, governance, account pool, trajectory, probe timing
+
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `proxy.account` | `object` | `-` |  |
+| `proxy.account` | `object` | `{}` | 账号池参数（当前无配置项）：当前为单账号直连。 |
 | `proxy.forward.recording` | `boolean` | `false` |  |
 | `proxy.governance.burst` | `integer` | `20` |  |
 | `proxy.governance.enabled` | `boolean` | `false` |  |
 | `proxy.governance.rate_per_sec` | `integer` | `10` |  |
-| `proxy.provider.api_base` | `string` | `-` |  |
-| `proxy.provider.api_key_env` | `string` | `-` |  |
-| `proxy.provider.model` | `string` | `-` |  |
-| `proxy.provider.provider` | `string` | `-` |  |
-| `proxy.telemetry` | `object` | `-` |  |
-| `proxy.trajectory` | `object` | `-` |  |
+| `proxy.provider.api_base` | `string` | `"http://113.46.219.251:8080/v1"` |  |
+| `proxy.provider.api_key_env` | `string` | `"DASHSCOPE_API_KEY"` |  |
+| `proxy.provider.model` | `string` | `"GLM-5.2"` |  |
+| `proxy.provider.provider` | `string` | `"dashscope"` |  |
+| `proxy.telemetry` | `object` | `{}` | 转发打点参数（当前无配置项）。 |
+| `proxy.trajectory` | `object` | `{}` | 轨迹观测参数（当前无配置项）。 |
 
 ## recorder
 
+> recording and script production: session capture, script build, tool trim, format, versioning
+
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `recorder.builder` | `object` | `-` |  |
+| `recorder.builder` | `object` | `{}` | 剧本构建参数（当前无配置项）。 |
 | `recorder.format.provider` | `string` | `"openai"` |  |
-| `recorder.session` | `object` | `-` |  |
-| `recorder.telemetry` | `object` | `-` |  |
+| `recorder.session` | `object` | `{}` | 会话录制参数（当前无配置项）。 |
+| `recorder.telemetry` | `object` | `{}` | 录制打点参数（当前无配置项）。 |
 | `recorder.trim.allow_tools` | `array` | `[]` |  |
-| `recorder.version` | `object` | `-` |  |
+| `recorder.version` | `object` | `{}` | 剧本版本管理参数（当前无配置项）。 |
 
 ## replay
+
+> replay engine: request matching, latency shaping, fault injection, probe-synced replay
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
@@ -53,7 +61,7 @@
 | `replay.fault.heavy_tail_prob` | `number` | `0.0` |  |
 | `replay.fault.mid_stream_after` | `object` | `-` |  |
 | `replay.fault.reset_after` | `object` | `-` |  |
-| `replay.matcher.strategy` | `string` | `-` |  |
+| `replay.matcher.strategy` | `string` | `"prefix"` |  |
 | `replay.probe.enabled` | `boolean` | `false` |  |
 | `replay.probe.max_concurrency` | `integer` | `64` | 探针并发上限（启动期资源限制，不做热调）。 |
 | `replay.probe.max_tokens` | `integer` | `1` |  |
@@ -63,11 +71,11 @@
 | `replay.probe.sync_tail` | `object` | `"burst"` | sync 模式下真实流尾之后的尾段节奏。 |
 | `replay.probe.timeout_ms` | `integer` | `30000` |  |
 | `replay.seed` | `integer` | `42` |  |
-| `replay.shaping.direct.tpot_ms` | `integer` | `-` |  |
-| `replay.shaping.direct.ttft_ms` | `integer` | `-` |  |
+| `replay.shaping.direct.tpot_ms` | `integer` | `20` |  |
+| `replay.shaping.direct.ttft_ms` | `integer` | `50` |  |
 | `replay.shaping.mode` | `string` | `"direct"` |  |
-| `replay.shaping.model.base.tpot_ms` | `integer` | `-` |  |
-| `replay.shaping.model.base.ttft_ms` | `integer` | `-` |  |
+| `replay.shaping.model.base.tpot_ms` | `integer` | `20` |  |
+| `replay.shaping.model.base.ttft_ms` | `integer` | `50` |  |
 | `replay.shaping.model.kv.cache_hit_rate` | `number` | `0.0` |  |
 | `replay.shaping.model.pd.separated` | `boolean` | `false` |  |
 | `replay.shaping.model.prefix.tokens_per_ms` | `number` | `100.0` |  |
@@ -75,23 +83,29 @@
 
 ## script_store
 
+> script store: versioned file storage and metadata
+
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `script_store.root` | `string` | `-` |  |
+| `script_store.root` | `string` | `"data/scripts"` |  |
 
 ## control
 
+> control planes: runtime / script / account (reserved placeholders)
+
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `control.account` | `object` | `-` |  |
-| `control.runtime` | `object` | `-` |  |
-| `control.script` | `object` | `-` |  |
+| `control.account` | `object` | `{}` | 账号管理面参数（当前无配置项）。 |
+| `control.runtime` | `object` | `{}` | 运行控制面参数（当前无配置项）。 |
+| `control.script` | `object` | `{}` | 剧本管理面参数（当前无配置项）。 |
 
 ## telemetry
+
+> telemetry export: ingest, correlation, buffering, export
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `telemetry.buffer_capacity` | `integer` | `1024` |  |
-| `telemetry.export_path` | `string` | `-` |  |
+| `telemetry.export_path` | `string` | `"data/telemetry.ndjson"` |  |
 | `telemetry.flush_interval_ms` | `integer` | `50` |  |
 

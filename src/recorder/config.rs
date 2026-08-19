@@ -11,15 +11,27 @@ use super::version::config::VersionConfig;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RecorderConfig {
+    #[serde(default)]
     pub session: SessionConfig,
+    #[serde(default)]
     pub builder: BuilderConfig,
     pub trim: TrimConfig,
     pub format: FormatterConfig,
+    #[serde(default)]
     pub version: VersionConfig,
+    #[serde(default)]
     pub telemetry: RecorderTelemetryConfig,
 }
 
-impl crate::common::config::Config for RecorderConfig {}
+impl crate::common::config::Config for RecorderConfig {
+    fn summary() -> &'static str {
+        "recording and script production: session capture, script build, tool trim, format, versioning"
+    }
+
+    fn example() -> &'static str {
+        "[recorder.format]\nprovider = \"openai\""
+    }
+}
 
 impl Default for RecorderConfig {
     fn default() -> Self {

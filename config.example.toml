@@ -1,117 +1,183 @@
-# 生成的示例配置：由 config_gen 从配置 schema 生成，请勿手改。
-# 必填字段为 CHANGE_ME 占位；可选字段未列出时使用默认值。
-# 服务组可选：追加 [service_groups.<id>] section（策略/剧本/启用模式）。
+# 由配置 schema 默认值生成的模板。
+# 注释行 # default = 取自默认值；# required = 必填，需填写后启动。
 
-[control.account]
-
-[control.runtime]
-
-[control.script]
+# gateway: unified gateway: HTTP/HTTPS listening, protocol parsing, auth/rate-limit, mode routing
+#   [gateway.transport]
+#   listen_addr = "127.0.0.1:8080"
+[gateway]
 
 [gateway.auth]
+# default: false
 enabled = false
 
-[gateway.control]
-
-[gateway.protocol]
-
+# [gateway.control] 接入控制面参数（当前无配置项）。
+# [gateway.protocol] 协议适配参数（当前无配置项）：当前仅 OpenAI chat completions。
 [gateway.router]
+# options: forward | replay | mixed | replay-proxy
+# default: "replay"
 default_mode = "replay"
+# 各模式启用开关；未列出的模式视为禁用，字段整体缺省 = 全部启用。
+# default
+mode_enable = { forward = true, mixed = true, record = true, replay = true, replay-proxy = true }
 
-[gateway.router.mode_enable]
-forward = true
-mixed = true
-record = true
-replay = true
-replay-proxy = true
-
-[gateway.telemetry]
-
+# [gateway.telemetry] 接入打点参数（当前无配置项）。
 [gateway.transport]
-listen_addr = "CHANGE_ME"
+# default: "127.0.0.1:8080"
+listen_addr = "127.0.0.1:8080"
+# tls_cert: 可选：TLS 证书路径（与 tls_key 同时给出时启用 HTTPS）。
+# tls_key: 可选：TLS 私钥路径。
 
-[proxy.account]
+# proxy: real forward service: provider adapters, governance, account pool, trajectory, probe timing
+#   [proxy.provider]
+#   provider = "dashscope"
+#   model = "GLM-5.2"
+#   api_base = "http://113.46.219.251:8080/v1"
+#   api_key_env = "DASHSCOPE_API_KEY"
+[proxy]
 
+# [proxy.account] 账号池参数（当前无配置项）：当前为单账号直连。
 [proxy.forward]
+# default: false
 recording = false
 
 [proxy.governance]
+# default: 20
 burst = 20
+# default: false
 enabled = false
+# default: 10
 rate_per_sec = 10
 
 [proxy.provider]
-api_base = "CHANGE_ME"
-api_key_env = "CHANGE_ME"
-model = "CHANGE_ME"
-provider = "CHANGE_ME"
+# default: "http://113.46.219.251:8080/v1"
+api_base = "http://113.46.219.251:8080/v1"
+# default: "DASHSCOPE_API_KEY"
+api_key_env = "DASHSCOPE_API_KEY"
+# default: "GLM-5.2"
+model = "GLM-5.2"
+# default: "dashscope"
+provider = "dashscope"
 
-[proxy.telemetry]
+# [proxy.telemetry] 转发打点参数（当前无配置项）。
+# [proxy.trajectory] 轨迹观测参数（当前无配置项）。
+# recorder: recording and script production: session capture, script build, tool trim, format, versioning
+#   [recorder.format]
+#   provider = "openai"
+[recorder]
 
-[proxy.trajectory]
-
-[recorder.builder]
-
+# [recorder.builder] 剧本构建参数（当前无配置项）。
 [recorder.format]
+# default: "openai"
 provider = "openai"
 
-[recorder.session]
-
-[recorder.telemetry]
-
+# [recorder.session] 会话录制参数（当前无配置项）。
+# [recorder.telemetry] 录制打点参数（当前无配置项）。
 [recorder.trim]
+# default: []
 allow_tools = []
 
-[recorder.version]
-
+# [recorder.version] 剧本版本管理参数（当前无配置项）。
+# replay: replay engine: request matching, latency shaping, fault injection, probe-synced replay
+#   [replay.shaping]
+#   mode = "recorded"
+#   [replay.probe]
+#   mode = "sync"
 [replay]
+# default: 42
 seed = 42
 
 [replay.fault]
+# default: false
 enabled = false
+# error_code: optional
+# default: 0
 heavy_tail_ms = 0
+# default: 0.0
 heavy_tail_prob = 0.0
+# mid_stream_after: optional
+# reset_after: optional
 
 [replay.matcher]
-strategy = "exact"
+# options: exact | prefix | max_match | structured
+# default: "prefix"
+strategy = "prefix"
 
 [replay.probe]
+# default: false
 enabled = false
+# 探针并发上限（启动期资源限制，不做热调）。
+# default: 64
 max_concurrency = 64
+# default: 1
 max_tokens = 1
+# 探针模式：async 仅测量；sync 门控首包/流尾。
+# options: sync | async
+# default: "sync"
 mode = "sync"
+# 探针失败/超时时的回退策略。
+# default: "fallback_direct"
 on_error = "fallback_direct"
+# default: true
 strip_tools = true
+# sync 模式下真实流尾之后的尾段节奏。
+# default: "burst"
 sync_tail = "burst"
+# default: 30000
 timeout_ms = 30000
 
 [replay.shaping]
+# default: "direct"
 mode = "direct"
 
 [replay.shaping.direct]
-tpot_ms = 0
-ttft_ms = 0
+# default: 20
+tpot_ms = 20
+# default: 50
+ttft_ms = 50
+
+[replay.shaping.model]
 
 [replay.shaping.model.base]
-tpot_ms = 0
-ttft_ms = 0
+# default: 20
+tpot_ms = 20
+# default: 50
+ttft_ms = 50
 
 [replay.shaping.model.kv]
+# default: 0.0
 cache_hit_rate = 0.0
 
 [replay.shaping.model.pd]
+# default: false
 separated = false
 
 [replay.shaping.model.prefix]
+# default: 100.0
 tokens_per_ms = 100.0
 
 [replay.shaping.model.queue]
+# default: 100
 limit = 100
 
+# script_store: script store: versioned file storage and metadata
+#   root = "data/scripts"
 [script_store]
-root = "CHANGE_ME"
+# default: "data/scripts"
+root = "data/scripts"
 
+# control: control planes: runtime / script / account (reserved placeholders)
+[control]
+
+# [control.account] 账号管理面参数（当前无配置项）。
+# [control.runtime] 运行控制面参数（当前无配置项）。
+# [control.script] 剧本管理面参数（当前无配置项）。
+# telemetry: telemetry export: ingest, correlation, buffering, export
+#   export_path = "data/telemetry.ndjson"
 [telemetry]
+# default: 1024
 buffer_capacity = 1024
-export_path = "CHANGE_ME"
+# default: "data/telemetry.ndjson"
+export_path = "data/telemetry.ndjson"
+# default: 50
 flush_interval_ms = 50
+

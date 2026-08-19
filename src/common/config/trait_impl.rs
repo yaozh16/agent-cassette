@@ -9,6 +9,16 @@ use crate::common::helpers::error::{Error, Result};
 pub trait Config:
     Sized + serde::Serialize + serde::de::DeserializeOwned + JsonSchema + Default
 {
+    /// 配置组用途说明：每个 config 自己管理，供上层生成器导出为 section 注释。
+    fn summary() -> &'static str {
+        ""
+    }
+
+    /// 配置示例（TOML 语法片段，多行用换行分隔）；供上层生成器导出为注释。
+    fn example() -> &'static str {
+        ""
+    }
+
     /// 跨字段约束校验（默认无）；from_json 边界处调用。
     fn validate(&self) -> Result<()> {
         Ok(())

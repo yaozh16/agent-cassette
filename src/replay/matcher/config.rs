@@ -13,14 +13,19 @@ pub enum MatcherStrategy {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MatcherConfig {
+    #[serde(default = "default_strategy")]
     pub strategy: MatcherStrategy,
+}
+
+fn default_strategy() -> MatcherStrategy {
+    MatcherStrategy::Prefix
 }
 
 impl crate::common::config::Config for MatcherConfig {}
 
 impl Default for MatcherStrategy {
     fn default() -> Self {
-        Self::Exact
+        Self::Prefix
     }
 }
 

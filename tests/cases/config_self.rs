@@ -19,6 +19,14 @@ fn generated_example_parses_and_validates() {
 }
 
 #[test]
+fn default_template_from_schema_parses_and_validates() {
+    let toml = agent_cassette::config::render_default_toml(true);
+    let cfg = AppConfig::from_toml_str(&toml).expect("schema 默认模板应可解析+校验");
+    assert!(!cfg.gateway.transport.listen_addr.is_empty());
+    assert!(!cfg.proxy.provider.api_base.is_empty());
+}
+
+#[test]
 fn config_json_roundtrip_preserves_shape() {
     let cfg = AppConfig::from_toml_str(&example_text()).unwrap();
     let json = cfg.to_json();

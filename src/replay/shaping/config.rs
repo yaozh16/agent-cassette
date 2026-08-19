@@ -6,8 +6,18 @@ use super::model::config::ModelConfig;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DirectConfig {
+    #[serde(default = "default_ttft")]
     pub ttft_ms: u32,
+    #[serde(default = "default_tpot")]
     pub tpot_ms: u32,
+}
+
+fn default_ttft() -> u32 {
+    50
+}
+
+fn default_tpot() -> u32 {
+    20
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -29,8 +39,8 @@ impl crate::common::config::Config for ShapingConfig {}
 impl Default for DirectConfig {
     fn default() -> Self {
         Self {
-            ttft_ms: 0,
-            tpot_ms: 0,
+            ttft_ms: default_ttft(),
+            tpot_ms: default_tpot(),
         }
     }
 }

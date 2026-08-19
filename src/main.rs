@@ -1,8 +1,11 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
+use clap::{Parser, Subcommand};
 
+use agent_cassette::common::config::Config;
 use agent_cassette::common::helpers::error::{Error, Result};
 use agent_cassette::common::telemetry::sink::TelemetrySink;
 use agent_cassette::config::AppConfig;
@@ -26,6 +29,35 @@ use agent_cassette::replay::create_replay_with_probe;
 use agent_cassette::script_store::{create_store, ScriptStore, ScriptUpdateSink};
 use agent_cassette::telemetry::start_telemetry;
 
+#[derive(Parser)]
+#[command(
+    name = "agent-cassette",
+    version,
+    about = "Controllable MockLLM test base (unified LLM endpoint: forward / record / replay)"
+)]
+struct Cli {
+    /// TOML config file path (default: config.toml; generated from schema defaults if missing)
+    #[arg(value_name = "CONFIG")]
+    config: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Regenerate config.example.toml and the configuration doc from schema
+    GenConfig {
+        /// Output path for the generated example config (default: config.example.toml)
+        #[arg(value_name = "EXAMPLE")]
+        example: Option<PathBuf>,
+        /// Output path for the generated configuration doc (markdown)
+        #[arg(value_name = "DOC")]
+        doc: Option<PathBuf>,
+    },
+    /// Print the root config JSON Schema
+    Schema,
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -35,21 +67,54 @@ async fn main() -> Result<()> {
         )
         .init();
 
-    let config_path = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "config.toml".to_string());
+    let cli = Cli::parse();
+    match cli.command {
+        Some(Command::GenConfig { example, doc }) => {
+            let example = example.unwrap_or_else(|| PathBuf::from("config.example.toml"));
+            std::fs::write(&example, agent_cassette::config::render_default_toml(true))?;
+            tracing::info!(path = %example.display(), "wrote generated config template");
+            if let Some(doc) = doc {
+                std::fs::write(doc, agent_cassette::config::render_config_docs_md())?;
+                tracing::info!("wrote generated config doc");
+            }
+            return Ok(());
+        }
+        Some(Command::Schema) => {
+            let schema: serde_json::Value = agent_cassette::config::AppConfig::schema().into();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&schema).unwrap_or_default()
+            );
+            return Ok(());
+        }
+        None => {}
+    }
+    let config_path = cli.config.unwrap_or_else(|| PathBuf::from("config.toml"));
     let raw = match std::fs::read_to_string(&config_path) {
         Ok(raw) => raw,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let template = agent_cassette::config::render_default_toml(true);
+            if let Err(we) = std::fs::write(&config_path, template) {
+                return Err(Error::Invalid(format!(
+                    "config file not found: {} (also failed to write a template: {we})",
+                    config_path.display()
+                )));
+            }
+            tracing::warn!(
+                path = %config_path.display(),
+                "config file not found; generated a template from schema defaults"
+            );
             return Err(Error::Invalid(format!(
-                "config file not found: {config_path}. Copy config.example.toml, \
-                 fill the required CHANGE_ME fields, then start with the config path \
-                 (e.g. ./target/release/agent-cassette config.toml)"
+                "config file not found: {}. Generated a template from schema \
+                 defaults at {} — fill the # required fields (CHANGE_ME) and restart.",
+                config_path.display(),
+                config_path.display()
             )));
         }
         Err(e) => {
             return Err(Error::Invalid(format!(
-                "cannot read config file {config_path}: {e}"
+                "cannot read config file {}: {e}",
+                config_path.display()
             )));
         }
     };

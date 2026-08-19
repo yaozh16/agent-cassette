@@ -8,10 +8,23 @@ use crate::common::helpers::error::Result;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScriptStoreConfig {
+    #[serde(default = "default_root")]
     pub root: PathBuf,
 }
 
+fn default_root() -> PathBuf {
+    PathBuf::from("data/scripts")
+}
+
 impl crate::common::config::Config for ScriptStoreConfig {
+    fn summary() -> &'static str {
+        "script store: versioned file storage and metadata"
+    }
+
+    fn example() -> &'static str {
+        "root = \"data/scripts\""
+    }
+
     fn validate(&self) -> Result<()> {
         if self.root.as_os_str().is_empty() {
             return Err(crate::common::helpers::error::Error::Invalid(
@@ -25,7 +38,7 @@ impl crate::common::config::Config for ScriptStoreConfig {
 impl Default for ScriptStoreConfig {
     fn default() -> Self {
         Self {
-            root: std::path::PathBuf::new(),
+            root: default_root(),
         }
     }
 }

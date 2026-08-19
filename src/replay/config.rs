@@ -24,6 +24,14 @@ fn default_seed() -> u64 {
 }
 
 impl crate::common::config::Config for ReplayConfig {
+    fn summary() -> &'static str {
+        "replay engine: request matching, latency shaping, fault injection, probe-synced replay"
+    }
+
+    fn example() -> &'static str {
+        "[replay.shaping]\nmode = \"recorded\"\n[replay.probe]\nmode = \"sync\""
+    }
+
     fn validate(&self) -> Result<()> {
         self.probe.validate()?;
         Ok(())

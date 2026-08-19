@@ -15,19 +15,21 @@ cargo build --release
 
 ## 第 2 步：准备配置
 
+直接启动即可：若 `config.toml` 不存在，程序会自动从配置 schema 的默认值生成一份模板并提示位置（行尾标注 `# default` 为默认值、`# required` 为必填字段）。也可手动准备：
+
 ```bash
 cp config.example.toml config.toml
 export DASHSCOPE_API_KEY=your_key   # 与 config.toml 中 proxy.provider.api_key_env 对应
 ```
 
-`config.example.toml` 是由 schema 生成的模板，必填字段为 `CHANGE_ME` 占位，启动前需填写：
+必填字段（`# required`）为 `CHANGE_ME` 占位，启动前需填写：
 
 - `gateway.transport.listen_addr`（如 `127.0.0.1:8080`）
 - `proxy.provider.*`（`provider` / `model` / `api_base` / `api_key_env`；可直接使用内置 dashscope 预设：`dashscope` / `GLM-5.2` / `http://113.46.219.251:8080/v1` / `DASHSCOPE_API_KEY`）
 - `script_store.root`（如 `data/scripts`）
 - `telemetry.export_path`（如 `data/telemetry.ndjson`）
 
-> 启动命令**不带参数时默认读取 `config.toml`**（见下一步），因此配置文件必须命名为 `config.toml`，或启动时显式传路径。
+> 启动命令**不带参数时默认读取 `config.toml`**（见下一步）；缺失时会自动生成模板，填写必填字段后重启即可。
 
 ## 第 3 步：启动
 

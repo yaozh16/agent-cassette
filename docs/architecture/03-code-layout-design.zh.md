@@ -307,10 +307,10 @@ src/
 - 技术形态：Rust BFF 托管 React/Vite 构建产物，`/api` 同源代理到控制面（免 CORS，未来可叠加鉴权）；
 - 边界：前端不含数据面逻辑（录制/回放/匹配/整形均在核心进程），也不直连剧本仓库或遥测文件，一律经控制面 API。
 
-## 配置生成工具（独立二进制，可选运行）
+## 配置生成（内建于 agent-cassette）
 
-- `src/bin/config_gen.rs`：从 `config_sections()` 注册表（JsonSchema）生成 `config.example.toml` 与 `docs/manual/configuration.zh.md`，防止手写文档漂移；
-- 用法：`cargo run --release --bin config_gen -- [example.toml 路径] [配置文档路径]`；运行 `config_gen dump` 可输出各 section 的 JSON Schema；
+- 配置生成是 `agent-cassette` 的子命令，无独立二进制：`agent-cassette gen-config [example.toml] [配置文档]` 从 `config_sections()` 注册表（JsonSchema）生成 `config.example.toml` 与 `docs/manual/configuration.zh.md`，防止手写文档漂移；`agent-cassette schema` 输出 root JSON Schema；
+- 启动时若配置文件缺失，同样由 agent-cassette 内建渲染器从 schema 默认值生成带注释模板（标注 `# default` / `# required`）；
 - 每个 config 结构体派生 `Serialize + Deserialize + JsonSchema` 并实现 `Config`（见 `common/config`），section 名只出现在根 `config_sections()`，config 本身零感知。
 
 ## 测试约定

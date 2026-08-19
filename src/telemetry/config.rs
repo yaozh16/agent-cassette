@@ -8,11 +8,16 @@ use crate::common::helpers::error::Result;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TelemetryConfig {
+    #[serde(default = "default_export")]
     pub export_path: PathBuf,
     #[serde(default = "default_capacity")]
     pub buffer_capacity: usize,
     #[serde(default = "default_flush_ms")]
     pub flush_interval_ms: u64,
+}
+
+fn default_export() -> PathBuf {
+    PathBuf::from("data/telemetry.ndjson")
 }
 
 fn default_capacity() -> usize {
@@ -24,6 +29,14 @@ fn default_flush_ms() -> u64 {
 }
 
 impl crate::common::config::Config for TelemetryConfig {
+    fn summary() -> &'static str {
+        "telemetry export: ingest, correlation, buffering, export"
+    }
+
+    fn example() -> &'static str {
+        "export_path = \"data/telemetry.ndjson\""
+    }
+
     fn validate(&self) -> Result<()> {
         if self.export_path.as_os_str().is_empty() {
             return Err(crate::common::helpers::error::Error::Invalid(
@@ -42,7 +55,7 @@ impl crate::common::config::Config for TelemetryConfig {
 impl Default for TelemetryConfig {
     fn default() -> Self {
         Self {
-            export_path: std::path::PathBuf::new(),
+            export_path: default_export(),
             buffer_capacity: default_capacity(),
             flush_interval_ms: default_flush_ms(),
         }
