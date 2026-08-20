@@ -33,8 +33,27 @@ const CHUNK_COLORS = [
   '#f1f5f9', // slate-100
 ];
 
-const toolCallsOf = (resp) =>
-  (resp?.chunks || []).flatMap((c) => c.tool_calls || []);
+// 把按流式片段记录的 tool_call 合并成完整调用：
+// 首个片段通常带 id/name，后续片段仅带 arguments 碎片。
+const toolCallsOf = (resp) => {
+  const calls = [];
+  for (const c of resp?.chunks || []) {
+    for (const tc of c.tool_calls || []) {
+      const id = tc.id || '';
+      const name = tc.function?.name || '';
+      const args = tc.function?.arguments || '';
+      if ((id || name) || calls.length === 0) {
+        calls.push({ id, name, fragments: args ? [args] : [] });
+      } else {
+        const last = calls[calls.length - 1];
+        if (id) last.id = id;
+        if (name) last.name = name;
+        if (args) last.fragments.push(args);
+      }
+    }
+  }
+  return calls;
+};
 
 // 将每个返回 chunk 渲染为带背景色的小块，像 token 一样拼起来展示。
 function ChunkBlocks({ chunks }) {
@@ -159,9 +178,38 @@ function NodeCard({ index, node }) {
             tool_calls（{tools.length}）：
           </div>
           {tools.map((t, j) => (
-            <div key={j} style={{ fontSize: 13, marginTop: 2 }}>
-              <b>{t.id || '-'}</b>{' '}
-              {t.function ? `${t.function.name}(${trunc(t.function.arguments, 200)})` : JSON.stringify(t)}
+            <div
+              key={j}
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 4,
+                alignItems: 'flex-start',
+                marginTop: 4,
+                fontSize: 13,
+              }}
+            >
+              <span style={{ fontWeight: 600 }}>{t.id || '-'}</span>
+              <span style={{ fontFamily: 'monospace' }}>{t.name || 'function'}(</span>
+              {t.fragments.filter(Boolean).map((frag, k) => (
+                <span
+                  key={k}
+                  title={`#${k + 1}`}
+                  style={{
+                    background: CHUNK_COLORS[k % CHUNK_COLORS.length],
+                    border: '1px solid #cbd5e1',
+                    borderRadius: 4,
+                    padding: '1px 4px',
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    whiteSpace: 'pre-wrap',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {frag}
+                </span>
+              ))}
+              <span style={{ fontFamily: 'monospace' }}>)</span>
             </div>
           ))}
         </div>
