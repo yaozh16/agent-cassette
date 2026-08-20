@@ -153,6 +153,8 @@ async fn serve(cli: &Cli) -> Result<()> {
 }
 
 /// 同源代理：把 /api/* 转发到核心控制面，保持方法、查询串与请求体。
+/// 仅代理控制面白名单（/internal/*）；数据面保持仅本机直连，
+/// 避免 web 暴露为开放代理（绑定非 loopback 时尤甚）。
 async fn api_proxy(
     State(state): State<Arc<AppState>>,
     method: Method,
@@ -164,6 +166,14 @@ async fn api_proxy(
     let upstream_path = path_and_query
         .strip_prefix("/api")
         .unwrap_or(path_and_query);
+    let is_control_plane = upstream_path == "/internal" || upstream_path.starts_with("/internal/");
+    if !is_control_plane {
+        return (
+            StatusCode::FORBIDDEN,
+            "only /internal/* control-plane paths are proxied",
+        )
+            .into_response();
+    }
     let url = format!("{}{}", state.api_base, upstream_path);
     let mut req = state.client.request(method, &url);
     for (name, value) in headers.iter() {
