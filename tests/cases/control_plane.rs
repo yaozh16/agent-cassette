@@ -222,3 +222,82 @@ async fn script_management_roundtrip() {
         .unwrap();
     assert_eq!(resp.status(), 404, "删除后详情应 404");
 }
+
+/// 控制面写路径收口：每次变更后 state 文件内容与 API 状态一致（往返校验）。
+#[tokio::test]
+async fn control_state_file_roundtrip() {
+    let work = temp_dir("state-roundtrip");
+    let scripts = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let port = free_port();
+    let base = start_gateway(
+        &scripts,
+        &telemetry_path,
+        port,
+        "direct",
+        vec![sample_script()],
+    )
+    .await;
+    let state_file = work.join("control-state.json");
+    let client = reqwest::Client::new();
+
+    // 建组 → 候选集 → 模式 → 默认策略 → 治理
+    let resp = client
+        .post(format!("{base}/internal/groups"))
+        .json(&serde_json::json!({"id": "g1"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201);
+    let resp = client
+        .put(format!("{base}/internal/groups/g1/scripts"))
+        .json(&serde_json::json!({"candidates": ["s1"]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 204);
+    let resp = client
+        .put(format!("{base}/internal/groups/g1/modes"))
+        .json(&serde_json::json!({"mode_enable": {"replay": true}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 204);
+    let resp = client
+        .put(format!("{base}/internal/policy"))
+        .json(&serde_json::json!({
+            "mode": "replay", "seed": 9,
+            "shaping": {"mode": "direct", "direct": {"ttft_ms": 2, "tpot_ms": 2}},
+            "fault": {}, "proxy": {}
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 204);
+    let resp = client
+        .put(format!("{base}/internal/governance"))
+        .json(&serde_json::json!({"enabled": true, "rate_per_sec": 3, "burst": 6}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 204);
+
+    // state 文件内容与写操作一致
+    let raw = std::fs::read_to_string(&state_file).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(v["groups"]["g1"]["scripts"]["candidates"][0], "s1");
+    assert_eq!(v["groups"]["g1"]["mode_enable"]["replay"], true);
+    assert_eq!(v["default_policy"]["seed"], 9);
+    assert_eq!(v["governance"]["rate_per_sec"], 3);
+
+    // 删除组 → state 同步移除
+    let resp = client
+        .delete(format!("{base}/internal/groups/g1"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 204);
+    let raw = std::fs::read_to_string(&state_file).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert!(v["groups"].get("g1").is_none(), "删除组应从 state 移除");
+}

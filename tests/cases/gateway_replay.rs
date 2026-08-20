@@ -32,6 +32,7 @@ async fn replay_through_gateway_returns_scripted_stream() {
         scripts.to_str().unwrap(),
         telemetry_path.to_str().unwrap(),
         "direct",
+        work.join("control-state.json").to_str().unwrap(),
     ));
 
     let telemetry = start_telemetry(&cfg.telemetry).unwrap();
@@ -83,6 +84,10 @@ async fn replay_through_gateway_returns_scripted_stream() {
     ));
     let auth = create_auth(&cfg.gateway.auth);
     let edge = Arc::new(EdgeTelemetry::new(sink));
+    let state_handle = agent_cassette::control::state::create_state_handle(
+        agent_cassette::control::state::StateStore::new(work.join("control-state.json")),
+        agent_cassette::control::state::ControlState::default(),
+    );
     let gateway = Arc::new(Gateway::new(
         &cfg.gateway,
         router,
@@ -92,6 +97,7 @@ async fn replay_through_gateway_returns_scripted_stream() {
         governance,
         telemetry.clone(),
         create_script_control(&ScriptControlConfig::default(), store.clone(), group_stores),
+        state_handle,
     ));
 
     let serve = gateway.clone();

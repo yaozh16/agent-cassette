@@ -39,11 +39,13 @@ fn unknown_field_is_rejected() {
     let work = temp_dir("config-self");
     let scripts = work.join("scripts");
     let telemetry = work.join("telemetry.ndjson");
+    let state = work.join("control-state.json");
     let mut toml = base_toml(
         free_port(),
         scripts.to_str().unwrap(),
         telemetry.to_str().unwrap(),
         "direct",
+        state.to_str().unwrap(),
     );
     toml.push_str("\n[gateway.auth]\nbogus = true\n");
     assert!(

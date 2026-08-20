@@ -48,7 +48,13 @@ pub fn free_port() -> u16 {
     listener.local_addr().unwrap().port()
 }
 
-pub fn base_toml(port: u16, script_root: &str, telemetry_path: &str, shaping_mode: &str) -> String {
+pub fn base_toml(
+    port: u16,
+    script_root: &str,
+    telemetry_path: &str,
+    shaping_mode: &str,
+    state_file: &str,
+) -> String {
     format!(
         r#"
 [gateway.transport]
@@ -109,6 +115,8 @@ root = "{script_root}"
 [control.runtime]
 [control.script]
 [control.account]
+[control.state]
+state_file = "{state_file}"
 [telemetry]
 export_path = "{telemetry_path}"
 buffer_capacity = 64
@@ -234,11 +242,14 @@ pub async fn start_gateway(
     shaping_mode: &str,
     scripts: Vec<Script>,
 ) -> String {
+    // 运行时状态文件与脚本仓库同目录（work 根），测试间隔离。
+    let state_file = scripts_root.parent().unwrap().join("control-state.json");
     let cfg = parse_config(&base_toml(
         port,
         scripts_root.to_str().unwrap(),
         telemetry_path.to_str().unwrap(),
         shaping_mode,
+        state_file.to_str().unwrap(),
     ));
     let telemetry = start_telemetry(&cfg.telemetry).unwrap();
     let sink = telemetry.sink();
@@ -289,6 +300,10 @@ pub async fn start_gateway(
     ));
     let auth = create_auth(&cfg.gateway.auth);
     let edge = Arc::new(EdgeTelemetry::new(sink));
+    let state_handle = agent_cassette::control::state::create_state_handle(
+        agent_cassette::control::state::StateStore::new(state_file),
+        agent_cassette::control::state::ControlState::default(),
+    );
     let gateway = Arc::new(Gateway::new(
         &cfg.gateway,
         router,
@@ -298,6 +313,7 @@ pub async fn start_gateway(
         governance,
         telemetry.clone(),
         create_script_control(&ScriptControlConfig::default(), store.clone(), group_stores),
+        state_handle,
     ));
     let serve = gateway.clone();
     tokio::spawn(async move {

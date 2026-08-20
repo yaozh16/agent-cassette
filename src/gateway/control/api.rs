@@ -39,10 +39,13 @@ pub async fn put_policy(
 ) -> Response {
     let entry = gw.router().default_entry();
     let result = entry.policy.write().map(|mut guard| {
-        *guard = policy;
+        *guard = policy.clone();
     });
     match result {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => match gw.state().update(|s| s.default_policy = Some(policy)) {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        },
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
@@ -139,21 +142,34 @@ pub async fn create_group(
     Json(req): Json<CreateGroupRequest>,
 ) -> Response {
     match gw.groups().create(req.id, &req.config) {
-        Ok(entry) => (
-            StatusCode::CREATED,
-            Json(serde_json::json!({
-                "id": entry.id,
-                "mode_enable": entry.mode_enable(),
-            })),
-        )
-            .into_response(),
+        Ok(entry) => {
+            let id = entry.id.clone();
+            match gw.state().update(|s| {
+                s.groups.insert(id.clone(), req.config.clone());
+            }) {
+                Ok(()) => (
+                    StatusCode::CREATED,
+                    Json(serde_json::json!({
+                        "id": entry.id,
+                        "mode_enable": entry.mode_enable(),
+                    })),
+                )
+                    .into_response(),
+                Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+            }
+        }
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
 }
 
 pub async fn delete_group(State(gw): State<Arc<Gateway>>, Path(group): Path<String>) -> Response {
     match gw.groups().delete(&group) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => match gw.state().update(|s| {
+            s.groups.remove(&group);
+        }) {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        },
         Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
     }
 }
@@ -173,8 +189,15 @@ pub async fn put_group_policy(
     Path(group): Path<String>,
     Json(policy): Json<RuntimePolicy>,
 ) -> Response {
-    match gw.groups().put_policy(&group, policy) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+    match gw.groups().put_policy(&group, policy.clone()) {
+        Ok(()) => match gw.state().update(|s| {
+            if let Some(g) = s.groups.get_mut(&group) {
+                g.policy = Some(policy);
+            }
+        }) {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        },
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
 }
@@ -207,8 +230,15 @@ pub async fn put_group_scripts(
     Path(group): Path<String>,
     Json(req): Json<CandidatesRequest>,
 ) -> Response {
-    match gw.groups().put_candidates(&group, req.candidates) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+    match gw.groups().put_candidates(&group, req.candidates.clone()) {
+        Ok(()) => match gw.state().update(|s| {
+            if let Some(g) = s.groups.get_mut(&group) {
+                g.scripts.candidates = req.candidates;
+            }
+        }) {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        },
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
 }
@@ -224,8 +254,15 @@ pub async fn put_group_modes(
     Path(group): Path<String>,
     Json(req): Json<ModesRequest>,
 ) -> Response {
-    match gw.groups().put_modes(&group, req.mode_enable) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+    match gw.groups().put_modes(&group, req.mode_enable.clone()) {
+        Ok(()) => match gw.state().update(|s| {
+            if let Some(g) = s.groups.get_mut(&group) {
+                g.mode_enable = req.mode_enable;
+            }
+        }) {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        },
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
 }
@@ -238,8 +275,11 @@ pub async fn put_governance(
     State(gw): State<Arc<Gateway>>,
     Json(cfg): Json<GovernanceConfig>,
 ) -> Response {
-    match gw.governance().update(cfg) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+    match gw.governance().update(cfg.clone()) {
+        Ok(()) => match gw.state().update(|s| s.governance = Some(cfg)) {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        },
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     }
 }

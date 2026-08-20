@@ -91,13 +91,14 @@
 
 ## control
 
-> control planes: runtime / script / account (reserved placeholders)
+> control planes: runtime / script / account / state
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `control.account` | `object` | `{}` | 账号管理面参数（当前无配置项）。 |
 | `control.runtime` | `object` | `{}` | 运行控制面参数（当前无配置项）。 |
 | `control.script` | `object` | `{}` | 剧本管理面参数（当前无配置项）。 |
+| `control.state.state_file` | `string` | `"data/control-state.json"` |  |
 
 ## telemetry
 

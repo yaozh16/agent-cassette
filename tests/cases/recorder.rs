@@ -56,6 +56,7 @@ async fn recorder_produces_versioned_script() {
         scripts.to_str().unwrap(),
         telemetry_path.to_str().unwrap(),
         "direct",
+        work.join("control-state.json").to_str().unwrap(),
     ));
 
     let telemetry = start_telemetry(&cfg.telemetry).unwrap();
@@ -119,6 +120,7 @@ async fn script_cross_provider_roundtrip() {
         scripts.to_str().unwrap(),
         telemetry_path.to_str().unwrap(),
         "direct",
+        work.join("control-state.json").to_str().unwrap(),
     ));
     let store = create_store(&cfg.script_store).unwrap();
     let control = create_script_control(
@@ -161,6 +163,7 @@ async fn group_recording_syncs_to_global() {
         global_root.to_str().unwrap(),
         telemetry_path.to_str().unwrap(),
         "direct",
+        work.join("control-state.json").to_str().unwrap(),
     ));
     let telemetry = start_telemetry(&cfg.telemetry).unwrap();
     let sink = telemetry.sink();
@@ -235,6 +238,7 @@ async fn session_script_appends_nodes_live() {
         scripts.to_str().unwrap(),
         telemetry_path.to_str().unwrap(),
         "direct",
+        work.join("control-state.json").to_str().unwrap(),
     ));
     let telemetry = start_telemetry(&cfg.telemetry).unwrap();
     let sink = telemetry.sink();
@@ -323,6 +327,7 @@ async fn concurrent_same_session_record_keeps_all_nodes() {
         scripts.to_str().unwrap(),
         telemetry_path.to_str().unwrap(),
         "direct",
+        work.join("control-state.json").to_str().unwrap(),
     ));
     let telemetry = start_telemetry(&cfg.telemetry).unwrap();
     let sink = telemetry.sink();
@@ -388,6 +393,7 @@ async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
         scripts.to_str().unwrap(),
         telemetry_path.to_str().unwrap(),
         "direct",
+        work.join("control-state.json").to_str().unwrap(),
     ));
     let recorder_cfg = RecorderConfig {
         trim: TrimConfig {

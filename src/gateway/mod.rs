@@ -16,6 +16,7 @@ use crate::common::helpers::error::Result;
 use crate::common::helpers::time::{Clock, SystemClock};
 use crate::control::group::GroupControl;
 use crate::control::script::ScriptControl;
+use crate::control::state::ControlStateHandle;
 use crate::proxy::Governance;
 use crate::telemetry::Ingestor;
 
@@ -41,6 +42,7 @@ pub struct Gateway {
     governance: Arc<dyn Governance>,
     telemetry_reader: Arc<Ingestor>,
     script_control: Arc<ScriptControl>,
+    state: Arc<ControlStateHandle>,
     listen: String,
     tls_cert: Option<PathBuf>,
     tls_key: Option<PathBuf>,
@@ -56,6 +58,7 @@ impl Gateway {
         governance: Arc<dyn Governance>,
         telemetry_reader: Arc<Ingestor>,
         script_control: Arc<ScriptControl>,
+        state: Arc<ControlStateHandle>,
     ) -> Self {
         Self {
             router,
@@ -65,6 +68,7 @@ impl Gateway {
             governance,
             telemetry_reader,
             script_control,
+            state,
             listen: cfg.transport.listen_addr.clone(),
             tls_cert: cfg.transport.tls_cert.clone(),
             tls_key: cfg.transport.tls_key.clone(),
@@ -89,6 +93,10 @@ impl Gateway {
 
     pub fn script_control(&self) -> &Arc<ScriptControl> {
         &self.script_control
+    }
+
+    pub fn state(&self) -> &Arc<ControlStateHandle> {
+        &self.state
     }
 
     pub async fn serve(self: Arc<Self>) -> Result<()> {

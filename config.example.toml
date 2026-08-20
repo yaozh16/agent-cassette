@@ -165,12 +165,16 @@ limit = 100
 # default: "data/scripts"
 root = "data/scripts"
 
-# control: control planes: runtime / script / account (reserved placeholders)
+# control: control planes: runtime / script / account / state
 [control]
 
 # [control.account] 账号管理面参数（当前无配置项）。
 # [control.runtime] 运行控制面参数（当前无配置项）。
 # [control.script] 剧本管理面参数（当前无配置项）。
+[control.state]
+# default: "data/control-state.json"
+state_file = "data/control-state.json"
+
 # telemetry: telemetry export: ingest, correlation, buffering, export
 #   export_path = "data/telemetry.ndjson"
 [telemetry]

@@ -15,7 +15,8 @@ use agent_cassette::control::runtime::policy::{
     DirectShapePolicy, FaultPolicy, ProxyPolicy, RuntimePolicy, ShapingPolicy,
 };
 use agent_cassette::control::{
-    create_account_control, create_runtime_control, create_script_control,
+    create_account_control, create_runtime_control, create_script_control, create_state_handle,
+    ControlState, StateStore,
 };
 use agent_cassette::gateway::auth::create_auth;
 use agent_cassette::gateway::router::{
@@ -211,8 +212,8 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
         sinks.clone(),
     )?;
 
-    // 运行策略（控制面与数据面共享）
-    let policy_handle = Arc::new(RwLock::new(RuntimePolicy {
+    // 运行策略种子（控制面与数据面共享的初始值；运行期变更经 ControlState 持久化）
+    let seed_policy = RuntimePolicy {
         mode: cfg.gateway.router.default_mode,
         seed: cfg.replay.seed,
         shaping: ShapingPolicy {
@@ -236,7 +237,28 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
         probe: cfg.replay.probe.clone(),
         matcher: None,
         model: None,
-    }));
+    };
+
+    // 运行时状态：加载或首启种子（单文件 JSON 全量快照，见 docs/architecture/07）
+    let state_store = StateStore::new(cfg.control.state.state_file.clone());
+    let mut state = state_store.load()?;
+    if state.is_empty() {
+        state = ControlState::seed(
+            seed_policy.clone(),
+            cfg.service_groups.clone(),
+            cfg.proxy.governance.clone(),
+        );
+        // 仅首启（无文件）写种子；损坏回落场景不覆盖（下次变更重建）。
+        if !cfg.control.state.state_file.exists() {
+            state_store.save(&state)?;
+        }
+    }
+    let state_handle = create_state_handle(state_store, state.clone());
+
+    // 运行策略（控制面与数据面共享）
+    let policy_handle = Arc::new(RwLock::new(
+        state.default_policy.clone().unwrap_or(seed_policy),
+    ));
 
     // 真实转发
     let proxy = create_proxy(
@@ -265,6 +287,9 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
 
     // 服务组两级路由：默认组 + 模式路径；混合后端按组策略实时构造
     let governance = proxy.governance();
+    if let Some(g) = state.governance.clone() {
+        governance.update(g)?;
+    }
     let forward_backend: Arc<dyn LlmBackend> = Arc::new(ForwardBackend { proxy });
     let default_entry = Arc::new(GroupEntry {
         id: "default".to_string(),
@@ -275,7 +300,7 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
     });
     let group_router = Arc::new(GroupRouter::new(default_entry, forward_backend));
 
-    // 服务组管理面：从配置创建初始组
+    // 服务组管理面：按运行时状态快照创建初始组（state 为权威，config 仅首启种子）
     let group_control = Arc::new(GroupControl::with_probe(
         group_router.clone(),
         cfg.replay.clone(),
@@ -285,7 +310,7 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
         sinks.clone(),
         Some(probe_client),
     ));
-    for (id, gc) in &cfg.service_groups {
+    for (id, gc) in &state.groups {
         group_control.create(Some(id.clone()), gc)?;
     }
 
@@ -307,6 +332,7 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
         governance,
         telemetry.clone(),
         script_control,
+        state_handle,
     ));
 
     gateway.serve().await

@@ -27,11 +27,13 @@ async fn start_probe_gateway(
     port: u16,
     probe_mode: &str,
 ) -> String {
+    let state = scripts_root.parent().unwrap().join("control-state.json");
     let toml = base_toml(
         port,
         scripts_root.to_str().unwrap(),
         telemetry_path.to_str().unwrap(),
         "direct",
+        state.to_str().unwrap(),
     )
     .replace("http://127.0.0.1:9/v1", REAL_BASE)
         + &format!(
@@ -105,6 +107,12 @@ max_concurrency = 16
     ));
     let auth = create_auth(&cfg.gateway.auth);
     let edge = Arc::new(EdgeTelemetry::new(sink));
+    let state_handle = agent_cassette::control::state::create_state_handle(
+        agent_cassette::control::state::StateStore::new(
+            scripts_root.parent().unwrap().join("control-state.json"),
+        ),
+        agent_cassette::control::state::ControlState::default(),
+    );
     let gateway = Arc::new(Gateway::new(
         &cfg.gateway,
         router,
@@ -114,6 +122,7 @@ max_concurrency = 16
         governance,
         telemetry.clone(),
         create_script_control(&ScriptControlConfig::default(), store.clone(), group_stores),
+        state_handle,
     ));
     let serve = gateway.clone();
     tokio::spawn(async move {
