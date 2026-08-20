@@ -1,7 +1,7 @@
 // 剧本管理页：列表 / 结构化详情 / 导入 / 导出 / 删除。
 import { useEffect, useState } from 'react';
 import { api, downloadJson, fmtTs } from '../api';
-import { Btn, Code, ExpandableJson, Field, Section } from '../ui';
+import { Btn, ExpandableJson, Field, Section } from '../ui';
 
 const trunc = (s, n = 120) => (s && s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -21,10 +21,49 @@ const matchKeySummary = (mk) => {
   }
 };
 
-const fullText = (resp) => (resp?.chunks || []).map((c) => c.delta).join('');
+// 不同 chunk 的背景色盘：相邻分片颜色不同，便于区分。
+const CHUNK_COLORS = [
+  '#e0f2fe', // sky-100
+  '#dcfce7', // green-100
+  '#fef9c3', // yellow-100
+  '#fce7f3', // pink-100
+  '#e0e7ff', // indigo-100
+  '#ffedd5', // orange-100
+  '#ccfbf1', // teal-100
+  '#f1f5f9', // slate-100
+];
 
 const toolCallsOf = (resp) =>
   (resp?.chunks || []).flatMap((c) => c.tool_calls || []);
+
+// 将每个返回 chunk 渲染为带背景色的小块，像 token 一样拼起来展示。
+function ChunkBlocks({ chunks }) {
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+      {chunks.map((c, i) => {
+        if (!c.delta) return null;
+        return (
+          <span
+            key={i}
+            title={`#${i + 1} · ${c.ts_ms} ms`}
+            style={{
+              background: CHUNK_COLORS[i % CHUNK_COLORS.length],
+              border: '1px solid #cbd5e1',
+              borderRadius: 4,
+              padding: '1px 4px',
+              fontFamily: 'monospace',
+              fontSize: 12,
+              whiteSpace: 'pre-wrap',
+              lineHeight: 1.5,
+            }}
+          >
+            {c.delta}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
 
 // —— 结构化详情视图 ——
 function ScriptDetail({ script, onBack }) {
@@ -78,7 +117,6 @@ function ScriptDetail({ script, onBack }) {
 function NodeCard({ index, node }) {
   const resp = node.response || {};
   const tools = toolCallsOf(resp);
-  const text = fullText(resp);
   return (
     <div
       style={{
@@ -107,10 +145,12 @@ function NodeCard({ index, node }) {
           </tr>
         </tbody>
       </table>
-      {text && (
+      {resp.chunks?.length > 0 && (
         <div style={{ marginTop: 6 }}>
-          <div style={{ color: '#64748B', fontSize: 12 }}>响应全文：</div>
-          <Code value={text} maxHeight={160} />
+          <div style={{ color: '#64748B', fontSize: 12 }}>
+            响应全文（{resp.chunks.length} 个 chunk 分片）：
+          </div>
+          <ChunkBlocks chunks={resp.chunks} />
         </div>
       )}
       {tools.length > 0 && (
