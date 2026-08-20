@@ -15,6 +15,7 @@ use crate::common::contracts::protocol::LlmRequest;
 use crate::common::helpers::error::Result;
 use crate::common::helpers::time::{Clock, SystemClock};
 use crate::control::group::GroupControl;
+use crate::control::script::ScriptControl;
 use crate::proxy::Governance;
 use crate::telemetry::Ingestor;
 
@@ -39,6 +40,7 @@ pub struct Gateway {
     telemetry: Arc<telemetry::EdgeTelemetry>,
     governance: Arc<dyn Governance>,
     telemetry_reader: Arc<Ingestor>,
+    script_control: Arc<ScriptControl>,
     listen: String,
     tls_cert: Option<PathBuf>,
     tls_key: Option<PathBuf>,
@@ -53,6 +55,7 @@ impl Gateway {
         telemetry: Arc<telemetry::EdgeTelemetry>,
         governance: Arc<dyn Governance>,
         telemetry_reader: Arc<Ingestor>,
+        script_control: Arc<ScriptControl>,
     ) -> Self {
         Self {
             router,
@@ -61,6 +64,7 @@ impl Gateway {
             telemetry,
             governance,
             telemetry_reader,
+            script_control,
             listen: cfg.transport.listen_addr.clone(),
             tls_cert: cfg.transport.tls_cert.clone(),
             tls_key: cfg.transport.tls_key.clone(),
@@ -81,6 +85,10 @@ impl Gateway {
 
     pub fn telemetry_reader(&self) -> &Arc<Ingestor> {
         &self.telemetry_reader
+    }
+
+    pub fn script_control(&self) -> &Arc<ScriptControl> {
+        &self.script_control
     }
 
     pub async fn serve(self: Arc<Self>) -> Result<()> {
@@ -132,7 +140,18 @@ impl Gateway {
             .route("/internal/billing", get(control::get_billing))
             .route("/internal/telemetry", get(control::get_telemetry))
             .route("/internal/calibration", get(control::get_calibration))
-            .route("/internal/scripts", get(control::get_scripts))
+            .route(
+                "/internal/scripts",
+                get(control::get_scripts).post(control::post_script_import),
+            )
+            .route(
+                "/internal/scripts/{id}",
+                get(control::get_script_detail).delete(control::delete_script),
+            )
+            .route(
+                "/internal/scripts/{id}/export",
+                get(control::get_script_export),
+            )
             .route("/internal/schema", get(control::get_schema))
             .with_state(Arc::clone(&self));
         let listener = TcpListener::bind(&self.listen).await?;

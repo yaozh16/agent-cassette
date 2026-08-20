@@ -5,6 +5,7 @@ use std::sync::{Arc, RwLock};
 
 use agent_cassette::control::group::GroupControl;
 use agent_cassette::control::runtime::policy::{Mode, RuntimePolicy};
+use agent_cassette::control::script::{create_script_control, ScriptControlConfig};
 use agent_cassette::gateway::auth::create_auth;
 use agent_cassette::gateway::router::{GroupEntry, GroupRouter, LlmBackend};
 use agent_cassette::gateway::telemetry::EdgeTelemetry;
@@ -98,7 +99,7 @@ max_concurrency = 16
         cfg.replay.clone(),
         sink.clone(),
         store.clone(),
-        group_stores,
+        group_stores.clone(),
         sinks,
         Some(probe_client),
     ));
@@ -112,6 +113,7 @@ max_concurrency = 16
         edge,
         governance,
         telemetry.clone(),
+        create_script_control(&ScriptControlConfig::default(), store.clone(), group_stores),
     ));
     let serve = gateway.clone();
     tokio::spawn(async move {

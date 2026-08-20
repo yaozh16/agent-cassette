@@ -6,6 +6,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 
 use crate::common::config::Config;
+use crate::common::contracts::script::Script;
 use crate::config::AppConfig;
 use crate::control::group::CreateGroupRequest;
 use crate::control::runtime::policy::RuntimePolicy;
@@ -57,6 +58,79 @@ pub async fn get_scripts(State(gw): State<Arc<Gateway>>) -> Response {
     match gw.groups().list_global_scripts() {
         Ok(scripts) => Json(scripts).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct ScriptVersionQuery {
+    #[serde(default)]
+    version: Option<u32>,
+}
+
+/// 剧本详情：完整内容（meta + nodes + request_raw），供前端结构化节点视图。
+pub async fn get_script_detail(
+    State(gw): State<Arc<Gateway>>,
+    Path(id): Path<String>,
+    Query(query): Query<ScriptVersionQuery>,
+) -> Response {
+    match gw.script_control().get_script(&id, query.version) {
+        Ok(script) => Json(script).into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+pub struct ScriptExportQuery {
+    #[serde(default = "default_provider")]
+    provider: String,
+}
+
+fn default_provider() -> String {
+    "openai".to_string()
+}
+
+/// 剧本导出：跨 Provider 标准 JSON 格式（recorder::format::to_json）。
+pub async fn get_script_export(
+    State(gw): State<Arc<Gateway>>,
+    Path(id): Path<String>,
+    Query(query): Query<ScriptExportQuery>,
+) -> Response {
+    match gw.script_control().export_script(&id, &query.provider) {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    }
+}
+
+/// 剧本导入：接受导出格式（{provider, script}）或裸 Script JSON，导入为新版本。
+pub async fn post_script_import(
+    State(gw): State<Arc<Gateway>>,
+    Json(value): Json<serde_json::Value>,
+) -> Response {
+    let provider = value
+        .get("provider")
+        .and_then(|p| p.as_str())
+        .unwrap_or("openai");
+    let imported = if value.get("script").is_some() {
+        gw.script_control().import_script_json(&value, provider)
+    } else {
+        match serde_json::from_value::<Script>(value) {
+            Ok(script) => gw.script_control().import_script(script),
+            Err(e) => {
+                return (StatusCode::BAD_REQUEST, format!("invalid script: {e}")).into_response()
+            }
+        }
+    };
+    match imported {
+        Ok(script) => (StatusCode::CREATED, Json(script.meta)).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
+/// 剧本删除：移除全局仓库全部版本，并级联删除所有服务组中的同名副本。
+pub async fn delete_script(State(gw): State<Arc<Gateway>>, Path(id): Path<String>) -> Response {
+    match gw.script_control().delete_script(&id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
     }
 }
 

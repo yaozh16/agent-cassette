@@ -1,0 +1,302 @@
+// 剧本管理页：列表 / 结构化详情 / 导入 / 导出 / 删除。
+import { useEffect, useState } from 'react';
+import { api, downloadJson, fmtTs } from '../api';
+import { Btn, Code, ExpandableJson, Field, Section } from '../ui';
+
+const trunc = (s, n = 120) => (s && s.length > n ? `${s.slice(0, n)}…` : s);
+
+// MatchKey: {type: exact|prefix|structured, value: ...}
+const matchKeySummary = (mk) => {
+  if (!mk) return '-';
+  const v = mk.value;
+  switch (mk.type) {
+    case 'exact':
+      return `精确匹配: "${trunc(v)}"`;
+    case 'prefix':
+      return `前缀匹配: "${trunc(v)}"`;
+    case 'structured':
+      return `结构化: ${JSON.stringify(v)}`;
+    default:
+      return JSON.stringify(mk);
+  }
+};
+
+const fullText = (resp) => (resp?.chunks || []).map((c) => c.delta).join('');
+
+const toolCallsOf = (resp) =>
+  (resp?.chunks || []).flatMap((c) => c.tool_calls || []);
+
+// —— 结构化详情视图 ——
+function ScriptDetail({ script, onBack }) {
+  const meta = script.meta || {};
+  return (
+    <Section
+      title={`剧本详情：${meta.id}`}
+      actions={<Btn onClick={onBack}>← 返回列表</Btn>}
+    >
+      <table cellPadding="4">
+        <tbody>
+          <tr>
+            <td><b>版本</b></td>
+            <td>v{meta.version}</td>
+            <td><b>节点数</b></td>
+            <td>{meta.node_count ?? script.nodes.length}</td>
+          </tr>
+          <tr>
+            <td><b>创建时间</b></td>
+            <td>{fmtTs(meta.created_at_us)}</td>
+            <td><b>来源 session</b></td>
+            <td>{meta.source_session || '-'}</td>
+          </tr>
+          <tr>
+            <td><b>provider</b></td>
+            <td>{meta.provider || '-'}</td>
+            <td><b>model</b></td>
+            <td>{meta.model || '-'}</td>
+          </tr>
+          {meta.tags?.length > 0 && (
+            <tr>
+              <td><b>tags</b></td>
+              <td colSpan="3">{meta.tags.join(', ')}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {script.request_raw && (
+        <div style={{ marginTop: 8 }}>
+          <ExpandableJson label="原始请求模板 (request_raw)" value={script.request_raw} />
+        </div>
+      )}
+      <h3>节点序列（{script.nodes.length}）</h3>
+      {script.nodes.map((node, i) => (
+        <NodeCard key={i} index={i} node={node} />
+      ))}
+    </Section>
+  );
+}
+
+function NodeCard({ index, node }) {
+  const resp = node.response || {};
+  const tools = toolCallsOf(resp);
+  const text = fullText(resp);
+  return (
+    <div
+      style={{
+        border: '1px solid #e2e8f0',
+        borderRadius: 8,
+        padding: 10,
+        margin: '8px 0',
+        background: '#fafbfc',
+      }}
+    >
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>
+        节点 #{index + 1} · {matchKeySummary(node.match_key)}
+        {node.weight !== 1 && <span style={{ color: '#64748B' }}> · 权重 {node.weight}</span>}
+      </div>
+      <table cellPadding="2" style={{ fontSize: 13 }}>
+        <tbody>
+          <tr>
+            <td style={{ color: '#64748B', paddingRight: 8 }}>TTFT</td>
+            <td>{resp.ttft_ms} ms</td>
+            <td style={{ color: '#64748B', paddingLeft: 16, paddingRight: 8 }}>TPOT</td>
+            <td>{resp.tpot_ms ?? '-'} ms</td>
+            <td style={{ color: '#64748B', paddingLeft: 16, paddingRight: 8 }}>finish</td>
+            <td>{resp.finish_reason || '-'}</td>
+            <td style={{ color: '#64748B', paddingLeft: 16, paddingRight: 8 }}>chunks</td>
+            <td>{resp.chunks?.length ?? 0}</td>
+          </tr>
+        </tbody>
+      </table>
+      {text && (
+        <div style={{ marginTop: 6 }}>
+          <div style={{ color: '#64748B', fontSize: 12 }}>响应全文：</div>
+          <Code value={text} maxHeight={160} />
+        </div>
+      )}
+      {tools.length > 0 && (
+        <div style={{ marginTop: 6 }}>
+          <div style={{ color: '#64748B', fontSize: 12 }}>
+            tool_calls（{tools.length}）：
+          </div>
+          {tools.map((t, j) => (
+            <div key={j} style={{ fontSize: 13, marginTop: 2 }}>
+              <b>{t.id || '-'}</b>{' '}
+              {t.function ? `${t.function.name}(${trunc(t.function.arguments, 200)})` : JSON.stringify(t)}
+            </div>
+          ))}
+        </div>
+      )}
+      <ExpandableJson label="节点原始 JSON" value={node} />
+    </div>
+  );
+}
+
+// —— 导入表单 ——
+function ImportForm({ onImported, onError }) {
+  const [text, setText] = useState('');
+  const [provider, setProvider] = useState('openai');
+  const [busy, setBusy] = useState(false);
+
+  const doImport = async () => {
+    let value;
+    try {
+      value = JSON.parse(text);
+    } catch (e) {
+      onError(`JSON 解析失败: ${e.message}`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const body = value.provider
+        ? JSON.stringify(value)
+        : JSON.stringify({ provider, script: value });
+      const meta = await api('/internal/scripts', {
+        method: 'POST',
+        body,
+      });
+      setText('');
+      onError('');
+      onImported(meta);
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <Field label="provider">
+        <select value={provider} onChange={(e) => setProvider(e.target.value)}>
+          <option value="openai">openai</option>
+          <option value="anthropic">anthropic</option>
+          <option value="custom">custom</option>
+        </select>
+      </Field>
+      <Field label="剧本 JSON">
+        <textarea
+          rows={6}
+          style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
+          placeholder={'粘贴导出格式（{provider, script}）或裸剧本 JSON…'}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </Field>
+      <Btn onClick={doImport} disabled={busy || !text.trim()}>
+        {busy ? '导入中…' : '导入剧本（新 id 为 v1，已存在则追加新版本）'}
+      </Btn>
+    </div>
+  );
+}
+
+// —— 列表页 ——
+export default function Scripts({ onError }) {
+  const [scripts, setScripts] = useState([]);
+  const [detail, setDetail] = useState(null);
+  const [showImport, setShowImport] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  const refresh = async () => setScripts(await api('/internal/scripts'));
+
+  useEffect(() => {
+    refresh().catch((e) => onError(String(e)));
+  }, []);
+
+  const openDetail = async (id) => {
+    try {
+      setDetail(await api(`/internal/scripts/${encodeURIComponent(id)}`));
+    } catch (e) {
+      onError(String(e));
+    }
+  };
+
+  const doExport = async (s) => {
+    try {
+      const value = await api(`/internal/scripts/${encodeURIComponent(s.id)}/export`);
+      downloadJson(`${s.id}.v${s.version}.json`, value);
+    } catch (e) {
+      onError(String(e));
+    }
+  };
+
+  const doDelete = async (s) => {
+    if (!window.confirm(`确定删除剧本 ${s.id}？将删除全局仓库全部版本，并级联删除所有服务组中的同名副本。`)) return;
+    try {
+      await api(`/internal/scripts/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
+      await refresh();
+    } catch (e) {
+      onError(String(e));
+    }
+  };
+
+  if (detail) {
+    return <ScriptDetail script={detail} onBack={() => setDetail(null)} />;
+  }
+
+  return (
+    <Section
+      title="剧本 / Sessions"
+      actions={
+        <Btn onClick={() => setShowImport(!showImport)}>
+          {showImport ? '收起导入' : '导入剧本'}
+        </Btn>
+      }
+    >
+      <p style={{ marginTop: 0, color: '#64748B', fontSize: 13 }}>
+        录制时 session URL 中的 session 即剧本 id；同 session 再次录制会就地追加 / 更新节点（版本不变）。
+        点击行「查看」可浏览剧本节点序列。
+      </p>
+      {showImport && (
+        <div style={{ border: '1px dashed #cbd5e1', borderRadius: 8, padding: 10, marginBottom: 12 }}>
+          <ImportForm
+            onImported={(meta) => {
+              setNotice(`已导入 ${meta.id} v${meta.version}`);
+              refresh();
+            }}
+            onError={onError}
+          />
+        </div>
+      )}
+      {notice && <p style={{ color: '#166534' }}>{notice}</p>}
+      <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse', width: '100%' }}>
+        <thead>
+          <tr>
+            <th>剧本 / session id</th>
+            <th>版本</th>
+            <th>节点数</th>
+            <th>创建时间</th>
+            <th>model</th>
+            <th>provider</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {scripts.map((s) => (
+            <tr key={s.id}>
+              <td>{s.id}</td>
+              <td>{s.version}</td>
+              <td>{s.node_count ?? '-'}</td>
+              <td>{fmtTs(s.created_at_us)}</td>
+              <td>{s.model || '-'}</td>
+              <td>{s.provider || '-'}</td>
+              <td>
+                <Btn onClick={() => openDetail(s.id)}>查看</Btn>
+                <Btn onClick={() => doExport(s)}>导出</Btn>
+                <Btn onClick={() => doDelete(s)} danger>
+                  删除
+                </Btn>
+              </td>
+            </tr>
+          ))}
+          {!scripts.length && (
+            <tr>
+              <td colSpan="7" style={{ color: '#94A3B8' }}>
+                （暂无剧本，录制后自动出现）
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </Section>
+  );
+}

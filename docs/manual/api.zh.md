@@ -20,6 +20,11 @@
 | DELETE | `/internal/groups/{group}` | 删除服务组（不影响全局剧本） |
 | GET/PUT | `/internal/governance` | 治理参数查看 / 热更新（enabled / rate_per_sec / burst） |
 | GET | `/internal/billing` | 计费累计 token 与治理配置 |
+| GET | `/internal/scripts` | 全局剧本 / session 元数据列表 |
+| POST | `/internal/scripts` | 导入剧本（导出格式 `{provider, script}` 或裸 Script；新 id 为 v1，已存在则追加新版本） |
+| GET | `/internal/scripts/{id}` | 剧本详情（meta + nodes + request_raw，可选 `?version=N`） |
+| GET | `/internal/scripts/{id}/export?provider=openai` | 跨 Provider 标准格式导出 |
+| DELETE | `/internal/scripts/{id}` | 删除剧本：移除全局仓库全部版本，并级联删除所有服务组中的同名副本 |
 | GET | `/internal/telemetry?limit=N` | 最近 N 条遥测事件（默认 100，上限 1024） |
 | GET | `/internal/calibration` | 定时精度自校准报告 |
 | GET | `/internal/schema` | 配置 root schema（`AppConfig::schema()`，web 动态表单按 `#/$defs/<Type>` 取子 schema） |

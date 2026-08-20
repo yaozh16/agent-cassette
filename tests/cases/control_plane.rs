@@ -143,3 +143,82 @@ async fn control_plane_runtime_apis() {
         .unwrap();
     assert_eq!(resp.status(), 200, "model 整形热切后应正常回放");
 }
+
+/// 剧本管理端点往返：导入（版本递增）→ 详情 → 导出 → 删除。
+#[tokio::test]
+async fn script_management_roundtrip() {
+    let work = temp_dir("script-mgmt");
+    let scripts = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let port = free_port();
+    let base = start_gateway(&scripts, &telemetry_path, port, "direct", vec![]).await;
+    let client = reqwest::Client::new();
+
+    let import_body = serde_json::json!({
+        "provider": "openai",
+        "script": {
+            "meta": {"id": "imp1", "name": "imported", "version": 0, "created_at_us": 1, "node_count": 1},
+            "nodes": [{
+                "match_key": {"type": "prefix", "value": "hello"},
+                "response": {"chunks": [{"delta": "hi", "ts_ms": 0}], "ttft_ms": 5, "finish_reason": "stop"},
+                "weight": 1.0
+            }]
+        }
+    });
+
+    // 导入：新 id 为 v1；重复导入追加 v2
+    let resp = client
+        .post(format!("{base}/internal/scripts"))
+        .json(&import_body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201);
+    let meta: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(meta["id"], "imp1");
+    assert_eq!(meta["version"], 1);
+    let resp = client
+        .post(format!("{base}/internal/scripts"))
+        .json(&import_body)
+        .send()
+        .await
+        .unwrap();
+    let meta: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(meta["version"], 2, "重复导入应追加新版本");
+
+    // 详情：节点与版本一致
+    let resp = client
+        .get(format!("{base}/internal/scripts/imp1"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let detail: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(detail["meta"]["version"], 2);
+    assert_eq!(detail["nodes"].as_array().unwrap().len(), 1);
+
+    // 导出：自描述格式
+    let resp = client
+        .get(format!("{base}/internal/scripts/imp1/export"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let export: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(export["provider"], "openai");
+    assert_eq!(export["script"]["meta"]["id"], "imp1");
+
+    // 删除：204，随后详情 404
+    let resp = client
+        .delete(format!("{base}/internal/scripts/imp1"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 204);
+    let resp = client
+        .get(format!("{base}/internal/scripts/imp1"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 404, "删除后详情应 404");
+}

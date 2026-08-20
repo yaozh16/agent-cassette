@@ -9,6 +9,7 @@ use agent_cassette::common::contracts::script::{
 };
 use agent_cassette::control::group::GroupControl;
 use agent_cassette::control::runtime::policy::{Mode, RuntimePolicy};
+use agent_cassette::control::script::{create_script_control, ScriptControlConfig};
 use agent_cassette::gateway::auth::create_auth;
 use agent_cassette::gateway::router::{
     BackendContext, BackendStream, GroupEntry, GroupRouter, LlmBackend,
@@ -283,7 +284,7 @@ pub async fn start_gateway(
         cfg.replay.clone(),
         sink.clone(),
         store.clone(),
-        group_stores,
+        group_stores.clone(),
         sinks,
     ));
     let auth = create_auth(&cfg.gateway.auth);
@@ -296,6 +297,7 @@ pub async fn start_gateway(
         edge,
         governance,
         telemetry.clone(),
+        create_script_control(&ScriptControlConfig::default(), store.clone(), group_stores),
     ));
     let serve = gateway.clone();
     tokio::spawn(async move {

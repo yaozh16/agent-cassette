@@ -121,7 +121,11 @@ async fn script_cross_provider_roundtrip() {
         "direct",
     ));
     let store = create_store(&cfg.script_store).unwrap();
-    let control = create_script_control(&ScriptControlConfig {}, store.clone());
+    let control = create_script_control(
+        &ScriptControlConfig {},
+        store.clone(),
+        Arc::new(RwLock::new(HashMap::new())),
+    );
 
     let v1 = control.import_script(sample_script()).unwrap();
     assert_eq!(v1.meta.version, 1);

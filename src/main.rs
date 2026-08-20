@@ -291,7 +291,8 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
 
     // 管理面
     let _runtime_control = create_runtime_control(&cfg.control.runtime, policy_handle.clone());
-    let _script_control = create_script_control(&cfg.control.script, store.clone());
+    let script_control =
+        create_script_control(&cfg.control.script, store.clone(), group_stores.clone());
     let _account_control = create_account_control(&cfg.control.account, create_vault());
 
     // 接入网关
@@ -305,6 +306,7 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
         edge_telemetry,
         governance,
         telemetry.clone(),
+        script_control,
     ));
 
     gateway.serve().await

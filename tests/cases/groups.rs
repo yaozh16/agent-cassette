@@ -128,3 +128,104 @@ async fn service_group_coexists_and_isolates() {
         .unwrap();
     assert_eq!(resp.status(), 200, "删除组后默认组仍可用");
 }
+
+/// 删除全局剧本应级联删除所有服务组中的同名副本（含回放引擎感知）。
+#[tokio::test]
+async fn delete_global_script_cascades_to_group_copies() {
+    let work = temp_dir("groups-delete");
+    let scripts = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let port = free_port();
+    let base = start_gateway(
+        &scripts,
+        &telemetry_path,
+        port,
+        "direct",
+        vec![sample_script()],
+    )
+    .await;
+    let client = reqwest::Client::new();
+    let body = group_chat_body();
+
+    // 创建服务组（默认复制全局剧本集 → 组内副本 s1）
+    let resp = client
+        .post(format!("{base}/internal/groups"))
+        .json(&serde_json::json!({"id": "g1"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201);
+
+    // 删除前：全局与组内均含 s1
+    let global: serde_json::Value = client
+        .get(format!("{base}/internal/scripts"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(global.as_array().unwrap().len(), 1);
+    let group_scripts: serde_json::Value = client
+        .get(format!("{base}/internal/groups/g1/scripts"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        group_scripts["scripts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["id"] == "s1"),
+        "组内应有 s1 副本"
+    );
+    let resp = client
+        .post(format!("{base}/groups/g1/replay/v1/chat/completions"))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200, "删除前组回放应命中 s1");
+
+    // 删除全局剧本 → 组内副本应级联删除
+    let resp = client
+        .delete(format!("{base}/internal/scripts/s1"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 204);
+
+    let global: serde_json::Value = client
+        .get(format!("{base}/internal/scripts"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(global.as_array().unwrap().is_empty(), "全局应已删除 s1");
+    let group_scripts: serde_json::Value = client
+        .get(format!("{base}/internal/groups/g1/scripts"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        group_scripts["scripts"].as_array().unwrap().is_empty(),
+        "组内副本应随全局删除而级联删除"
+    );
+
+    // 组内回放已删剧本 → 不再命中
+    let resp = client
+        .post(format!("{base}/groups/g1/replay/v1/chat/completions"))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    assert_ne!(resp.status(), 200, "剧本删除后组回放不应再命中");
+}
