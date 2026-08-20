@@ -194,7 +194,7 @@ src/
 │   ├── file_store.rs         # 文件系统实现（版本化目录）
 │   ├── grouped.rs            # 多根仓库（全局 master + 各组目录，组创建复制、录制同步回全局）
 │   └── meta.rs               # 元数据与版本索引
-├── control/                  # 运行/剧本/账号三个管理面
+├── control/                  # 运行/剧本/账号/状态四个管理面
 │   ├── mod.rs                # 导出 RuntimeControl/ScriptControl/AccountControl 接口
 │   ├── group/                # 服务组管理面（M4）
 │   │   ├── mod.rs            # GroupControl 对外接口导出
@@ -238,7 +238,7 @@ src/
 │   │       ├── mod.rs        # StoreAccess trait, StoreAccessFactory
 │   │       ├── config.rs     # StoreAccessConfig
 │   │       └── access.rs     # 剧本仓库读写（依赖 script_store::ScriptStore）
-│   └── account/              # 账号管理面
+│   ├── account/              # 账号管理面
 │       ├── mod.rs            # AccountControl 对外接口导出
 │       ├── config.rs         # AccountControlConfig，仅组合子模块 Config
 │       ├── api/              # 账号管理 API
@@ -257,10 +257,15 @@ src/
 │       │   ├── mod.rs        # HealthChecker trait, HealthCheckerFactory
 │       │   ├── config.rs     # HealthConfig
 │       │   └── checker.rs    # 账号健康检查
-│       └── dispatch/         # 账号池下发
-│           ├── mod.rs        # Dispatcher trait, DispatcherFactory
-│           ├── config.rs     # DispatchConfig
-│           └── dispatcher.rs # 账号池与治理策略下发
+│       ├── dispatch/         # 账号池下发
+│       │   ├── mod.rs        # Dispatcher trait, DispatcherFactory
+│       │   ├── config.rs     # DispatchConfig
+│       │   └── dispatcher.rs # 账号池与治理策略下发
+│   └── state/                # 运行时状态持久化（ControlState，见 07-runtime-state-persistence）
+│       ├── mod.rs            # ControlState / StateStore 导出
+│       ├── config.rs         # ControlStateConfig（state_file 路径，仅组合子模块 Config）
+│       ├── data.rs           # ControlState 结构、Default、从 AppConfig 提取种子
+│       └── store.rs          # StateStore：load / save（原子写 tmp + rename）
 └── telemetry/                # 全量打点导出器
     ├── mod.rs                # Ingestor 入口导出
     ├── config.rs             # TelemetryConfig，仅组合子模块 Config
@@ -295,6 +300,7 @@ src/
 - `control/runtime` → `gateway` / `proxy` / `replay`（下发策略）
 - `control/group` → `gateway`（下发组策略与候选集）
 - `control/account` → `proxy`（下发账号池与治理策略）
+- `control/state` → `control/group` / `control/runtime` / `proxy/governance`（复用配置契约类型，持久化运行期配置快照）
 - `proxy` → `replay`（实现 `ProbeClient` 探针端口；运行时调用方向为 replay → proxy，依赖倒置）
 - 各容器 → `common/telemetry`（复用打点传输）→ `telemetry`（汇聚导出）
 

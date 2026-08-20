@@ -91,3 +91,4 @@ web 仅反代 `/internal/*` 控制面路径（白名单），数据面保持仅�
 | [03-code-layout-design.zh.md](docs/architecture/03-code-layout-design.zh.md) | 代码布局与编码约定 |
 | [04-usecases.zh.md](docs/architecture/04-usecases.zh.md) | 关键用例与里程碑 |
 | [05-roadmap.zh.md](docs/architecture/05-roadmap.zh.md) | 编码路线图与 Provider 配置 |
+| [07-runtime-state-persistence.zh.md](docs/architecture/07-runtime-state-persistence.zh.md) | 运行时配置持久化设计（ControlState） |
