@@ -168,15 +168,17 @@ fn parse_chunk(sse: &SseEvent) -> Option<crate::recorder::session::ChunkRecord> 
     let chunk: LlmChunk = serde_json::from_str(&sse.data).ok()?;
     let choice = chunk.choices.first()?;
     let delta = choice.delta.content.clone().unwrap_or_default();
+    // 真实流中工具调用按片段到达：首片段带 id/name，后续片段仅带 arguments（id/name 为 null）。
+    // 此处对缺省 id/name 回退为空串并保留片段，否则 filter_map 会把参数片段整条丢弃，
+    // 录制的剧本只剩 {"name":"bash","arguments":""}，回放时 xiaoo 拿到空参数工具调用。
     let tool_calls = choice
         .delta
         .tool_calls
         .iter()
         .filter_map(|td| {
-            let id = td.id.clone()?;
             let function = td.function.as_ref()?;
             Some(ToolCall {
-                id,
+                id: td.id.clone().unwrap_or_default(),
                 function: ToolFunction {
                     name: function.name.clone().unwrap_or_default(),
                     arguments: function.arguments.clone().unwrap_or_default(),

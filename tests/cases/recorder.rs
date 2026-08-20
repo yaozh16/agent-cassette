@@ -1,14 +1,17 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-use agent_cassette::common::contracts::protocol::{ChatMessage, LlmRequest};
+use agent_cassette::common::contracts::protocol::{
+    ChatMessage, LlmRequest, ToolCall, ToolFunction,
+};
 use agent_cassette::common::contracts::request::NormalizedRequest;
 use agent_cassette::control::runtime::policy::{Mode, RuntimePolicy};
 use agent_cassette::control::script::{create_script_control, ScriptControlConfig};
 use agent_cassette::gateway::router::{BackendContext, LlmBackend, ShapeOverrides};
 use agent_cassette::recorder::create_recorder;
 use agent_cassette::recorder::session::{ChunkRecord, Trajectory};
-use agent_cassette::recorder::SessionRecording;
+use agent_cassette::recorder::trim::config::TrimConfig;
+use agent_cassette::recorder::{RecorderConfig, SessionRecording};
 use agent_cassette::replay::create_replay;
 use agent_cassette::script_store::{
     create_store, ScriptStore, ScriptStoreConfig, ScriptUpdateSink,
@@ -367,4 +370,117 @@ async fn concurrent_same_session_record_keeps_all_nodes() {
         20,
         "同 session 并发录制不应丢节点（per-session 互斥）"
     );
+}
+
+/// 工具调用按片段录制（续片段 id/name 为空）后，allow 列表剪切必须保留
+/// allowed 工具的续片段，否则 arguments 再次丢失（与首片段同 bug）。
+#[tokio::test]
+async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
+    let work = temp_dir("tooltrim");
+    let scripts = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let cfg = parse_config(&base_toml(
+        free_port(),
+        scripts.to_str().unwrap(),
+        telemetry_path.to_str().unwrap(),
+        "direct",
+    ));
+    let recorder_cfg = RecorderConfig {
+        trim: TrimConfig {
+            allow_tools: vec!["bash".to_string()],
+        },
+        ..Default::default()
+    };
+    let telemetry = start_telemetry(&cfg.telemetry).unwrap();
+    let sink = telemetry.sink();
+    let store = create_store(&cfg.script_store).unwrap();
+    let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let recorder =
+        create_recorder(&recorder_cfg, store.clone(), sink, group_stores, sinks).unwrap();
+
+    let traj = Trajectory {
+        session_id: "rec-trim-session".to_string(),
+        group: String::new(),
+        provider: "dashscope".to_string(),
+        model: "GLM-5.2".to_string(),
+        request: NormalizedRequest {
+            model: "GLM-5.2".to_string(),
+            role_seq: vec!["user".to_string()],
+            content_sig: "trim me".to_string(),
+            has_tools: true,
+        },
+        request_raw: None,
+        chunks: vec![
+            ChunkRecord {
+                delta: String::new(),
+                ts_ms: 10,
+                tool_calls: vec![
+                    ToolCall {
+                        id: "call_bash".to_string(),
+                        function: ToolFunction {
+                            name: "bash".to_string(),
+                            arguments: String::new(),
+                        },
+                    },
+                    ToolCall {
+                        id: "call_py".to_string(),
+                        function: ToolFunction {
+                            name: "python".to_string(),
+                            arguments: String::new(),
+                        },
+                    },
+                ],
+            },
+            ChunkRecord {
+                delta: String::new(),
+                ts_ms: 20,
+                tool_calls: vec![
+                    ToolCall {
+                        id: String::new(),
+                        function: ToolFunction {
+                            name: String::new(),
+                            arguments: "ls -la".to_string(),
+                        },
+                    },
+                    ToolCall {
+                        id: String::new(),
+                        function: ToolFunction {
+                            name: String::new(),
+                            arguments: "print(1)".to_string(),
+                        },
+                    },
+                ],
+            },
+            ChunkRecord {
+                delta: String::new(),
+                ts_ms: 30,
+                tool_calls: vec![ToolCall {
+                    id: String::new(),
+                    function: ToolFunction {
+                        name: String::new(),
+                        arguments: " && pwd".to_string(),
+                    },
+                }],
+            },
+        ],
+        ttft_ms: 10,
+        tpot_ms: Some(10),
+        finish_reason: Some("tool_calls".to_string()),
+    };
+
+    recorder.record_trajectory(traj).await.unwrap();
+    let script = store.get_script("rec-trim-session", None).unwrap();
+    let chunks = &script.nodes[0].response.chunks;
+    assert_eq!(chunks.len(), 3);
+    // python 整条调用（含续片段）被剪除；bash 首片段与续片段全部保留
+    assert_eq!(chunks[0].tool_calls.len(), 1, "python 首片段应被剪除");
+    assert_eq!(chunks[0].tool_calls[0].id, "call_bash");
+    assert_eq!(chunks[0].tool_calls[0].function.name, "bash");
+    assert_eq!(chunks[1].tool_calls.len(), 1, "python 续片段不应残留");
+    assert_eq!(chunks[1].tool_calls[0].function.arguments, "ls -la");
+    assert_eq!(chunks[2].tool_calls.len(), 1);
+    assert_eq!(chunks[2].tool_calls[0].function.arguments, " && pwd");
 }

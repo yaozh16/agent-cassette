@@ -503,9 +503,11 @@ pub(crate) fn script_chunk_event(
                 .enumerate()
                 .map(|(i, tc)| ToolCallDelta {
                     index: i,
-                    id: Some(tc.id.clone()),
+                    // 还原真实流式结构：仅首片段带 id/name，续片段（id/name 为空）输出 null，
+                    // 否则 xiaoo 客户端会把续片段当成新工具调用，无法累积 arguments。
+                    id: (!tc.id.is_empty()).then(|| tc.id.clone()),
                     function: Some(ToolFunctionDelta {
-                        name: Some(tc.function.name.clone()),
+                        name: (!tc.function.name.is_empty()).then(|| tc.function.name.clone()),
                         arguments: Some(tc.function.arguments.clone()),
                     }),
                 })

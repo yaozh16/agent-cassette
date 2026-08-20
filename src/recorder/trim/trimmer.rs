@@ -28,10 +28,27 @@ impl ToolTrim for AllowListTrim {
             return Ok(script);
         }
         for node in &mut script.nodes {
+            // 工具调用按 index 跨 chunk 分段：首片段带 name，续片段 name 为空。
+            // 按 name 过滤时续片段会整条被丢，导致 allowed 工具的 arguments 丢失；
+            // 这里记录每个 index 的归属，续片段跟随同 index 首片段的判定。
+            let mut allowed: std::collections::HashMap<usize, bool> =
+                std::collections::HashMap::new();
             for chunk in &mut node.response.chunks {
-                chunk
-                    .tool_calls
-                    .retain(|tc| self.allow.iter().any(|a| a == &tc.function.name));
+                let mut kept = Vec::with_capacity(chunk.tool_calls.len());
+                for (i, tc) in chunk.tool_calls.iter().enumerate() {
+                    if tc.function.name.is_empty() {
+                        // 续片段：仅当同 index 首片段属于允许列表时保留
+                        if allowed.get(&i) == Some(&true) {
+                            kept.push(tc.clone());
+                        }
+                    } else if self.allow.iter().any(|a| a == &tc.function.name) {
+                        allowed.insert(i, true);
+                        kept.push(tc.clone());
+                    } else {
+                        allowed.insert(i, false);
+                    }
+                }
+                chunk.tool_calls = kept;
             }
         }
         Ok(script)

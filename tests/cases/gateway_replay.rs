@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+use agent_cassette::common::contracts::protocol::{ToolCall, ToolFunction};
 use agent_cassette::common::contracts::script::{
     MatchKey, RecordedChunk, RecordedResponseData, Script, ScriptMeta, ScriptNode,
 };
@@ -527,4 +528,122 @@ async fn invalid_session_and_group_ids_rejected() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 400, "非法服务组 id 应被拒绝");
+}
+
+/// 工具调用片段回放必须还原真实流式结构：首片段带 id/name，
+/// 续片段（录制时 id/name 为空）输出 null，否则 xiaoo 客户端
+/// 会把续片段误判为新工具调用、无法累积 arguments。
+#[tokio::test]
+async fn tool_call_fragments_replay_with_null_id_name() {
+    let work = temp_dir("toolcall-replay");
+    let scripts = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let port = free_port();
+    let script = Script {
+        meta: ScriptMeta {
+            id: "toolcall1".to_string(),
+            name: "toolcall".to_string(),
+            version: 1,
+            created_at_us: 0,
+            node_count: 1,
+            source_session: None,
+            provider: Some("dashscope".to_string()),
+            model: Some("GLM-5.2".to_string()),
+            tags: vec![],
+        },
+        nodes: vec![ScriptNode {
+            match_key: MatchKey::Prefix("list files".to_string()),
+            response: RecordedResponseData {
+                chunks: vec![
+                    RecordedChunk {
+                        delta: String::new(),
+                        ts_ms: 0,
+                        tool_calls: vec![ToolCall {
+                            id: "call_abc".to_string(),
+                            function: ToolFunction {
+                                name: "bash".to_string(),
+                                arguments: String::new(),
+                            },
+                        }],
+                    },
+                    RecordedChunk {
+                        delta: String::new(),
+                        ts_ms: 5,
+                        tool_calls: vec![ToolCall {
+                            id: String::new(),
+                            function: ToolFunction {
+                                name: String::new(),
+                                arguments: "ls -la".to_string(),
+                            },
+                        }],
+                    },
+                    RecordedChunk {
+                        delta: String::new(),
+                        ts_ms: 10,
+                        tool_calls: vec![ToolCall {
+                            id: String::new(),
+                            function: ToolFunction {
+                                name: String::new(),
+                                arguments: " && pwd".to_string(),
+                            },
+                        }],
+                    },
+                ],
+                ttft_ms: 0,
+                tpot_ms: None,
+                finish_reason: Some("tool_calls".to_string()),
+            },
+            weight: 1.0,
+        }],
+        request_raw: None,
+    };
+    let base = start_gateway(&scripts, &telemetry_path, port, "direct", vec![script]).await;
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{base}/v1/chat/completions"))
+        .json(&serde_json::json!({
+            "model": "GLM-5.2",
+            "messages": [{"role": "user", "content": "list files please"}],
+            "stream": true
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let text = resp.text().await.unwrap();
+    assert!(text.contains("data: [DONE]"), "missing done marker: {text}");
+
+    let mut calls: Vec<serde_json::Value> = Vec::new();
+    for line in text.lines() {
+        if let Some(data) = line.strip_prefix("data: ") {
+            let data = data.trim();
+            if data == "[DONE]" {
+                continue;
+            }
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(data) {
+                if let Some(tc) = v["choices"][0]["delta"]["tool_calls"].as_array() {
+                    calls.extend(tc.iter().cloned());
+                }
+            }
+        }
+    }
+    assert_eq!(calls.len(), 3, "续片段不得被丢弃: {text}");
+    assert_eq!(calls[0]["id"].as_str(), Some("call_abc"));
+    assert_eq!(calls[0]["function"]["name"].as_str(), Some("bash"));
+    assert_eq!(calls[0]["function"]["arguments"].as_str(), Some(""));
+    // 续片段 id/name 必须为 null（缺失），输出空串会被 xiaoo 误判为新工具调用
+    assert!(
+        calls[1]["id"].is_null(),
+        "continuation id 应为 null: {}",
+        calls[1]
+    );
+    assert!(
+        calls[1]["function"]["name"].is_null(),
+        "continuation name 应为 null: {}",
+        calls[1]
+    );
+    assert_eq!(calls[1]["function"]["arguments"].as_str(), Some("ls -la"));
+    assert!(calls[2]["id"].is_null());
+    assert!(calls[2]["function"]["name"].is_null());
+    assert_eq!(calls[2]["function"]["arguments"].as_str(), Some(" && pwd"));
 }
