@@ -96,46 +96,20 @@ fn anthropic_sse_to_openai<S>(
 where
     S: Stream<Item = std::result::Result<Bytes, reqwest::Error>> + Send + 'static,
 {
-    futures::stream::unfold(
-        (
-            Box::pin(stream),
-            String::new(),
-            Option::<String>::None,
-            id,
-            model,
-        ),
-        |(mut stream, mut buf, mut event, id, model)| async move {
-            loop {
-                match stream.next().await {
-                    Some(Ok(bytes)) => {
-                        buf.push_str(&String::from_utf8_lossy(&bytes));
-                        while let Some(pos) = buf.find('\n') {
-                            let line = buf[..pos].trim_end_matches('\r').to_string();
-                            buf.drain(..=pos);
-                            if let Some(name) = line.strip_prefix("event:") {
-                                event = Some(name.trim().to_string());
-                            } else if let Some(data) = line.strip_prefix("data:") {
-                                if let Some(ev_name) = event.take() {
-                                    if let Some(sse) =
-                                        convert_anthropic_event(&ev_name, data.trim(), &id, &model)
-                                    {
-                                        return Some((Ok(sse), (stream, buf, event, id, model)));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Some(Err(e)) => {
-                        return Some((
-                            Err(Error::Provider(format!("anthropic stream: {e}"))),
-                            (stream, buf, event, id, model),
-                        ));
-                    }
-                    None => return None,
+    super::sse::decode_frames(stream).filter_map(move |frame| {
+        let id = id.clone();
+        let model = model.clone();
+        async move {
+            match frame {
+                Ok(frame) => {
+                    let event = frame.event?;
+                    let payload = frame.data.join("\n");
+                    convert_anthropic_event(&event, &payload, &id, &model).map(Ok)
                 }
+                Err(error) => Some(Err(error)),
             }
-        },
-    )
+        }
+    })
 }
 
 fn convert_anthropic_event(

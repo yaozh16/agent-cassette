@@ -3,6 +3,7 @@
 pub mod anthropic;
 pub mod config;
 pub mod openai;
+mod sse;
 
 use std::pin::Pin;
 use std::sync::Arc;

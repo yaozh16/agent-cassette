@@ -60,44 +60,6 @@ fn sse_bytes_to_events<S>(stream: S) -> impl Stream<Item = Result<SseEvent>> + S
 where
     S: Stream<Item = std::result::Result<Bytes, reqwest::Error>> + Send + 'static,
 {
-    futures::stream::unfold(
-        (Box::pin(stream), String::new(), Vec::<String>::new()),
-        |(mut stream, mut buf, mut pending)| async move {
-            loop {
-                match stream.next().await {
-                    Some(Ok(bytes)) => {
-                        buf.push_str(&String::from_utf8_lossy(&bytes));
-                        while let Some(pos) = buf.find('\n') {
-                            let line = buf[..pos].trim_end_matches('\r').to_string();
-                            buf.drain(..=pos);
-                            if let Some(data) = line.strip_prefix("data:") {
-                                let payload = data.trim();
-                                if !payload.is_empty() {
-                                    pending.push(payload.to_string());
-                                }
-                            } else if line.is_empty() && !pending.is_empty() {
-                                let ev = Ok(SseEvent::data(pending.join("\n")));
-                                pending.clear();
-                                return Some((ev, (stream, buf, pending)));
-                            }
-                        }
-                    }
-                    Some(Err(e)) => {
-                        return Some((
-                            Err(Error::Provider(format!("provider stream: {e}"))),
-                            (stream, buf, pending),
-                        ));
-                    }
-                    None => {
-                        if !pending.is_empty() {
-                            let ev = Ok(SseEvent::data(pending.join("\n")));
-                            pending.clear();
-                            return Some((ev, (stream, buf, pending)));
-                        }
-                        return None;
-                    }
-                }
-            }
-        },
-    )
+    super::sse::decode_frames(stream)
+        .map(|frame| frame.map(|frame| SseEvent::data(frame.data.join("\n"))))
 }
