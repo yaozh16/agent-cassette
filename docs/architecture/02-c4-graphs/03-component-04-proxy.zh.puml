@@ -24,7 +24,8 @@ Container_Boundary(proxy, "真实转发服务") {
 
 Rel(edge, forward_router, "真实转发请求")
 Rel(replay, forward_router, "转发请求", "已裁剪 body / 不录制")
-Rel(forward_router, governance, "治理检查")
+Rel(forward_router, recorder, "录制模式：推进 step；到期时触发并等待 HookExecution")
+Rel(forward_router, governance, "HookExecution 完成后开始转发与计时")
 Rel(governance, account_mgr, "申请可用账号")
 Rel(account_mgr, provider_registry, "绑定 Provider 账号")
 Rel(provider_registry, maas, "调用 Provider API")

@@ -22,6 +22,10 @@ src/
 │   │   └── section.rs        # SectionSpec：config 与 section 路径的唯一映射点
 │   ├── contracts/            # 跨容器共享数据契约
 │   │   ├── mod.rs            # 数据契约导出
+│   │   ├── hook/             # 可持久化 Hook 数据契约
+│   │   │   ├── mod.rs        # HookOperation / HookPlan 契约导出
+│   │   │   ├── operation.rs  # HookOperation：带 kind/version/payload 的可序列化执行描述
+│   │   │   └── plan.rs       # HookPlan / ScheduledHookOperation：剧本级目标 step 序列
 │   │   ├── protocol/         # LLM 协议类型
 │   │   │   ├── mod.rs        # 协议类型导出
 │   │   │   ├── request.rs        # LLM 请求类型
@@ -32,7 +36,8 @@ src/
 │   │   │   ├── mod.rs        # 剧本结构导出
 │   │   │   ├── script.rs         # 剧本及版本元数据
 │   │   │   ├── node.rs           # 剧本节点与匹配键
-│   │   │   └── response_data.rs  # 录制响应及时间戳
+│   │   │   ├── response_data.rs  # 录制响应及时间戳
+│   │   │   └── hook_mapping.rs   # request → optional HookOperation 持久化映射
 │   │   ├── telemetry/        # 遥测事件类型
 │   │   │   ├── mod.rs        # 遥测事件导出
 │   │   │   └── event.rs          # 遥测事件类型
@@ -50,6 +55,16 @@ src/
 │   │   └── serde/            # 序列化辅助
 │   │       ├── mod.rs        # 序列化辅助导出
 │   │       └── serde_helpers.rs  # 自定义序列化逻辑
+│   ├── hook_execution/       # HookOperation 公共执行端口与可插拔实现
+│   │   ├── mod.rs            # HookExecution 接口与工厂导出
+│   │   ├── config.rs         # HookExecutionConfig，仅组合各实现 Config
+│   │   ├── interface.rs      # HookExecution trait：执行已反序列化 HookOperation
+│   │   ├── factory.rs        # 按 operation kind 构造并隐藏具体实现
+│   │   └── cli/              # CLI Execute 实现
+│   │       ├── mod.rs        # CLI Execute 内部声明与导出
+│   │       ├── config.rs     # CliExecuteConfig：程序、权限、超时与输出限制
+│   │       ├── operation.rs  # CLI payload 强类型反序列化与校验
+│   │       └── executor.rs   # 子进程执行实现；curl 只是可执行命令之一
 │   └── telemetry/            # 打点传输（上报 telemetry 容器）
 │       ├── mod.rs            # TelemetrySink trait 导出
 │       ├── config.rs         # SinkConfig
@@ -90,7 +105,7 @@ src/
 │   ├── forward/              # 请求转发与 SSE 会话维持
 │   │   ├── mod.rs            # ForwardRouter trait, ForwardRouterFactory
 │   │   ├── config.rs         # ForwardConfig
-│   │   ├── router.rs         # 请求转发（维持 SSE 会话）
+│   │   ├── router.rs         # 录制模式先等待 RecorderHook，再开始转发计时并维持 SSE
 │   │   └── probe.rs          # 实现 replay::probe::ProbeClient（透明转发 + 计时，不录制）
 │   ├── governance/           # 访问治理（限流/计费）
 │   │   ├── mod.rs            # Governance trait, GovernanceFactory
@@ -118,6 +133,17 @@ src/
 ├── recorder/                 # 录制与剧本生产服务
 │   ├── mod.rs                # Recorder 对外接口导出
 │   ├── config.rs             # RecorderConfig，仅组合子模块 Config
+│   ├── hook/                 # 录制期 HookPlan 调度与执行编排
+│   │   ├── mod.rs            # RecorderHook / HookPlanAdmin 接口与工厂导出
+│   │   ├── config.rs         # RecorderHookConfig，嵌入 StoreConfig 与 HookExecutionConfig
+│   │   ├── coordinator.rs    # 推进剧本 step；转发计时前取得并执行目标计划项
+│   │   ├── schedule.rs       # Ready 时将 next_n_steps 固化为绝对 target_step
+│   │   └── store/            # HookPlan 调度状态存储端口与实现
+│   │       ├── mod.rs        # ScheduledHookStore 抽象与工厂导出
+│   │       ├── config.rs     # ScheduledHookStoreConfig，仅封装存储实现配置
+│   │       ├── interface.rs  # publish_plan / take_due 的原子存储契约
+│   │       ├── factory.rs    # 创建并隐藏具体调度存储实现
+│   │       └── file.rs       # 文件实现：按 screenplay_id 保存 target_step 有序计划
 │   ├── session/              # 会话录制（逐 chunk 时间戳）
 │   │   ├── mod.rs            # SessionRecorder trait, SessionRecorderFactory
 │   │   ├── config.rs         # SessionConfig
@@ -125,7 +151,7 @@ src/
 │   ├── builder/              # 剧本构建
 │   │   ├── mod.rs            # ScriptBuilder trait, ScriptBuilderFactory
 │   │   ├── config.rs         # BuilderConfig
-│   │   └── builder.rs        # 轨迹 → 结构化剧本
+│   │   └── builder.rs        # 轨迹 + 实际执行 HookOperation → 结构化剧本
 │   ├── trim/                 # 工具集剪切与归一化
 │   │   ├── mod.rs            # ToolTrim trait, ToolTrimFactory
 │   │   ├── config.rs         # TrimConfig
@@ -146,7 +172,7 @@ src/
 │       └── emitter.rs        # 打点发射（复用 common 传输）
 ├── replay/                   # 回放引擎
 │   ├── mod.rs                # ReplayEngine 导出
-│   ├── engine.rs             # 编排：匹配→加载→整形→注入→回放
+│   ├── engine.rs             # 编排：匹配→加载→HookExecution→整形→注入→回放
 │   ├── config.rs             # ReplayConfig，仅组合子模块 Config
 │   ├── matcher/              # 请求匹配
 │   │   ├── mod.rs            # Matcher trait, MatcherFactory
@@ -155,6 +181,10 @@ src/
 │   │   ├── prefix.rs         # 前缀模糊匹配
 │   │   ├── max_match.rs      # 最大匹配
 │   │   └── structured.rs     # 结构化匹配
+│   ├── hook/                 # 回放期可选 HookOperation 执行门
+│   │   ├── mod.rs            # ReplayHookGate 接口与工厂导出
+│   │   ├── config.rs         # ReplayHookConfig，嵌入 HookExecutionConfig
+│   │   └── gate.rs           # 匹配后执行可选 HookOperation；完成后才放行 shaping
 │   ├── shaping/              # 延迟整形
 │   │   ├── mod.rs            # 声明与导出（types/shaper/factory 等）
 │   │   ├── config.rs         # ShaperConfig
@@ -183,7 +213,7 @@ src/
 │   ├── script/               # 剧本加载
 │   │   ├── mod.rs            # ScriptLoader trait, ScriptLoaderFactory
 │   │   ├── config.rs         # ScriptLoaderConfig
-│   │   └── loader.rs         # 剧本加载（依赖 script_store::ScriptStore）
+│   │   └── loader.rs         # 加载并反序列化 request → (response, optional HookOperation)
 │   └── telemetry/            # 回放打点
 │       ├── mod.rs            # ReplayTelemetry trait
 │       ├── config.rs         # ReplayTelemetryConfig
@@ -230,6 +260,10 @@ src/
 │   │   │   ├── mod.rs        # RecordJob trait, RecordJobFactory
 │   │   │   ├── config.rs     # JobConfig
 │   │   │   └── job.rs        # 录制任务编排（启停/跟踪）
+│   │   ├── hook_plan/        # 剧本级 HookPlan 编辑与发布
+│   │   │   ├── mod.rs        # HookPlanControl 接口与工厂导出
+│   │   │   ├── config.rs     # HookPlanControlConfig
+│   │   │   └── manager.rs    # 校验完整序列并在 Ready 时发布到 RecorderHook
 │   │   ├── version/          # 剧本版本管理
 │   │   │   ├── mod.rs        # VersionManager trait, VersionManagerFactory
 │   │   │   ├── config.rs     # VersionConfig
@@ -289,6 +323,15 @@ src/
         ├── mod.rs            # Exporter trait, ExporterFactory
         ├── config.rs         # ExportConfig
         └── exporter.rs       # 标准格式导出
+
+web/
+└── src/
+    └── features/
+        └── hook_plan/        # 剧本界面的 HookPlan 编辑功能
+            ├── api.ts        # 读取草稿并通过 Ready 发布完整 HookPlan
+            ├── model.ts      # HookOperation / Next n step 前端序列化模型
+            ├── editor.tsx    # Hook 序列编辑器
+            └── schedule_row.tsx # 单项 operation 与 Next n step 编辑行
 ```
 
 ## 容器间依赖（接口级）
