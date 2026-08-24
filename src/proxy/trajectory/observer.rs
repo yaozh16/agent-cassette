@@ -72,6 +72,7 @@ impl TrajectoryObserver {
             ttft_ms,
             tpot_ms,
             finish_reason: self.finish_reason,
+            hook_operation: None,
         }
     }
 }

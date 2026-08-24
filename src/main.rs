@@ -25,7 +25,7 @@ use agent_cassette::gateway::router::{
 use agent_cassette::gateway::telemetry::EdgeTelemetry;
 use agent_cassette::gateway::Gateway;
 use agent_cassette::proxy::{create_proxy, Proxy};
-use agent_cassette::recorder::{create_recorder, SessionRecording};
+use agent_cassette::recorder::create_recorder;
 use agent_cassette::replay::create_replay_with_probe;
 use agent_cassette::script_store::{create_store, ScriptStore, ScriptUpdateSink};
 use agent_cassette::telemetry::start_telemetry;
@@ -204,7 +204,7 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
         Arc::new(RwLock::new(HashMap::new()));
 
     // 录制（proxy 录制模式的消费端）
-    let recorder: Arc<dyn SessionRecording> = create_recorder(
+    let recorder = create_recorder(
         &cfg.recorder,
         store.clone(),
         sink.clone(),
@@ -263,7 +263,8 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
     // 真实转发
     let proxy = create_proxy(
         &cfg.proxy,
-        Some(recorder),
+        Some(recorder.recording()),
+        Some(recorder.recording_hook()),
         policy_handle.clone(),
         sink.clone(),
     )?;
@@ -316,8 +317,12 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
 
     // 管理面
     let _runtime_control = create_runtime_control(&cfg.control.runtime, policy_handle.clone());
-    let script_control =
-        create_script_control(&cfg.control.script, store.clone(), group_stores.clone());
+    let script_control = create_script_control(
+        &cfg.control.script,
+        store.clone(),
+        group_stores.clone(),
+        recorder.hook_plan_admin(),
+    );
     let _account_control = create_account_control(&cfg.control.account, create_vault());
 
     // 接入网关

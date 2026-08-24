@@ -1,11 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+use super::hook_mapping::RequestHookMapping;
 use super::response_data::RecordedResponseData;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScriptNode {
     pub match_key: MatchKey,
     pub response: RecordedResponseData,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<RequestHookMapping>,
     #[serde(default = "default_weight")]
     pub weight: f32,
 }

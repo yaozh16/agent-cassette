@@ -6,6 +6,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 
 use crate::common::config::Config;
+use crate::common::contracts::hook::HookPlanDraft;
 use crate::common::contracts::script::Script;
 use crate::config::AppConfig;
 use crate::control::group::CreateGroupRequest;
@@ -134,6 +135,37 @@ pub async fn delete_script(State(gw): State<Arc<Gateway>>, Path(id): Path<String
     match gw.script_control().delete_script(&id) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    }
+}
+
+pub async fn get_script_hook_plan(
+    State(gw): State<Arc<Gateway>>,
+    Path(id): Path<String>,
+) -> Response {
+    match gw.script_control().get_hook_plan(&id) {
+        Ok(plan) => Json(plan).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+    }
+}
+
+pub async fn put_script_hook_plan(
+    State(gw): State<Arc<Gateway>>,
+    Path(id): Path<String>,
+    Json(draft): Json<HookPlanDraft>,
+) -> Response {
+    match gw.script_control().publish_hook_plan(&id, draft) {
+        Ok(plan) => Json(plan).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+    }
+}
+
+pub async fn delete_script_hook_plan(
+    State(gw): State<Arc<Gateway>>,
+    Path(id): Path<String>,
+) -> Response {
+    match gw.script_control().clear_hook_plan(&id) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
     }
 }
 

@@ -160,6 +160,12 @@ impl Gateway {
                 "/internal/scripts/{id}/export",
                 get(control::get_script_export),
             )
+            .route(
+                "/internal/scripts/{id}/hook-plan",
+                get(control::get_script_hook_plan)
+                    .put(control::put_script_hook_plan)
+                    .delete(control::delete_script_hook_plan),
+            )
             .route("/internal/schema", get(control::get_schema))
             .with_state(Arc::clone(&self));
         let listener = TcpListener::bind(&self.listen).await?;

@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 use crate::common::helpers::error::Result;
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
-use crate::recorder::SessionRecording;
+use crate::recorder::{RecordingHook, SessionRecording};
 use crate::replay::probe::ProbeClient;
 
 pub mod account;
@@ -48,6 +48,7 @@ impl Proxy {
 pub fn create_proxy(
     cfg: &ProxyConfig,
     recorder: Option<Arc<dyn SessionRecording>>,
+    recording_hook: Option<Arc<dyn RecordingHook>>,
     policy: Arc<RwLock<RuntimePolicy>>,
     sink: Arc<dyn TelemetrySink>,
 ) -> Result<Arc<Proxy>> {
@@ -61,6 +62,7 @@ pub fn create_proxy(
         account,
         governance,
         recorder,
+        recording_hook,
         policy,
         telemetry,
     )?);

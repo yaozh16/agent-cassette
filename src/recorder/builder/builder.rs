@@ -1,6 +1,6 @@
 use crate::common::contracts::script::node::{MatchKey, StructuredKey};
 use crate::common::contracts::script::response_data::{RecordedChunk, RecordedResponseData};
-use crate::common::contracts::script::{Script, ScriptMeta, ScriptNode};
+use crate::common::contracts::script::{RequestHookMapping, Script, ScriptMeta, ScriptNode};
 use crate::common::helpers::error::Result;
 use crate::common::helpers::time::{Clock, SystemClock};
 
@@ -64,6 +64,7 @@ impl ScriptBuilder {
                     tpot_ms: traj.tpot_ms,
                     finish_reason: traj.finish_reason.clone(),
                 },
+                hook: traj.hook_operation.clone().map(RequestHookMapping),
                 weight: 1.0,
             }],
             request_raw: traj.request_raw.clone(),

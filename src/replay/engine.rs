@@ -26,6 +26,7 @@ use crate::script_store::{ScriptStore, ScriptUpdateSink};
 
 use super::config::ReplayConfig;
 use super::fault::{create_fault, FaultInjector};
+use super::hook::{create_replay_hook_gate, ReplayHookGate};
 use super::matcher::{GlobalIndex, MatcherStrategy};
 use super::rng::SeededRng;
 use super::script::ScriptLoader;
@@ -37,6 +38,7 @@ pub struct ReplayEngine {
     strategy: MatcherStrategy,
     global: Arc<RwLock<Option<(u64, Arc<RwLock<GlobalIndex>>)>>>,
     model_shaper: Arc<dyn LatencyShaper>,
+    hook_gate: Arc<dyn ReplayHookGate>,
     in_flight: Arc<AtomicUsize>,
     policy: Arc<RwLock<RuntimePolicy>>,
     telemetry: ReplayTelemetry,
@@ -66,6 +68,7 @@ impl ReplayEngine {
             strategy: cfg.matcher.strategy,
             global: Arc::new(RwLock::new(None)),
             model_shaper: create_shaper(&cfg.shaping),
+            hook_gate: create_replay_hook_gate(&cfg.hook),
             in_flight: Arc::new(AtomicUsize::new(0)),
             policy,
             telemetry: ReplayTelemetry::new(sink),
@@ -172,6 +175,7 @@ impl LlmBackend for ReplayEngine {
         };
         let script = self.loader.load_latest(&script_id)?;
         let node = &script.nodes[node_idx];
+        self.hook_gate.execute(node.hook.as_ref()).await?;
 
         if let Some(code) = &policy.fault.error_code {
             let msg = serde_json::json!({

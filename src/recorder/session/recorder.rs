@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
+use crate::common::contracts::hook::HookOperation;
 use crate::common::contracts::protocol::{LlmRequest, ToolCall};
 use crate::common::contracts::request::NormalizedRequest;
 use crate::common::contracts::script::Script;
@@ -39,6 +40,7 @@ pub struct Trajectory {
     pub ttft_ms: u32,
     pub tpot_ms: Option<u32>,
     pub finish_reason: Option<String>,
+    pub hook_operation: Option<HookOperation>,
 }
 
 pub struct SessionRecorder {

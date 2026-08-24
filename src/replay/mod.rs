@@ -11,6 +11,7 @@ pub mod calibrate;
 pub mod config;
 pub mod engine;
 pub mod fault;
+pub mod hook;
 pub mod matcher;
 pub mod probe;
 pub mod rng;

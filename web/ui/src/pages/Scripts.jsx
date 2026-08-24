@@ -1,6 +1,7 @@
 // 剧本管理页：列表 / 结构化详情 / 导入 / 导出 / 删除。
 import { useEffect, useState } from 'react';
 import { api, downloadJson, fmtTs } from '../api';
+import HookPlanEditor from '../components/HookPlanEditor';
 import { Btn, ExpandableJson, Field, Section } from '../ui';
 
 const trunc = (s, n = 120) => (s && s.length > n ? `${s.slice(0, n)}…` : s);
@@ -85,7 +86,7 @@ function ChunkBlocks({ chunks }) {
 }
 
 // —— 结构化详情视图 ——
-function ScriptDetail({ script, onBack }) {
+function ScriptDetail({ script, onBack, onError }) {
   const meta = script.meta || {};
   return (
     <Section
@@ -125,6 +126,7 @@ function ScriptDetail({ script, onBack }) {
           <ExpandableJson label="原始请求模板 (request_raw)" value={script.request_raw} />
         </div>
       )}
+      <HookPlanEditor screenplayId={meta.id} onError={onError} />
       <h3>节点序列（{script.nodes.length}）</h3>
       {script.nodes.map((node, i) => (
         <NodeCard key={i} index={i} node={node} />
@@ -214,6 +216,9 @@ function NodeCard({ index, node }) {
           ))}
         </div>
       )}
+      {node.hook && (
+        <ExpandableJson label="请求前 HookOperation" value={node.hook} />
+      )}
       <ExpandableJson label="节点原始 JSON" value={node} />
     </div>
   );
@@ -283,6 +288,8 @@ export default function Scripts({ onError }) {
   const [detail, setDetail] = useState(null);
   const [showImport, setShowImport] = useState(false);
   const [notice, setNotice] = useState('');
+  const [futureId, setFutureId] = useState('');
+  const [hookPlanId, setHookPlanId] = useState('');
 
   const refresh = async () => setScripts(await api('/internal/scripts'));
 
@@ -318,7 +325,7 @@ export default function Scripts({ onError }) {
   };
 
   if (detail) {
-    return <ScriptDetail script={detail} onBack={() => setDetail(null)} />;
+    return <ScriptDetail script={detail} onBack={() => setDetail(null)} onError={onError} />;
   }
 
   return (
@@ -334,6 +341,24 @@ export default function Scripts({ onError }) {
         录制时 session URL 中的 session 即剧本 id；同 session 再次录制会就地追加 / 更新节点（版本不变）。
         点击行「查看」可浏览剧本节点序列。
       </p>
+      <div style={{ border: '1px dashed #cbd5e1', borderRadius: 8, padding: 10, marginBottom: 12 }}>
+        <b>录制前配置 Hook 计划</b>
+        <p style={{ color: '#64748B', fontSize: 13, margin: '6px 0' }}>
+          可输入尚未产生剧本的未来 session id，提前安排完整 Hook 序列。
+        </p>
+        <input
+          value={futureId}
+          onChange={(event) => setFutureId(event.target.value)}
+          placeholder="未来的剧本 / session id"
+          style={{ width: 280, marginRight: 6 }}
+        />
+        <Btn onClick={() => setHookPlanId(futureId.trim())} disabled={!futureId.trim()}>
+          配置计划
+        </Btn>
+      </div>
+      {hookPlanId && (
+        <HookPlanEditor screenplayId={hookPlanId} onError={onError} />
+      )}
       {showImport && (
         <div style={{ border: '1px dashed #cbd5e1', borderRadius: 8, padding: 10, marginBottom: 12 }}>
           <ImportForm
@@ -369,6 +394,7 @@ export default function Scripts({ onError }) {
               <td>{s.provider || '-'}</td>
               <td>
                 <Btn onClick={() => openDetail(s.id)}>查看</Btn>
+                <Btn onClick={() => setHookPlanId(s.id)}>Hook 计划</Btn>
                 <Btn onClick={() => doExport(s)}>导出</Btn>
                 <Btn onClick={() => doDelete(s)} danger>
                   删除

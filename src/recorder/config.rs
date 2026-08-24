@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use super::builder::config::BuilderConfig;
 use super::format::config::FormatterConfig;
+use super::hook::RecorderHookConfig;
 use super::session::config::SessionConfig;
 use super::telemetry::config::RecorderTelemetryConfig;
 use super::trim::config::TrimConfig;
@@ -18,6 +19,8 @@ pub struct RecorderConfig {
     pub trim: TrimConfig,
     pub format: FormatterConfig,
     #[serde(default)]
+    pub hook: RecorderHookConfig,
+    #[serde(default)]
     pub version: VersionConfig,
     #[serde(default)]
     pub telemetry: RecorderTelemetryConfig,
@@ -31,6 +34,10 @@ impl crate::common::config::Config for RecorderConfig {
     fn example() -> &'static str {
         "[recorder.format]\nprovider = \"openai\""
     }
+
+    fn validate(&self) -> crate::common::helpers::error::Result<()> {
+        self.hook.validate()
+    }
 }
 
 impl Default for RecorderConfig {
@@ -40,6 +47,7 @@ impl Default for RecorderConfig {
             builder: Default::default(),
             trim: Default::default(),
             format: Default::default(),
+            hook: Default::default(),
             version: Default::default(),
             telemetry: Default::default(),
         }

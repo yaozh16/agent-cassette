@@ -7,7 +7,7 @@ use crate::common::contracts::protocol::{LlmChunk, SseEvent, ToolCall, ToolFunct
 use crate::common::helpers::error::Result;
 use crate::common::helpers::time::{Clock, SystemClock};
 use crate::control::runtime::policy::RuntimePolicy;
-use crate::recorder::SessionRecording;
+use crate::recorder::{RecordingHook, SessionRecording};
 
 use super::super::account::AccountManager;
 use super::super::governance::{Governance, GovernanceRequest};
@@ -26,6 +26,7 @@ pub struct ForwardRouter {
     governance: Arc<dyn Governance>,
     policy: Arc<RwLock<RuntimePolicy>>,
     recorder: Option<Arc<dyn SessionRecording>>,
+    recording_hook: Option<Arc<dyn RecordingHook>>,
     telemetry: ProxyTelemetry,
     clock: SystemClock,
 }
@@ -44,6 +45,7 @@ impl ForwardRouter {
         account: Arc<dyn AccountManager>,
         governance: Arc<dyn Governance>,
         recorder: Option<Arc<dyn SessionRecording>>,
+        recording_hook: Option<Arc<dyn RecordingHook>>,
         policy: Arc<RwLock<RuntimePolicy>>,
         telemetry: ProxyTelemetry,
     ) -> Result<Self> {
@@ -53,6 +55,7 @@ impl ForwardRouter {
             governance,
             policy,
             recorder,
+            recording_hook,
             telemetry,
             clock: SystemClock,
         })
@@ -69,6 +72,20 @@ impl ForwardRouter {
         let session_id = session_id.to_string();
         let request_id = request_id.to_string();
         let group = group.to_string();
+        let recording = self
+            .policy
+            .read()
+            .map(|policy| policy.proxy.recording)
+            .unwrap_or(false)
+            || force_recording;
+        let hook_operation = if recording {
+            match self.recording_hook.as_ref() {
+                Some(hook) => hook.before_request(&session_id).await?,
+                None => None,
+            }
+        } else {
+            None
+        };
         let account = self.account.select()?;
         self.governance.check(&GovernanceRequest {
             session_id: &session_id,
@@ -92,12 +109,6 @@ impl ForwardRouter {
 
         // 有界通道：慢消费者时向 Provider 流施加背压，避免无界内存增长。
         let (tx, rx) = mpsc::channel(1024);
-        let recording = self
-            .policy
-            .read()
-            .map(|p| p.proxy.recording)
-            .unwrap_or(false)
-            || force_recording;
         let recorder = if recording {
             self.recorder.clone()
         } else {
@@ -138,6 +149,7 @@ impl ForwardRouter {
             if let Some(rec) = recorder {
                 let mut traj = observer.finish();
                 traj.group = group.clone();
+                traj.hook_operation = hook_operation;
                 match rec.record_trajectory(traj).await {
                     Ok(script) => {
                         telemetry.emit(
