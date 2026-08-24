@@ -1,6 +1,7 @@
 // 剧本管理页：列表 / 结构化详情 / 导入 / 导出 / 删除。
 import { useEffect, useState } from 'react';
 import { api, downloadJson, fmtTs } from '../api';
+import AgentRunGuide from '../components/AgentRunGuide';
 import HookPlanEditor from '../components/HookPlanEditor';
 import { Btn, ExpandableJson, Field, Section } from '../ui';
 
@@ -88,11 +89,22 @@ function ChunkBlocks({ chunks }) {
 // —— 结构化详情视图 ——
 function ScriptDetail({ script, onBack, onError }) {
   const meta = script.meta || {};
+  const messages = script.request_raw?.messages || [];
+  const recordedPrompt = [...messages]
+    .reverse()
+    .find((message) => message.role === 'user' && typeof message.content === 'string')
+    ?.content;
   return (
     <Section
       title={`剧本详情：${meta.id}`}
       actions={<Btn onClick={onBack}>← 返回列表</Btn>}
     >
+      <AgentRunGuide
+        screenplayId={meta.id}
+        initialModel={meta.model || script.request_raw?.model || ''}
+        initialPrompt={recordedPrompt || ''}
+        onError={onError}
+      />
       <table cellPadding="4">
         <tbody>
           <tr>

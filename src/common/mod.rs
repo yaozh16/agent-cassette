@@ -6,4 +6,5 @@ pub mod daemon;
 pub mod helpers;
 pub mod hook_execution;
 pub mod operation_directory;
+pub mod service_discovery;
 pub mod telemetry;

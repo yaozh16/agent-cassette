@@ -1,4 +1,4 @@
-// 控制面 API 同源代理封装：/api/* → 核心服务 /internal/* 与 /v1/*。
+// Web API 封装：/api/connection 为本地发现信息，其余 /api/internal/* 代理到核心服务。
 export const api = async (path, opts = {}) => {
   const resp = await fetch(`/api${path}`, {
     headers: { 'content-type': 'application/json' },

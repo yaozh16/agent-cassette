@@ -41,6 +41,7 @@ dependencies = [
  "bytes",
  "clap",
  "reqwest",
+ "serde",
  "tokio",
  "tower-http",
  "tracing",

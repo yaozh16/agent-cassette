@@ -1,5 +1,6 @@
 // 总览页：服务组总览 / 默认组策略 / 服务组配置（原单页前三区块迁移）。
 import { useEffect, useState } from 'react';
+import AgentRunGuide from '../components/AgentRunGuide';
 import SchemaForm from '../components/SchemaForm';
 import { api } from '../api';
 import { Btn, Field, Section } from '../ui';
@@ -161,6 +162,12 @@ export default function Overview({ schemas, onError }) {
       </Section>
 
       <Section title="默认组策略">
+        <AgentRunGuide
+          groupId="default"
+          initialModel={defaultPolicy?.model || ''}
+          modeEnable={groups.find((group) => group.id === 'default')?.mode_enable || {}}
+          onError={onError}
+        />
         {schemas && (
           <div>
             <SchemaForm
@@ -189,6 +196,12 @@ export default function Overview({ schemas, onError }) {
         </select>
         {selected && (
           <div>
+            <AgentRunGuide
+              groupId={selected}
+              initialModel={groupPolicy?.model || ''}
+              modeEnable={groupModes || {}}
+              onError={onError}
+            />
             <h3>策略</h3>
             {schemas && (
               <div>

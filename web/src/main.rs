@@ -2,8 +2,8 @@
 //!
 //! 职责：托管 React 构建产物（web/dist），并把同源 /api 代理到核心控制面 API。
 //! 默认前台运行；`-d` 后台启动，`stop` / `status` 管理后台实例。
-//! 环境变量（--api / --dist 未显式给出时回退）：
-//! - AGENT_CASSETTE_API：核心服务控制面地址（默认 http://127.0.0.1:8080）
+//! 核心服务控制面地址通过本机服务注册自动发现。
+//! 环境变量（--dist 未显式给出时回退）：
 //! - AGENT_CASSETTE_WEB_DIST：静态产物目录（默认 web/dist）
 
 use std::path::PathBuf;
@@ -23,8 +23,12 @@ use reqwest::Client;
 use tower_http::services::ServeDir;
 
 struct AppState {
-    api_base: String,
     client: Client,
+}
+
+#[derive(serde::Serialize)]
+struct ConnectionInfo {
+    endpoint: String,
 }
 
 #[derive(Parser)]
@@ -38,13 +42,6 @@ struct Cli {
     /// Listen address for the web UI
     #[arg(long, default_value = "127.0.0.1:8081")]
     listen: String,
-    /// Upstream control-plane API base
-    #[arg(
-        long,
-        env = "AGENT_CASSETTE_API",
-        default_value = "http://127.0.0.1:8080"
-    )]
-    api: String,
     /// Static asset directory (React build output)
     #[arg(long, env = "AGENT_CASSETTE_WEB_DIST", default_value = "web/dist")]
     dist: String,
@@ -126,8 +123,6 @@ async fn run() -> Result<()> {
             log_file.display().to_string(),
             "--listen".to_string(),
             cli.listen.clone(),
-            "--api".to_string(),
-            cli.api.clone(),
             "--dist".to_string(),
             cli.dist.clone(),
         ];
@@ -151,11 +146,11 @@ async fn run() -> Result<()> {
 
 async fn serve(cli: &Cli, readiness_pid_file: Option<&std::path::Path>) -> Result<()> {
     let state = Arc::new(AppState {
-        api_base: cli.api.clone(),
         client: Client::new(),
     });
 
     let app = Router::new()
+        .route("/api/connection", get(connection_info))
         .route("/api/{*path}", any(api_proxy))
         .route("/healthz", get(|| async { "ok" }))
         .fallback_service(ServeDir::new(&cli.dist))
@@ -182,6 +177,17 @@ async fn serve(cli: &Cli, readiness_pid_file: Option<&std::path::Path>) -> Resul
         .map_err(|e| Error::Internal(format!("web serve: {e}")))
 }
 
+async fn connection_info() -> Response {
+    match agent_cassette::common::service_discovery::discover_agent_endpoint() {
+        Ok(endpoint) => axum::Json(ConnectionInfo { endpoint }).into_response(),
+        Err(error) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("agent-cassette discovery failed: {error}"),
+        )
+            .into_response(),
+    }
+}
+
 /// 同源代理：把 /api/* 转发到核心控制面，保持方法、查询串与请求体。
 /// 仅代理控制面白名单（/internal/*）；数据面保持仅本机直连，
 /// 避免 web 暴露为开放代理（绑定非 loopback 时尤甚）。
@@ -204,7 +210,17 @@ async fn api_proxy(
         )
             .into_response();
     }
-    let url = format!("{}{}", state.api_base, upstream_path);
+    let api_base = match agent_cassette::common::service_discovery::discover_agent_endpoint() {
+        Ok(endpoint) => endpoint,
+        Err(error) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!("agent-cassette discovery failed: {error}"),
+            )
+                .into_response();
+        }
+    };
+    let url = format!("{api_base}{upstream_path}");
     let mut req = state.client.request(method, &url);
     for (name, value) in headers.iter() {
         if name == header::HOST || name == header::CONTENT_LENGTH {

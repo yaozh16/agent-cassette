@@ -382,8 +382,10 @@ async fn run_server(
 
     let server = gateway.bind().await?;
     let endpoint = server.endpoint().to_string();
+    let _service_registration =
+        agent_cassette::common::service_discovery::register_agent_endpoint(&endpoint)?;
     if let Some(pid_file) = readiness_pid_file {
-        agent_cassette::common::daemon::publish_readiness(pid_file, &[endpoint])?;
+        agent_cassette::common::daemon::publish_readiness(pid_file, &[endpoint.clone()])?;
     }
     server.serve().await
 }
