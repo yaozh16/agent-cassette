@@ -60,3 +60,13 @@ impl Default for ServiceGroupConfig {
         }
     }
 }
+
+impl GroupScriptsConfig {
+    pub fn resolve_root(
+        &self,
+        fallback: PathBuf,
+        directory: &crate::common::operation_directory::OperationDirectory,
+    ) -> PathBuf {
+        directory.resolve(self.root.as_ref().unwrap_or(&fallback))
+    }
+}

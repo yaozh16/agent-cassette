@@ -4,7 +4,9 @@ use async_trait::async_trait;
 
 use crate::common::contracts::script::RequestHookMapping;
 use crate::common::helpers::error::Result;
-use crate::common::hook_execution::{create_hook_execution, HookExecution};
+use crate::common::hook_execution::{
+    create_hook_execution, create_hook_execution_in, HookExecution,
+};
 
 use super::ReplayHookConfig;
 
@@ -30,5 +32,14 @@ impl ReplayHookGate for DefaultReplayHookGate {
 pub fn create_replay_hook_gate(config: &ReplayHookConfig) -> Arc<dyn ReplayHookGate> {
     Arc::new(DefaultReplayHookGate {
         execution: create_hook_execution(&config.execution),
+    })
+}
+
+pub fn create_replay_hook_gate_in(
+    config: &ReplayHookConfig,
+    directory: &crate::common::operation_directory::OperationDirectory,
+) -> Arc<dyn ReplayHookGate> {
+    Arc::new(DefaultReplayHookGate {
+        execution: create_hook_execution_in(&config.execution, directory),
     })
 }

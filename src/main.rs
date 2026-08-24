@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
@@ -7,6 +8,7 @@ use clap::{Parser, Subcommand};
 
 use agent_cassette::common::config::Config;
 use agent_cassette::common::helpers::error::{Error, Result};
+use agent_cassette::common::operation_directory::{create_operation_directory, OperationDirectory};
 use agent_cassette::common::telemetry::sink::TelemetrySink;
 use agent_cassette::config::AppConfig;
 use agent_cassette::control::account::vault::create_vault;
@@ -25,10 +27,10 @@ use agent_cassette::gateway::router::{
 use agent_cassette::gateway::telemetry::EdgeTelemetry;
 use agent_cassette::gateway::Gateway;
 use agent_cassette::proxy::{create_proxy, Proxy};
-use agent_cassette::recorder::create_recorder;
-use agent_cassette::replay::create_replay_with_probe;
-use agent_cassette::script_store::{create_store, ScriptStore, ScriptUpdateSink};
-use agent_cassette::telemetry::start_telemetry;
+use agent_cassette::recorder::create_recorder_in;
+use agent_cassette::replay::create_replay_with_probe_in;
+use agent_cassette::script_store::{create_store_in, ScriptStore, ScriptUpdateSink};
+use agent_cassette::telemetry::start_telemetry_in;
 
 #[derive(Parser)]
 #[command(
@@ -91,7 +93,17 @@ enum Command {
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -100,12 +112,14 @@ async fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
-    match cli.command {
+    match &cli.command {
         Some(Command::GenConfig { example, doc }) => {
-            let example = example.unwrap_or_else(|| PathBuf::from("config.example.toml"));
+            let example = example
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("config.example.toml"));
             std::fs::write(&example, agent_cassette::config::render_default_toml(true))?;
             tracing::info!(path = %example.display(), "wrote generated config template");
-            if let Some(doc) = doc {
+            if let Some(doc) = doc.clone() {
                 std::fs::write(doc, agent_cassette::config::render_config_docs_md())?;
                 tracing::info!("wrote generated config doc");
             }
@@ -119,19 +133,17 @@ async fn main() -> Result<()> {
             );
             return Ok(());
         }
-        Some(Command::Stop) => {
-            return agent_cassette::common::daemon::stop(&cli.pid_file());
-        }
-        Some(Command::Status) => {
-            agent_cassette::common::daemon::status(&cli.pid_file())?;
-            return Ok(());
-        }
-        None => {}
+        _ => {}
     }
     let config_path = cli
         .config
         .clone()
         .unwrap_or_else(|| PathBuf::from("config.toml"));
+    let config_path = if config_path.is_absolute() {
+        config_path
+    } else {
+        std::env::current_dir()?.join(config_path)
+    };
     let raw = match std::fs::read_to_string(&config_path) {
         Ok(raw) => raw,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -161,10 +173,20 @@ async fn main() -> Result<()> {
         }
     };
     let cfg = AppConfig::from_toml_str(&raw)?;
+    let operation_directory = create_operation_directory(&cfg.operation_directory)?;
+    let pid_file = operation_directory.resolve(cli.pid_file());
+    let log_file = operation_directory.resolve(cli.log_file());
+
+    match cli.command {
+        Some(Command::Stop) => return agent_cassette::common::daemon::stop(&pid_file),
+        Some(Command::Status) => {
+            agent_cassette::common::daemon::status(&pid_file)?;
+            return Ok(());
+        }
+        _ => {}
+    }
 
     if cli.daemon {
-        let pid_file = cli.pid_file();
-        let log_file = cli.log_file();
         let child_args = vec![
             "--daemon-child".to_string(),
             "--pid-file".to_string(),
@@ -173,29 +195,42 @@ async fn main() -> Result<()> {
             log_file.display().to_string(),
             config_path.display().to_string(),
         ];
-        return agent_cassette::common::daemon::start(
-            &child_args,
-            &pid_file,
-            &log_file,
-            std::slice::from_ref(&cfg.gateway.transport.listen_addr),
-        );
+        return agent_cassette::common::daemon::start(&child_args, &pid_file, &log_file);
     }
 
     let daemon_child = cli.daemon_child;
-    let result = run_server(&cfg).await;
+    let _instance_lock = if daemon_child {
+        Some(agent_cassette::common::daemon::acquire_instance_lock(
+            &pid_file,
+        )?)
+    } else {
+        None
+    };
+    let readiness_pid_file = daemon_child.then(|| pid_file.clone());
+    let result = run_server(
+        &cfg,
+        Arc::clone(&operation_directory),
+        readiness_pid_file.as_deref(),
+    )
+    .await;
     if daemon_child {
-        let _ = std::fs::remove_file(cli.pid_file());
+        let _ = std::fs::remove_file(&pid_file);
+        let _ = agent_cassette::common::daemon::clear_readiness(&pid_file);
     }
     result
 }
 
-async fn run_server(cfg: &AppConfig) -> Result<()> {
+async fn run_server(
+    cfg: &AppConfig,
+    operation_directory: Arc<OperationDirectory>,
+    readiness_pid_file: Option<&std::path::Path>,
+) -> Result<()> {
     // 打点导出器：所有容器共享同一传输
-    let telemetry = start_telemetry(&cfg.telemetry)?;
+    let telemetry = start_telemetry_in(&cfg.telemetry, &operation_directory)?;
     let sink: Arc<dyn TelemetrySink> = telemetry.sink();
 
     // 剧本仓库
-    let store = create_store(&cfg.script_store)?;
+    let store = create_store_in(&cfg.script_store, &operation_directory)?;
 
     // 服务组剧本仓库注册表（组录制同步回全局的写入目标）
     let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
@@ -204,12 +239,13 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
         Arc::new(RwLock::new(HashMap::new()));
 
     // 录制（proxy 录制模式的消费端）
-    let recorder = create_recorder(
+    let recorder = create_recorder_in(
         &cfg.recorder,
         store.clone(),
         sink.clone(),
         group_stores.clone(),
         sinks.clone(),
+        &operation_directory,
     )?;
 
     // 运行策略种子（控制面与数据面共享的初始值；运行期变更经 ControlState 持久化）
@@ -240,7 +276,8 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
     };
 
     // 运行时状态：加载或首启种子（单文件 JSON 全量快照，见 docs/architecture/07）
-    let state_store = StateStore::new(cfg.control.state.state_file.clone());
+    let state_file = cfg.control.state.resolve_state_file(&operation_directory);
+    let state_store = StateStore::new(state_file.clone());
     let mut state = state_store.load()?;
     if state.is_empty() {
         state = ControlState::seed(
@@ -249,7 +286,7 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
             cfg.proxy.governance.clone(),
         );
         // 仅首启（无文件）写种子；损坏回落场景不覆盖（下次变更重建）。
-        if !cfg.control.state.state_file.exists() {
+        if !state_file.exists() {
             state_store.save(&state)?;
         }
     }
@@ -271,12 +308,13 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
 
     // 回放引擎（replay-proxy 探针同步回放）
     let probe_client = proxy.probe_client();
-    let replay = create_replay_with_probe(
+    let replay = create_replay_with_probe_in(
         &cfg.replay,
         store.clone(),
         policy_handle.clone(),
         sink.clone(),
         Some(probe_client.clone()),
+        &operation_directory,
     )?;
     let default_sink: Arc<dyn ScriptUpdateSink> = replay.clone();
     sinks
@@ -302,7 +340,7 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
     let group_router = Arc::new(GroupRouter::new(default_entry, forward_backend));
 
     // 服务组管理面：按运行时状态快照创建初始组（state 为权威，config 仅首启种子）
-    let group_control = Arc::new(GroupControl::with_probe(
+    let group_control = Arc::new(GroupControl::with_probe_in(
         group_router.clone(),
         cfg.replay.clone(),
         sink.clone(),
@@ -310,6 +348,7 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
         group_stores.clone(),
         sinks.clone(),
         Some(probe_client),
+        Arc::clone(&operation_directory),
     ));
     for (id, gc) in &state.groups {
         group_control.create(Some(id.clone()), gc)?;
@@ -328,7 +367,7 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
     // 接入网关
     let auth = create_auth(&cfg.gateway.auth);
     let edge_telemetry = Arc::new(EdgeTelemetry::new(sink));
-    let gateway = Arc::new(Gateway::new(
+    let gateway = Arc::new(Gateway::new_in(
         &cfg.gateway,
         group_router,
         group_control,
@@ -338,9 +377,15 @@ async fn run_server(cfg: &AppConfig) -> Result<()> {
         telemetry.clone(),
         script_control,
         state_handle,
+        &operation_directory,
     ));
 
-    gateway.serve().await
+    let server = gateway.bind().await?;
+    let endpoint = server.endpoint().to_string();
+    if let Some(pid_file) = readiness_pid_file {
+        agent_cassette::common::daemon::publish_readiness(pid_file, &[endpoint])?;
+    }
+    server.serve().await
 }
 
 struct ForwardBackend {

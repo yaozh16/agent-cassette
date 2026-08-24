@@ -13,11 +13,22 @@ use super::operation::CliExecuteOperation;
 
 pub(in crate::common::hook_execution) struct CliExecuteExecutor {
     config: CliExecuteConfig,
+    current_dir: Option<std::path::PathBuf>,
 }
 
 impl CliExecuteExecutor {
     pub fn new(config: CliExecuteConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            current_dir: None,
+        }
+    }
+
+    pub fn new_in(config: CliExecuteConfig, current_dir: std::path::PathBuf) -> Self {
+        Self {
+            config,
+            current_dir: Some(current_dir),
+        }
     }
 }
 
@@ -58,6 +69,9 @@ impl HookExecutor for CliExecuteExecutor {
         self.validate(operation)?;
         let command = CliExecuteOperation::from_operation(operation)?;
         let mut child = Command::new(&command.program);
+        if let Some(current_dir) = &self.current_dir {
+            child.current_dir(current_dir);
+        }
         child
             .args(&command.args)
             .stdin(Stdio::null())

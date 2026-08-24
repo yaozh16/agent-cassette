@@ -4,14 +4,17 @@ use std::sync::{Arc, RwLock};
 
 use crate::common::contracts::script::ScriptMeta;
 use crate::common::helpers::error::{Error, Result};
+use crate::common::operation_directory::OperationDirectory;
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
 use crate::gateway::router::config::default_mode_enable;
 use crate::gateway::router::{GroupEntry, GroupRouter};
-use crate::replay::{create_replay_with_probe, ProbeClient, ReplayConfig};
+use crate::replay::{
+    create_replay_with_probe, create_replay_with_probe_in, ProbeClient, ReplayConfig,
+};
 use crate::script_store::ScriptUpdateSink;
 use crate::script_store::{
-    copy_scripts, create_store, CandidateStore, ScriptStore, ScriptStoreConfig,
+    copy_scripts, create_store, create_store_in, CandidateStore, ScriptStore, ScriptStoreConfig,
 };
 
 use super::config::ServiceGroupConfig;
@@ -28,6 +31,7 @@ pub struct GroupControl {
     candidates: Arc<RwLock<HashMap<String, Arc<RwLock<Vec<String>>>>>>,
     sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
     probe_client: Option<Arc<dyn ProbeClient>>,
+    operation_directory: Option<Arc<OperationDirectory>>,
 }
 
 impl GroupControl {
@@ -59,6 +63,52 @@ impl GroupControl {
         sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
         probe_client: Option<Arc<dyn ProbeClient>>,
     ) -> Self {
+        Self::with_probe_and_directory(
+            router,
+            replay_cfg,
+            sink,
+            global_store,
+            group_stores,
+            sinks,
+            probe_client,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_probe_in(
+        router: Arc<GroupRouter>,
+        replay_cfg: ReplayConfig,
+        sink: Arc<dyn TelemetrySink>,
+        global_store: Arc<dyn ScriptStore>,
+        group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
+        sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
+        probe_client: Option<Arc<dyn ProbeClient>>,
+        operation_directory: Arc<OperationDirectory>,
+    ) -> Self {
+        Self::with_probe_and_directory(
+            router,
+            replay_cfg,
+            sink,
+            global_store,
+            group_stores,
+            sinks,
+            probe_client,
+            Some(operation_directory),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_probe_and_directory(
+        router: Arc<GroupRouter>,
+        replay_cfg: ReplayConfig,
+        sink: Arc<dyn TelemetrySink>,
+        global_store: Arc<dyn ScriptStore>,
+        group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
+        sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
+        probe_client: Option<Arc<dyn ProbeClient>>,
+        operation_directory: Option<Arc<OperationDirectory>>,
+    ) -> Self {
         Self {
             router,
             replay_cfg,
@@ -69,6 +119,7 @@ impl GroupControl {
             candidates: Arc::new(RwLock::new(HashMap::new())),
             sinks,
             probe_client,
+            operation_directory,
         }
     }
 
@@ -80,12 +131,16 @@ impl GroupControl {
         if self.router.get(&id).is_some() {
             return Err(Error::Invalid(format!("group {id} already exists")));
         }
-        let root = cfg
-            .scripts
-            .root
-            .clone()
-            .unwrap_or_else(|| PathBuf::from(format!("data/groups/{id}/scripts")));
-        let inner = create_store(&ScriptStoreConfig { root })?;
+        let fallback = PathBuf::from(format!("data/groups/{id}/scripts"));
+        let root = cfg.scripts.root.clone().unwrap_or_else(|| fallback.clone());
+        let store_config = ScriptStoreConfig { root };
+        let inner = match self.operation_directory.as_deref() {
+            Some(directory) => {
+                let root = cfg.scripts.resolve_root(fallback, directory);
+                create_store_in(&ScriptStoreConfig { root }, directory)?
+            }
+            None => create_store(&store_config)?,
+        };
         copy_scripts(self.global_store.as_ref(), inner.as_ref())?;
         let candidates_handle = Arc::new(RwLock::new(cfg.scripts.candidates.clone()));
         let store = Arc::new(CandidateStore::new(inner, Arc::clone(&candidates_handle)));
@@ -101,13 +156,23 @@ impl GroupControl {
                 .map_err(|_| Error::Internal("policy lock poisoned".into()))?,
         };
         let policy_handle = Arc::new(RwLock::new(policy));
-        let replay = create_replay_with_probe(
-            &self.replay_cfg,
-            store.clone(),
-            Arc::clone(&policy_handle),
-            self.sink.clone(),
-            self.probe_client.clone(),
-        )?;
+        let replay = match self.operation_directory.as_deref() {
+            Some(directory) => create_replay_with_probe_in(
+                &self.replay_cfg,
+                store.clone(),
+                Arc::clone(&policy_handle),
+                self.sink.clone(),
+                self.probe_client.clone(),
+                directory,
+            )?,
+            None => create_replay_with_probe(
+                &self.replay_cfg,
+                store.clone(),
+                Arc::clone(&policy_handle),
+                self.sink.clone(),
+                self.probe_client.clone(),
+            )?,
+        };
         let sink: Arc<dyn ScriptUpdateSink> = replay.clone();
         self.sinks
             .write()

@@ -33,7 +33,24 @@ impl HookExecution for DefaultHookExecution {
 }
 
 pub fn create_hook_execution(config: &HookExecutionConfig) -> Arc<dyn HookExecution> {
-    let cli: Arc<dyn HookExecutor> = Arc::new(CliExecuteExecutor::new(config.cli.clone()));
+    create(config, None)
+}
+
+pub fn create_hook_execution_in(
+    config: &HookExecutionConfig,
+    directory: &crate::common::operation_directory::OperationDirectory,
+) -> Arc<dyn HookExecution> {
+    create(config, Some(directory.root().to_path_buf()))
+}
+
+fn create(
+    config: &HookExecutionConfig,
+    current_dir: Option<std::path::PathBuf>,
+) -> Arc<dyn HookExecution> {
+    let cli: Arc<dyn HookExecutor> = match current_dir {
+        Some(current_dir) => Arc::new(CliExecuteExecutor::new_in(config.cli.clone(), current_dir)),
+        None => Arc::new(CliExecuteExecutor::new(config.cli.clone())),
+    };
     let mut executors: HashMap<&'static str, Arc<dyn HookExecutor>> = HashMap::new();
     executors.insert(cli.kind(), cli);
     Arc::new(DefaultHookExecution { executors })

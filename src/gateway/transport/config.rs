@@ -24,12 +24,52 @@ fn default_listen() -> String {
 
 impl crate::common::config::Config for TransportConfig {
     fn validate(&self) -> Result<()> {
-        if self.listen_addr.trim().is_empty() {
-            return Err(crate::common::helpers::error::Error::Invalid(
-                "gateway.transport.listen_addr must not be empty".into(),
+        if self.tls_cert.is_some() != self.tls_key.is_some() {
+            return Err(crate::common::helpers::error::Error::configuration(
+                "tls",
+                "tls_cert and tls_key to be configured together",
+                "tls_cert = \"cert.pem\" and tls_key = \"key.pem\"",
+                format!("tls_cert={:?}, tls_key={:?}", self.tls_cert, self.tls_key),
             ));
         }
+        let address = self.effective_listen_addr();
+        if address.is_empty() {
+            return Err(crate::common::helpers::error::Error::configuration(
+                "listen_addr",
+                "an IP socket address or a port",
+                "\"127.0.0.1:8080\" or \"8080\"",
+                "\"\"",
+            ));
+        }
+        address.parse::<std::net::SocketAddr>().map_err(|_| {
+            crate::common::helpers::error::Error::configuration(
+                "listen_addr",
+                "an IP socket address or a port",
+                "\"127.0.0.1:8080\" or \"8080\"",
+                format!("{:?}", self.listen_addr),
+            )
+        })?;
         Ok(())
+    }
+}
+
+impl TransportConfig {
+    pub fn effective_listen_addr(&self) -> String {
+        let address = self.listen_addr.trim();
+        match address.parse::<u16>() {
+            Ok(port) => format!("127.0.0.1:{port}"),
+            Err(_) => address.to_string(),
+        }
+    }
+
+    pub fn resolve_tls_paths(
+        &self,
+        directory: &crate::common::operation_directory::OperationDirectory,
+    ) -> (Option<PathBuf>, Option<PathBuf>) {
+        (
+            self.tls_cert.as_ref().map(|path| directory.resolve(path)),
+            self.tls_key.as_ref().map(|path| directory.resolve(path)),
+        )
     }
 }
 

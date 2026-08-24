@@ -26,7 +26,7 @@ use crate::script_store::{ScriptStore, ScriptUpdateSink};
 
 use super::config::ReplayConfig;
 use super::fault::{create_fault, FaultInjector};
-use super::hook::{create_replay_hook_gate, ReplayHookGate};
+use super::hook::{create_replay_hook_gate, create_replay_hook_gate_in, ReplayHookGate};
 use super::matcher::{GlobalIndex, MatcherStrategy};
 use super::rng::SeededRng;
 use super::script::ScriptLoader;
@@ -63,12 +63,48 @@ impl ReplayEngine {
         sink: Arc<dyn TelemetrySink>,
         probe_client: Option<Arc<dyn ProbeClient>>,
     ) -> Result<Self> {
+        Self::with_hook_gate(
+            cfg,
+            store,
+            policy,
+            sink,
+            probe_client,
+            create_replay_hook_gate(&cfg.hook),
+        )
+    }
+
+    pub fn with_probe_in(
+        cfg: &ReplayConfig,
+        store: Arc<dyn ScriptStore>,
+        policy: Arc<RwLock<RuntimePolicy>>,
+        sink: Arc<dyn TelemetrySink>,
+        probe_client: Option<Arc<dyn ProbeClient>>,
+        directory: &crate::common::operation_directory::OperationDirectory,
+    ) -> Result<Self> {
+        Self::with_hook_gate(
+            cfg,
+            store,
+            policy,
+            sink,
+            probe_client,
+            create_replay_hook_gate_in(&cfg.hook, directory),
+        )
+    }
+
+    fn with_hook_gate(
+        cfg: &ReplayConfig,
+        store: Arc<dyn ScriptStore>,
+        policy: Arc<RwLock<RuntimePolicy>>,
+        sink: Arc<dyn TelemetrySink>,
+        probe_client: Option<Arc<dyn ProbeClient>>,
+        hook_gate: Arc<dyn ReplayHookGate>,
+    ) -> Result<Self> {
         Ok(Self {
             loader: Arc::new(ScriptLoader::new(store)),
             strategy: cfg.matcher.strategy,
             global: Arc::new(RwLock::new(None)),
             model_shaper: create_shaper(&cfg.shaping),
-            hook_gate: create_replay_hook_gate(&cfg.hook),
+            hook_gate,
             in_flight: Arc::new(AtomicUsize::new(0)),
             policy,
             telemetry: ReplayTelemetry::new(sink),

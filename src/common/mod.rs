@@ -5,4 +5,5 @@ pub mod contracts;
 pub mod daemon;
 pub mod helpers;
 pub mod hook_execution;
+pub mod operation_directory;
 pub mod telemetry;

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::common::config::{Config, SectionSpec};
 use crate::common::helpers::error::Result;
+use crate::common::operation_directory::OperationDirectoryConfig;
 use crate::control::config::ControlConfig;
 use crate::control::group::ServiceGroupConfig;
 use crate::gateway::GatewayConfig;
@@ -20,6 +21,8 @@ use crate::telemetry::TelemetryConfig;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppConfig {
+    #[serde(default)]
+    pub operation_directory: OperationDirectoryConfig,
     pub gateway: GatewayConfig,
     pub proxy: ProxyConfig,
     pub recorder: RecorderConfig,
@@ -33,6 +36,9 @@ pub struct AppConfig {
 
 impl Config for AppConfig {
     fn validate(&self) -> Result<()> {
+        self.operation_directory
+            .validate()
+            .map_err(|error| error.within_configuration("operation_directory"))?;
         self.gateway.validate()?;
         self.proxy.validate()?;
         self.recorder.validate()?;
@@ -56,17 +62,19 @@ impl Config for AppConfig {
 impl AppConfig {
     /// 根配置的文件级入口：整段 TOML 解析 + 逐层校验（仅根配置持有）。
     pub fn from_toml_str(s: &str) -> Result<Self> {
-        let cfg: Self = toml::from_str(s).map_err(|e| {
-            crate::common::helpers::error::Error::Invalid(format!("config toml: {e}"))
-        })?;
-        cfg.validate()?;
-        Ok(cfg)
+        crate::config_loader::load(s)
     }
 }
 
 /// section 注册表：运行时装配与生成/UI 消费共用的唯一映射。
 pub fn config_sections() -> Vec<SectionSpec> {
     vec![
+        SectionSpec::new(
+            "operation_directory",
+            OperationDirectoryConfig::schema,
+            OperationDirectoryConfig::summary(),
+            OperationDirectoryConfig::example(),
+        ),
         SectionSpec::new(
             "gateway",
             GatewayConfig::schema,
@@ -433,6 +441,7 @@ fn placeholder_literal(s: &serde_json::Value) -> String {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
+            operation_directory: Default::default(),
             gateway: Default::default(),
             proxy: Default::default(),
             recorder: Default::default(),

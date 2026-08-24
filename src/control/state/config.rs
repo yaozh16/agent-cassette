@@ -17,6 +17,15 @@ fn default_state_file() -> PathBuf {
 
 impl crate::common::config::Config for ControlStateConfig {}
 
+impl ControlStateConfig {
+    pub fn resolve_state_file(
+        &self,
+        directory: &crate::common::operation_directory::OperationDirectory,
+    ) -> PathBuf {
+        directory.resolve(&self.state_file)
+    }
+}
+
 impl Default for ControlStateConfig {
     fn default() -> Self {
         Self {

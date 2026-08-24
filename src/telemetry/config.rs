@@ -52,6 +52,17 @@ impl crate::common::config::Config for TelemetryConfig {
     }
 }
 
+impl TelemetryConfig {
+    pub fn resolve_paths(
+        &self,
+        directory: &crate::common::operation_directory::OperationDirectory,
+    ) -> Self {
+        let mut resolved = self.clone();
+        resolved.export_path = directory.resolve(&self.export_path);
+        resolved
+    }
+}
+
 impl Default for TelemetryConfig {
     fn default() -> Self {
         Self {

@@ -9,3 +9,10 @@ pub fn create_scheduled_hook_store(
 ) -> Result<Arc<dyn ScheduledHookStore>> {
     FileScheduledHookStore::open(config)
 }
+
+pub fn create_scheduled_hook_store_in(
+    config: &ScheduledHookStoreConfig,
+    directory: &crate::common::operation_directory::OperationDirectory,
+) -> Result<Arc<dyn ScheduledHookStore>> {
+    FileScheduledHookStore::open(&config.resolve_paths(directory))
+}

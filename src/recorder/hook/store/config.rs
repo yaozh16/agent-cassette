@@ -29,6 +29,15 @@ impl ScheduledHookStoreConfig {
         }
         Ok(())
     }
+
+    pub(crate) fn resolve_paths(
+        &self,
+        directory: &crate::common::operation_directory::OperationDirectory,
+    ) -> Self {
+        Self {
+            path: directory.resolve(&self.path),
+        }
+    }
 }
 
 fn default_path() -> PathBuf {

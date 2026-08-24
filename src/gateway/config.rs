@@ -34,8 +34,12 @@ impl crate::common::config::Config for GatewayConfig {
     }
 
     fn validate(&self) -> Result<()> {
-        self.transport.validate()?;
-        self.router.validate()?;
+        self.transport
+            .validate()
+            .map_err(|error| error.within_configuration("transport"))?;
+        self.router
+            .validate()
+            .map_err(|error| error.within_configuration("router"))?;
         Ok(())
     }
 }

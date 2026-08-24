@@ -6,11 +6,13 @@ use crate::common::contracts::script::{Script, ScriptMeta};
 use crate::common::helpers::error::Result;
 
 pub mod config;
+mod factory;
 pub mod file_store;
 pub mod grouped;
 pub mod meta;
 
 pub use config::*;
+pub use factory::*;
 pub use file_store::*;
 pub use grouped::*;
 pub use meta::*;
@@ -37,9 +39,4 @@ pub trait ScriptStore: Send + Sync {
 /// 回放引擎就地插入内存索引，无需指纹重建。
 pub trait ScriptUpdateSink: Send + Sync {
     fn on_script_updated(&self, script: Arc<Script>);
-}
-
-/// 按配置创建剧本仓库（默认文件系统实现）。
-pub fn create_store(cfg: &ScriptStoreConfig) -> Result<Arc<dyn ScriptStore>> {
-    FileScriptStore::open(cfg)
 }

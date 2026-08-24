@@ -35,6 +35,17 @@ impl crate::common::config::Config for ScriptStoreConfig {
     }
 }
 
+impl ScriptStoreConfig {
+    pub fn resolve_paths(
+        &self,
+        directory: &crate::common::operation_directory::OperationDirectory,
+    ) -> Self {
+        Self {
+            root: directory.resolve(&self.root),
+        }
+    }
+}
+
 impl Default for ScriptStoreConfig {
     fn default() -> Self {
         Self {

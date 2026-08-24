@@ -2,7 +2,7 @@
 
 use schemars::JsonSchema;
 
-use crate::common::helpers::error::{Error, Result};
+use crate::common::helpers::error::Result;
 
 /// 配置自管理 trait：每个 config 只消费结构化 JSON 对象，不感知 section。
 /// 文件级 TOML 入口仅由根配置（AppConfig）提供（`from_toml_str`）。
@@ -26,8 +26,7 @@ pub trait Config:
 
     /// 从 JSON 对象构造并校验（serde 解析 + validate）。
     fn from_json(v: serde_json::Value) -> Result<Self> {
-        let cfg: Self =
-            serde_json::from_value(v).map_err(|e| Error::Invalid(format!("config json: {e}")))?;
+        let cfg: Self = super::diagnostic::deserialize_json(v)?;
         cfg.validate()?;
         Ok(cfg)
     }

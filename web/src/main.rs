@@ -7,6 +7,7 @@
 //! - AGENT_CASSETTE_WEB_DIST：静态产物目录（默认 web/dist）
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use agent_cassette::common::daemon;
@@ -86,7 +87,17 @@ impl Cli {
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -120,18 +131,25 @@ async fn main() -> Result<()> {
             "--dist".to_string(),
             cli.dist.clone(),
         ];
-        return daemon::start(&child_args, &pid_file, &log_file, &[cli.listen.clone()]);
+        return daemon::start(&child_args, &pid_file, &log_file);
     }
 
     let daemon_child = cli.daemon_child;
-    let result = serve(&cli).await;
+    let _instance_lock = if daemon_child {
+        Some(daemon::acquire_instance_lock(&cli.pid_file())?)
+    } else {
+        None
+    };
+    let readiness_pid_file = daemon_child.then(|| cli.pid_file());
+    let result = serve(&cli, readiness_pid_file.as_deref()).await;
     if daemon_child {
         let _ = std::fs::remove_file(cli.pid_file());
+        let _ = daemon::clear_readiness(&cli.pid_file());
     }
     result
 }
 
-async fn serve(cli: &Cli) -> Result<()> {
+async fn serve(cli: &Cli, readiness_pid_file: Option<&std::path::Path>) -> Result<()> {
     let state = Arc::new(AppState {
         api_base: cli.api.clone(),
         client: Client::new(),
@@ -146,7 +164,19 @@ async fn serve(cli: &Cli) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(&cli.listen)
         .await
         .map_err(|e| Error::Invalid(format!("cannot bind {}: {e}", cli.listen)))?;
-    tracing::info!(addr = %cli.listen, "web ui listening");
+    let mut address = listener.local_addr()?;
+    if address.ip().is_unspecified() {
+        address.set_ip(if address.is_ipv6() {
+            std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
+        } else {
+            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+        });
+    }
+    let endpoint = format!("http://{address}");
+    tracing::info!(url = %endpoint, "web ui listening");
+    if let Some(pid_file) = readiness_pid_file {
+        daemon::publish_readiness(pid_file, &[endpoint])?;
+    }
     axum::serve(listener, app)
         .await
         .map_err(|e| Error::Internal(format!("web serve: {e}")))

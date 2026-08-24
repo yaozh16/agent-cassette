@@ -8,6 +8,15 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("toml: {0}")]
     Toml(#[from] toml::de::Error),
+    #[error(
+        "configuration `{path}` is invalid\n  expected: {expected}\n  example: {example}\n  actual: {actual}"
+    )]
+    Configuration {
+        path: String,
+        expected: String,
+        example: String,
+        actual: String,
+    },
     #[error("not found: {0}")]
     NotFound(String),
     #[error("invalid: {0}")]
@@ -18,6 +27,46 @@ pub enum Error {
     Provider(String),
     #[error("internal: {0}")]
     Internal(String),
+}
+
+impl Error {
+    pub fn configuration(
+        path: impl Into<String>,
+        expected: impl Into<String>,
+        example: impl Into<String>,
+        actual: impl Into<String>,
+    ) -> Self {
+        Self::Configuration {
+            path: path.into(),
+            expected: expected.into(),
+            example: example.into(),
+            actual: actual.into(),
+        }
+    }
+
+    pub fn within_configuration(self, parent: &str) -> Self {
+        match self {
+            Self::Configuration {
+                path,
+                expected,
+                example,
+                actual,
+            } => {
+                let path = if path == "<root>" {
+                    parent.to_string()
+                } else {
+                    format!("{parent}.{path}")
+                };
+                Self::Configuration {
+                    path,
+                    expected,
+                    example,
+                    actual,
+                }
+            }
+            error => error,
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

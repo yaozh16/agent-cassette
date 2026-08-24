@@ -15,22 +15,7 @@ use tower::ServiceExt;
 use crate::common::helpers::error::{Error, Result};
 
 /// HTTPS 监听（TLS 终止）：rustls accept 循环，逐连接握手后经 hyper-util 交给 axum。
-pub async fn serve_tls(
-    listener: TcpListener,
-    app: Router,
-    cert_path: &Path,
-    key_path: &Path,
-) -> Result<()> {
-    let certs: Vec<rustls::pki_types::CertificateDer<'static>> =
-        rustls_pemfile::certs(&mut BufReader::new(File::open(cert_path)?))
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-    let key = rustls_pemfile::private_key(&mut BufReader::new(File::open(key_path)?))?
-        .ok_or_else(|| Error::Invalid(format!("no private key in {}", key_path.display())))?;
-    let config = rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .map_err(|e| Error::Internal(format!("tls config: {e}")))?;
-    let acceptor = TlsAcceptor::from(Arc::new(config));
+pub async fn serve_tls(listener: TcpListener, app: Router, acceptor: TlsAcceptor) -> Result<()> {
     let app = Arc::new(app);
 
     loop {
@@ -54,6 +39,19 @@ pub async fn serve_tls(
             }
         });
     }
+}
+
+pub(in crate::gateway) fn load_acceptor(cert_path: &Path, key_path: &Path) -> Result<TlsAcceptor> {
+    let certs: Vec<rustls::pki_types::CertificateDer<'static>> =
+        rustls_pemfile::certs(&mut BufReader::new(File::open(cert_path)?))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+    let key = rustls_pemfile::private_key(&mut BufReader::new(File::open(key_path)?))?
+        .ok_or_else(|| Error::Invalid(format!("no private key in {}", key_path.display())))?;
+    let config = rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .map_err(|e| Error::Internal(format!("tls config: {e}")))?;
+    Ok(TlsAcceptor::from(Arc::new(config)))
 }
 
 struct RouterService(Arc<Router>);
