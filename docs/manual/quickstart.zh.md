@@ -5,7 +5,7 @@
 ## 前置条件
 
 - Rust 工具链（`cargo build --release` 可用）
-- 一个可访问的 LLM 后端和 API Key。示例配置内置自建 dashscope 后端（`api_base` + `DASHSCOPE_API_KEY`），也可换成其它 OpenAI 兼容后端，见 [配置参考](configuration.zh.md)
+- 一个可访问的 LLM 后端、该后端真实存在的模型 id 和 API Key。支持 OpenAI Compatible 或 Anthropic 协议，见 [配置参考](configuration.zh.md)
 
 ## 第 1 步：构建
 
@@ -19,13 +19,13 @@ cargo build --release
 
 ```bash
 cp config.example.toml config.toml
-export DASHSCOPE_API_KEY=your_key   # 与 config.toml 中 proxy.provider.api_key_env 对应
+export PROVIDER_API_KEY=your_key   # 与 config.toml 中 proxy.provider.api_key_env 对应
 ```
 
 必填字段（`# required`）为 `CHANGE_ME` 占位，启动前需填写：
 
 - `gateway.transport.listen_addr`（如 `127.0.0.1:8080`）
-- `proxy.provider.*`（`provider` / `model` / `api_base` / `api_key_env`；可直接使用内置 dashscope 预设：`dashscope` / `GLM-5.2` / `http://113.46.219.251:8080/v1` / `DASHSCOPE_API_KEY`）
+- `proxy.provider.*`（首启 Upstream 候选的 `provider` / `model` / `api_base` / `api_key_env`；启动时会真实读取模型目录并拒绝无效模型或 Key）
 - `script_store.root`（如 `data/scripts`）
 - `telemetry.export_path`（如 `data/telemetry.ndjson`）
 
@@ -53,7 +53,7 @@ curl http://127.0.0.1:8080/healthz
 curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions \
   -H 'content-type: application/json' \
   -d '{
-    "model": "GLM-5.2",
+    "model": "model-id",
     "messages": [{"role": "user", "content": "用一句话介绍你自己"}],
     "stream": true
   }'
@@ -75,7 +75,7 @@ curl -N http://127.0.0.1:8080/mode/replay/v1/chat/completions \
   -H 'content-type: application/json' \
   -H 'x-session-id: demo-001' \
   -d '{
-    "model": "GLM-5.2",
+    "model": "model-id",
     "messages": [{"role": "user", "content": "用一句话介绍你自己"}],
     "stream": true
   }'

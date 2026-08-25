@@ -64,6 +64,22 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
         .route("/internal/telemetry", get(control::get_telemetry))
         .route("/internal/calibration", get(control::get_calibration))
         .route(
+            "/internal/upstreams",
+            get(control::list_upstreams).post(control::create_upstream),
+        )
+        .route(
+            "/internal/upstreams/{id}",
+            put(control::replace_upstream).delete(control::delete_upstream),
+        )
+        .route(
+            "/internal/upstreams/{id}/default",
+            put(control::set_default_upstream),
+        )
+        .route(
+            "/internal/upstreams/{id}/test",
+            post(control::test_upstream),
+        )
+        .route(
             "/internal/scripts",
             get(control::get_scripts).post(control::post_script_import),
         )

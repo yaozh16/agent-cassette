@@ -10,7 +10,7 @@ AgentCassette 是一个**可控的假 LLM 端点**：把它配置成 Agent 的 `
 
 | 路径模式 | 行为 |
 |---|---|
-| `/mode/forward/...` | 转发到真实 Provider（`proxy.provider` 配置） |
+| `/mode/forward/...` | 经 UpstreamService 解析 model 后转发到已验证的真实 Provider |
 | `/mode/record/...` | 转发的同时录制轨迹并产出剧本 |
 | `/mode/replay/...` | 按剧本确定性回放，不访问真实后端 |
 | `/mode/replay-proxy/...` | 按剧本回放，同时裁剪请求经真实后端计时——sync 门控首包对齐真实 TTFT，async 仅测量 |
@@ -87,7 +87,9 @@ AgentCassette 是一个**可控的假 LLM 端点**：把它配置成 Agent 的 `
 
 - **限流**：令牌桶（`proxy.governance.rate_per_sec` / `burst`），作用于转发路径，超限返回 `rate limited`
 - **计费**：按响应字符数折算 token 计数（初版仅计数，查询接口后续版本提供）
-- **账号池**：初版单账号直连（由 `proxy.provider` 决定），多账号池为后续扩展
+- **Upstream 管理**：运行时支持多个已验证连接；注册/修改时真实读取模型目录，forward 与 replay probe 共用同一解析结果
+- **凭据隔离**：环境变量只保存引用名，托管 Key 只写且不经读取 API 返回
+- **账号池**：配额主体与多账号调度仍为后续扩展，不与 Upstream 连接管理混为一体
 - **鉴权**：`gateway.auth.enabled` 已预留，初版不校验（NoopAuth）
 
 ## 遥测与校准

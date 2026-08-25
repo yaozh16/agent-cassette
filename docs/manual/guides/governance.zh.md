@@ -16,7 +16,7 @@ burst = 20
 ```bash
 curl -i http://127.0.0.1:8080/mode/forward/v1/chat/completions \
   -H 'content-type: application/json' \
-  -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"你好"}],"stream":true}'
+  -d '{"model":"model-id","messages":[{"role":"user","content":"你好"}],"stream":true}'
 # HTTP/1.1 400 Bad Request
 # rate limited
 ```
@@ -25,12 +25,13 @@ curl -i http://127.0.0.1:8080/mode/forward/v1/chat/completions \
 
 转发响应结束时按字符数折算 token（`字符数 / 4`）累计计数。当前版本为**进程内计数**，无 HTTP 查询接口（库级 `billed_tokens()` 预留）；需要按账号 / 会话维度的账单时，可先用遥测事件自行聚合。
 
-## 账号与鉴权现状
+## Upstream、账号与鉴权边界
 
-- **账号池**：初版为单账号直连，账号信息来自 `proxy.provider`（provider / model / api_base / api_key_env）
+- **Upstream**：由独立 UpstreamService 管理连接、模型目录和凭据，通过 Web 或 `/internal/upstreams*` 运行时调整
+- **账号池**：配额主体和多账号调度仍为预留能力，不负责保存 Upstream Key
 - **鉴权**：`gateway.auth.enabled` 已预留，当前版本不校验任何请求头
 
-这三项（多账号池、计费查询、真实鉴权）在路线图中属于后续迭代的治理能力，见 [05-roadmap](../../architecture/05-roadmap.zh.md)。
+多账号池和真实鉴权仍属于后续治理能力，见 [05-roadmap](../../architecture/05-roadmap.zh.md)。
 
 ## 验收
 

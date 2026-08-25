@@ -44,7 +44,8 @@ impl<'a> ServerBootstrap<'a> {
             &policy_state,
             telemetry_sink.clone(),
             self.operation_directory.clone(),
-        )?;
+        )
+        .await?;
 
         let _runtime_control =
             create_runtime_control(&self.config.control.runtime, policy_state.policy.clone());
@@ -54,7 +55,11 @@ impl<'a> ServerBootstrap<'a> {
             recording.group_stores.clone(),
             recording.recorder.hook_plan_admin(),
         );
-        let _account_control = create_account_control(&self.config.control.account, create_vault());
+        let account_control = create_account_control(
+            &self.config.control.account,
+            create_vault(),
+            routing.upstreams.clone(),
+        );
         let gateway = Arc::new(Gateway::new_in(
             &self.config.gateway,
             routing.router,
@@ -65,6 +70,7 @@ impl<'a> ServerBootstrap<'a> {
             telemetry.clone(),
             script_control,
             policy_state.handle,
+            account_control,
             &self.operation_directory,
         ));
 

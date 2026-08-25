@@ -9,6 +9,7 @@ use crate::common::helpers::error::Result;
 use crate::control::group::GroupControl;
 use crate::control::script::ScriptControl;
 use crate::control::state::ControlStateHandle;
+use crate::control::AccountControl;
 use crate::proxy::Governance;
 use crate::telemetry::Ingestor;
 
@@ -26,6 +27,7 @@ pub struct Gateway {
     telemetry_reader: Arc<Ingestor>,
     script_control: Arc<ScriptControl>,
     state: Arc<ControlStateHandle>,
+    account_control: Arc<dyn AccountControl>,
     listen: String,
     tls_cert: Option<PathBuf>,
     tls_key: Option<PathBuf>,
@@ -70,6 +72,7 @@ impl Gateway {
         telemetry_reader: Arc<Ingestor>,
         script_control: Arc<ScriptControl>,
         state: Arc<ControlStateHandle>,
+        account_control: Arc<dyn AccountControl>,
     ) -> Self {
         Self::from_parts(
             config,
@@ -81,6 +84,7 @@ impl Gateway {
             telemetry_reader,
             script_control,
             state,
+            account_control,
             config.transport.tls_cert.clone(),
             config.transport.tls_key.clone(),
         )
@@ -97,6 +101,7 @@ impl Gateway {
         telemetry_reader: Arc<Ingestor>,
         script_control: Arc<ScriptControl>,
         state: Arc<ControlStateHandle>,
+        account_control: Arc<dyn AccountControl>,
         directory: &crate::common::operation_directory::OperationDirectory,
     ) -> Self {
         let (tls_cert, tls_key) = config.transport.resolve_tls_paths(directory);
@@ -110,6 +115,7 @@ impl Gateway {
             telemetry_reader,
             script_control,
             state,
+            account_control,
             tls_cert,
             tls_key,
         )
@@ -126,6 +132,7 @@ impl Gateway {
         telemetry_reader: Arc<Ingestor>,
         script_control: Arc<ScriptControl>,
         state: Arc<ControlStateHandle>,
+        account_control: Arc<dyn AccountControl>,
         tls_cert: Option<PathBuf>,
         tls_key: Option<PathBuf>,
     ) -> Self {
@@ -138,6 +145,7 @@ impl Gateway {
             telemetry_reader,
             script_control,
             state,
+            account_control,
             listen: config.transport.effective_listen_addr(),
             tls_cert,
             tls_key,
@@ -166,6 +174,10 @@ impl Gateway {
 
     pub fn state(&self) -> &Arc<ControlStateHandle> {
         &self.state
+    }
+
+    pub fn account_control(&self) -> &Arc<dyn AccountControl> {
+        &self.account_control
     }
 
     pub async fn bind(self: Arc<Self>) -> Result<GatewayServer> {

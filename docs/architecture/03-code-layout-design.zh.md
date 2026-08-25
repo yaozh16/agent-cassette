@@ -14,6 +14,16 @@
 src/
 ├── lib.rs                    # crate 入口，pub use 各 container 对外接口
 ├── config.rs                 # 根配置：AppConfig 强类型装配 + config_sections() section 注册表
+├── config_loader/            # 根配置文件解析与字段路径诊断
+│   ├── mod.rs                # 配置加载接口导出
+│   └── loader.rs             # TOML 解析、逐层校验与面向用户的错误组装
+├── bootstrap/                # 进程组合根，仅负责装配 container
+│   ├── mod.rs                # ServerBootstrap 导出
+│   ├── server.rs             # 服务启动生命周期与控制面装配
+│   ├── recording.rs          # 剧本仓库、Recorder 与更新 sink 装配
+│   ├── policy_state.rs       # 运行策略种子与持久状态装载
+│   ├── routing.rs            # Upstream、Proxy、Replay 与 GroupRouter 接线
+│   └── forward_backend.rs    # Proxy 到 Gateway LlmBackend 端口适配
 ├── common/                   # 共享基础层（契约/工具/打点传输）
 │   ├── mod.rs                # common 声明与导出
 │   ├── config/               # 配置自管理契约
@@ -72,6 +82,8 @@ src/
 ├── gateway/                  # 统一接入网关
 │   ├── mod.rs                # Gateway 对外接口导出
 │   ├── config.rs             # GatewayConfig，仅组合子模块 Config
+│   ├── server.rs             # Gateway 生命周期、监听绑定与共享依赖
+│   ├── routes.rs             # 数据面/控制面路由表与 LLM 请求准备
 │   ├── transport/            # HTTP/HTTPS 监听与 TLS 终止
 │   │   ├── mod.rs            # Listener trait, ListenerFactory
 │   │   ├── config.rs         # TransportConfig
@@ -99,9 +111,17 @@ src/
 │       ├── mod.rs            # EdgeTelemetry trait
 │       ├── config.rs         # EdgeTelemetryConfig
 │       └── emitter.rs        # 打点发射（复用 common 传输）
+├── upstream/                 # UpstreamService：运行时上游连接唯一管理面
+│   ├── mod.rs                # UpstreamService 与安全数据结构导出
+│   ├── config.rs             # UpstreamConfig，仅组合准入、探针与存储子模块 Config
+│   ├── model.rs              # 注册输入、脱敏记录、凭据来源与解析结果
+│   ├── service.rs            # 注册/替换/删除/默认选择/模型解析；写入前强制探测
+│   ├── probe.rs              # 携带真实凭据读取 Provider 模型目录并计时
+│   └── storage.rs            # 运行时目录下的私有 catalog 原子持久化（Unix 0600）
 ├── proxy/                    # 真实转发服务
 │   ├── mod.rs                # Proxy 对外接口导出
 │   ├── config.rs             # ProxyConfig，仅组合子模块 Config
+│   ├── service.rs            # Proxy facade 与 ForwardRouter 工厂装配
 │   ├── forward/              # 请求转发与 SSE 会话维持
 │   │   ├── mod.rs            # ForwardRouter trait, ForwardRouterFactory
 │   │   ├── config.rs         # ForwardConfig
@@ -116,12 +136,12 @@ src/
 │   │   ├── mod.rs            # AccountManager trait, AccountManagerFactory
 │   │   ├── config.rs         # AccountConfig
 │   │   └── pool.rs           # 账号池缓存与健康状态
-│   ├── provider/             # Provider API 适配
-│   │   ├── mod.rs            # ProviderAdapter trait, ProviderRegistry, ProviderFactory
-│   │   ├── config.rs         # ProviderConfig
+│   ├── provider/             # 无状态 Provider 协议适配
+│   │   ├── mod.rs            # 按 ResolvedUpstream 创建 ProviderAdapter
+│   │   ├── config.rs         # 启动配置中的兼容种子结构
 │   │   ├── openai.rs         # OpenAI API 适配器
 │   │   ├── anthropic.rs      # Anthropic API 适配器
-│   │   └── custom.rs         # 自建集群适配器
+│   │   └── sse.rs            # Provider SSE frame 解码
 │   ├── trajectory/           # 轨迹观测
 │   │   ├── mod.rs            # TrajectoryObserver trait, TrajectoryObserverFactory
 │   │   ├── config.rs         # TrajectoryConfig
@@ -325,24 +345,32 @@ src/
         └── exporter.rs       # 标准格式导出
 
 web/
-└── src/
-    └── features/
-        └── hook_plan/        # 剧本界面的 HookPlan 编辑功能
-            ├── api.ts        # 读取草稿并通过 Ready 发布完整 HookPlan
-            ├── model.ts      # HookOperation / Next n step 前端序列化模型
-            ├── editor.tsx    # Hook 序列编辑器
-            └── schedule_row.tsx # 单项 operation 与 Next n step 编辑行
+├── src/
+│   └── main.rs               # 独立 Web 进程：自动发现核心服务、托管静态资源并代理 /api
+└── ui/
+    └── src/
+        ├── App.jsx           # 顶层 Tab 导航
+        ├── api.js            # 同源 /api 调用封装
+        ├── components/       # Schema 表单、Agent 指令与 HookPlan 编辑器
+        └── pages/
+            ├── Overview.jsx  # 服务组与策略总览
+            ├── Scripts.jsx   # 剧本详情和 Hook 序列管理
+            ├── Upstreams.jsx # Upstream 注册、凭据更新、默认选择与真实连接测试
+            ├── Governance.jsx # 治理与计费
+            └── Telemetry.jsx # 遥测与校准
 ```
 
 ## 容器间依赖（接口级）
 
-- `gateway` → `proxy` / `replay`（模式路由），`gateway` → `telemetry`（打点）
+- `bootstrap` → `upstream` / `proxy` / `replay` / `gateway`（组合根装配，不承载业务规则）
+- `gateway` → `upstream::UpstreamService`（仅控制面管理 API），`gateway` → `proxy` / `replay`（模式路由），`gateway` → `telemetry`（打点）
 - `gateway`（GroupRouter）→ `script_store`（按组候选剧本范围匹配）
-- `proxy` → `recorder`（录制模式输出轨迹），`proxy` → `telemetry`
+- `proxy` → `upstream::UpstreamService`（按请求模型解析已验证连接），`proxy` → `recorder`（录制模式输出轨迹），`proxy` → `telemetry`
 - `recorder` / `script_control` → `script_store`（写剧本；组录制同步回全局），`replay` → `script_store`（读剧本）
 - `control/runtime` → `gateway` / `proxy` / `replay`（下发策略）
 - `control/group` → `gateway`（下发组策略与候选集）
 - `control/account` → `proxy`（下发账号池与治理策略）
+- `upstream` → Provider 模型目录（注册/修改/测试时真实探测）；凭据与 catalog 由自身 storage 私有持久化
 - `control/state` → `control/group` / `control/runtime` / `proxy/governance`（复用配置契约类型，持久化运行期配置快照）
 - `proxy` → `replay`（实现 `ProbeClient` 探针端口；运行时调用方向为 replay → proxy，依赖倒置）
 - 各容器 → `common/telemetry`（复用打点传输）→ `telemetry`（汇聚导出）

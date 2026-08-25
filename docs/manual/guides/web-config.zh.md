@@ -15,11 +15,23 @@ cd ../.. && cargo build --release -p agent-cassette-web
 
 ```bash
 ./target/release/agent-cassette config.toml
-AGENT_CASSETTE_API=http://127.0.0.1:8080 AGENT_CASSETTE_WEB_DIST=web/dist \
-  ./target/release/agent-cassette-web
+AGENT_CASSETTE_WEB_DIST=web/dist ./target/release/agent-cassette-web
 ```
 
 浏览器打开 `http://127.0.0.1:8081`，进入管理控制台。
+
+Web 进程会自动发现本机正在运行的核心服务，不需要配置核心 API 地址。
+
+## Upstream 管理标签
+
+该标签管理 forward 与 replay probe 共用的真实 MaaS 连接：
+
+1. 填写连接 id、协议类型、Base URL、默认模型和凭据来源；
+2. 点击 **校验并注册**，后端会携带真实凭据读取模型目录；只有默认模型确实存在时才注册成功；
+3. 已注册连接可编辑、删除、设为默认，或点击 **测试连接** 重新读取模型目录并查看耗时；
+4. 展开“模型目录”可查看该连接注册时发现的全部模型。
+
+环境变量凭据只保存变量名；托管 API Key 是只写字段，列表和编辑接口都不会向浏览器返回明文。编辑托管凭据时留空表示保留现有 Key。
 
 ## 服务组总览标签
 
@@ -68,7 +80,7 @@ AGENT_CASSETTE_API=http://127.0.0.1:8080 AGENT_CASSETTE_WEB_DIST=web/dist \
 
 ## 常见问题
 
-- **页面没有配置项 / 空白**：确认核心服务已启动且 `http://127.0.0.1:8080/internal/schema` 可访问（控制台默认代理到该地址，可用 `AGENT_CASSETTE_API` 修改后重启 BFF）。
+- **页面没有配置项 / 空白**：确认核心服务已启动且 Web 日志未报告核心服务自动发现失败；同一用户下同时启动多个核心服务时，Web 会拒绝猜测目标。
 - **改了后端配置结构，界面没变化**：刷新浏览器重新拉取 schema 即可，前端无需改动。
 - **保存报错**：后端按 schema 解析并校验，错误信息含字段路径，按提示修正后重新保存。
 
@@ -77,6 +89,10 @@ AGENT_CASSETTE_API=http://127.0.0.1:8080 AGENT_CASSETTE_WEB_DIST=web/dist \
 | 方法 | 路径 | 用途 | 对应界面操作 |
 |---|---|---|---|
 | GET | `/internal/schema` | 拉取配置 root schema（动态表单数据源） | 控制台启动时自动获取 |
+| GET/POST | `/internal/upstreams` | 查看 / 注册真实上游连接 | Upstream 管理 → 列表 / 校验并注册 |
+| PUT/DELETE | `/internal/upstreams/{id}` | 校验后更新 / 删除连接 | Upstream 管理 → 编辑 / 删除 |
+| PUT | `/internal/upstreams/{id}/default` | 设置默认连接 | Upstream 管理 → 设为默认 |
+| POST | `/internal/upstreams/{id}/test` | 真实读取模型目录并计时 | Upstream 管理 → 测试连接 |
 | GET | `/internal/policy` | 查看默认组策略 | 默认组策略表单初始值 |
 | PUT | `/internal/policy` | 全量更新默认组策略 | 默认组策略 → 保存策略 |
 | GET | `/internal/groups` | 服务组列表 | 服务组总览表格 |

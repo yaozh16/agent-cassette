@@ -26,11 +26,11 @@ pub struct ProxyConfig {
 
 impl crate::common::config::Config for ProxyConfig {
     fn summary() -> &'static str {
-        "real forward service: provider adapters, governance, account pool, trajectory, probe timing"
+        "real forward service: upstream-backed provider adapters, governance, trajectory, probe timing"
     }
 
     fn example() -> &'static str {
-        "[proxy.provider]\nprovider = \"dashscope\"\nmodel = \"GLM-5.2\"\napi_base = \"http://113.46.219.251:8080/v1\"\napi_key_env = \"DASHSCOPE_API_KEY\""
+        "[proxy.provider]\nprovider = \"<provider-name>\"\nmodel = \"<model-id>\"\napi_base = \"https://provider.example/v1\"\napi_key_env = \"PROVIDER_API_KEY\""
     }
 
     fn validate(&self) -> Result<()> {

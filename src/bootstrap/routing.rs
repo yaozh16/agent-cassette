@@ -9,6 +9,9 @@ use crate::gateway::router::{GroupEntry, GroupRouter, LlmBackend};
 use crate::proxy::{create_proxy, Governance};
 use crate::replay::create_replay_with_probe_in;
 use crate::script_store::ScriptUpdateSink;
+use crate::upstream::{
+    create_upstream_service, CredentialInput, UpstreamInput, UpstreamKind, UpstreamService,
+};
 
 use super::forward_backend::ForwardBackend;
 use super::policy_state::PolicyState;
@@ -18,18 +21,21 @@ pub(super) struct RoutingRuntime {
     pub router: Arc<GroupRouter>,
     pub groups: Arc<GroupControl>,
     pub governance: Arc<dyn Governance>,
+    pub upstreams: Arc<dyn UpstreamService>,
 }
 
 impl RoutingRuntime {
-    pub fn build(
+    pub async fn build(
         config: &AppConfig,
         recording: &RecordingRuntime,
         policy_state: &PolicyState,
         sink: Arc<dyn TelemetrySink>,
         directory: Arc<OperationDirectory>,
     ) -> Result<Self> {
+        let upstreams = create_upstream_service(seed_upstream(config), &directory).await?;
         let proxy = create_proxy(
             &config.proxy,
+            upstreams.clone(),
             Some(recording.recorder.recording()),
             Some(recording.recorder.recording_hook()),
             policy_state.policy.clone(),
@@ -81,6 +87,28 @@ impl RoutingRuntime {
             router,
             groups,
             governance,
+            upstreams,
         })
+    }
+}
+
+fn seed_upstream(config: &AppConfig) -> UpstreamInput {
+    let provider = &config.proxy.provider;
+    let kind = if provider.provider.eq_ignore_ascii_case("anthropic") {
+        UpstreamKind::Anthropic
+    } else {
+        UpstreamKind::OpenaiCompatible
+    };
+    UpstreamInput {
+        id: "default".to_owned(),
+        name: Some(provider.provider.clone()),
+        kind,
+        base_url: provider.api_base.clone(),
+        default_model: provider.model.clone(),
+        credential: Some(CredentialInput::Environment {
+            name: provider.api_key_env.clone(),
+        }),
+        enabled: true,
+        make_default: true,
     }
 }

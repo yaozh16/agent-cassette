@@ -1,6 +1,12 @@
 # 由配置 schema 默认值生成的模板。
 # 注释行 # default = 取自默认值；# required = 必填，需填写后启动。
 
+# operation_directory: instance-scoped base directory for relative runtime paths
+#   root = "."
+[operation_directory]
+# default: "."
+root = "."
+
 # gateway: unified gateway: HTTP/HTTPS listening, protocol parsing, auth/rate-limit, mode routing
 #   [gateway.transport]
 #   listen_addr = "127.0.0.1:8080"
@@ -27,12 +33,12 @@ listen_addr = "127.0.0.1:8080"
 # tls_cert: 可选：TLS 证书路径（与 tls_key 同时给出时启用 HTTPS）。
 # tls_key: 可选：TLS 私钥路径。
 
-# proxy: real forward service: provider adapters, governance, account pool, trajectory, probe timing
+# proxy: real forward service: upstream-backed provider adapters, governance, trajectory, probe timing
 #   [proxy.provider]
-#   provider = "dashscope"
-#   model = "GLM-5.2"
-#   api_base = "http://113.46.219.251:8080/v1"
-#   api_key_env = "DASHSCOPE_API_KEY"
+#   provider = "<provider-name>"
+#   model = "<model-id>"
+#   api_base = "https://provider.example/v1"
+#   api_key_env = "PROVIDER_API_KEY"
 [proxy]
 
 # [proxy.account] 账号池参数（当前无配置项）：当前为单账号直连。
@@ -49,14 +55,18 @@ enabled = false
 rate_per_sec = 10
 
 [proxy.provider]
-# default: "http://113.46.219.251:8080/v1"
-api_base = "http://113.46.219.251:8080/v1"
-# default: "DASHSCOPE_API_KEY"
-api_key_env = "DASHSCOPE_API_KEY"
-# default: "GLM-5.2"
-model = "GLM-5.2"
-# default: "dashscope"
-provider = "dashscope"
+# 首启候选的 Provider API 基础 URL。
+# required
+api_base = "CHANGE_ME"
+# 首启候选的凭据环境变量名；只保存引用，不保存 Key。
+# required
+api_key_env = "CHANGE_ME"
+# 首启注册前必须在真实模型目录中存在的默认模型。
+# required
+model = "CHANGE_ME"
+# 首启候选的显示名称；不用于猜测协议或模型。
+# required
+provider = "CHANGE_ME"
 
 # [proxy.telemetry] 转发打点参数（当前无配置项）。
 # [proxy.trajectory] 轨迹观测参数（当前无配置项）。
@@ -69,6 +79,22 @@ provider = "dashscope"
 [recorder.format]
 # default: "openai"
 provider = "openai"
+
+[recorder.hook]
+
+[recorder.hook.execution]
+
+[recorder.hook.execution.cli]
+# default: []
+allowed_programs = []
+# default: true
+enabled = true
+# default: 30000
+timeout_ms = 30000
+
+[recorder.hook.store]
+# default: "data/hook-plans.json"
+path = "data/hook-plans.json"
 
 # [recorder.session] 会话录制参数（当前无配置项）。
 # [recorder.telemetry] 录制打点参数（当前无配置项）。
@@ -96,6 +122,18 @@ heavy_tail_ms = 0
 heavy_tail_prob = 0.0
 # mid_stream_after: optional
 # reset_after: optional
+
+[replay.hook]
+
+[replay.hook.execution]
+
+[replay.hook.execution.cli]
+# default: []
+allowed_programs = []
+# default: true
+enabled = true
+# default: 30000
+timeout_ms = 30000
 
 [replay.matcher]
 # options: exact | prefix | max_match | structured

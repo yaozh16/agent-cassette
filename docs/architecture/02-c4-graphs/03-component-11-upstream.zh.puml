@@ -1,0 +1,34 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title AgentCassette —— 组件图：UpstreamService
+
+Person(admin, "平台管理员", "通过 Web 管理和测试 MaaS 连接")
+Container(web, "管理前端", "Rust BFF + React", "Upstream 管理 Tab")
+Container(edge, "统一接入网关", "Rust", "暴露 /internal/upstreams* 控制 API")
+Container(proxy, "真实转发服务", "Rust", "forward / record 与 replay probe 共用连接解析")
+ContainerDb(catalog, "Upstream catalog", "权限受限 JSON", "连接、发现模型、默认项与凭据来源")
+System_Ext(maas, "真实推理后端 / MaaS", "OpenAI Compatible / Anthropic")
+
+Container_Boundary(upstream, "UpstreamService") {
+    Component(contract, "UpstreamService ABI", "Rust trait", "list/register/replace/remove/set_default/test/resolve_model")
+    Component(admission, "注册准入", "Rust", "校验 id/URL/凭据；确认 default_model 存在后才提交")
+    Component(probe, "模型目录探针", "Reqwest", "携带真实凭据读取 Provider 模型目录并记录耗时")
+    Component(resolver, "模型解析", "Rust", "支持 upstream-id/model-id、唯一裸 model 与默认回落")
+    Component(storage, "Catalog Storage", "Rust", "tmp + rename 原子持久化；读取输出脱敏")
+}
+
+Rel(admin, web, "编辑连接、只写 Key、测试连接")
+Rel(web, edge, "同源 /api 代理")
+Rel(edge, contract, "Upstream 管理操作")
+Rel(proxy, contract, "解析请求 model")
+Rel(contract, admission, "注册 / 替换")
+Rel(admission, probe, "先发现并验证模型")
+Rel(probe, maas, "GET 模型目录", "Bearer / x-api-key")
+Rel(admission, storage, "验证成功后提交")
+Rel(contract, resolver, "请求连接解析")
+Rel(resolver, storage, "读取已验证 catalog")
+Rel(storage, catalog, "原子读写", "托管凭据 Unix 0600")
+@enduml

@@ -37,7 +37,11 @@ impl ProviderAdapter for AnthropicAdapter {
 
     async fn stream_chat(&self, body: serde_json::Value) -> Result<ProviderStream> {
         let anthropic_body = to_anthropic_body(&body, &self.model);
-        let url = format!("{}/v1/messages", self.base_url);
+        let url = if self.base_url.ends_with("/v1") {
+            format!("{}/messages", self.base_url)
+        } else {
+            format!("{}/v1/messages", self.base_url)
+        };
         let resp = self
             .client
             .post(&url)

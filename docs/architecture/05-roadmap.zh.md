@@ -36,7 +36,7 @@
 - **入口**：Iteration 0 契约冻结。
 - **步骤与并行性**：
   1. [串行] gateway 最小端点（监听 / 协议解析 / 路由骨架）——Team A
-  2. [依赖 1] proxy 转发链路（forward + OpenAI 兼容 Provider 适配 + SSE 维持，初版预设 deepseek / dashscope，见附录）——Team A
+  2. [依赖 1] Upstream 注册准入 + proxy 转发链路（模型发现、OpenAI Compatible / Anthropic 适配与 SSE 维持，见附录）——Team A
   3. [与 2 可并行] recorder 会话录制 + trajectory（等轨迹接口冻结后对接）——Team B
   4. [与 2 可并行] script_store 文件存储 + schema 校验 + 剧本构建——Team B
   5. [全程并行] telemetry 最小 ingest/导出 + common 打点传输——Team D
@@ -126,33 +126,10 @@
 - **定时精度**：依赖 OS/硬件，尽早引入自校准（UC-12）测量自身误差。
 - **并行冲突**：按容器分支 + 接口先行；共享模块单点负责；合并窗口集中在联调期。
 
-## 7. 附录：初版 Provider 连接配置
+## 7. 附录：Upstream 连接准入
 
-e2e 与日常运行都不依赖自建部署：Provider 连接通过启动配置提供，初版直接采用 `~/.config/xiaoo/config.toml` 的 `[llm]` 段中已配置好的连接（provider / model / api_base / api_key_env，密钥只从环境变量读取）。初版内置两个预设：
+启动配置中的 Provider 段只作为 catalog 不存在时的首个候选，不是未经验证的默认记录。启动顺序为：解析凭据引用 → 请求真实模型目录 → 校验目标模型 → 注册并分配默认连接。任一步失败都不会产生可供转发使用的 Upstream。
 
-**dashscope（默认，自建推理服务后端，OpenAI 兼容协议，非阿里云 DashScope）**
+运行后通过 Web 的 Upstream 管理或 `/internal/upstreams*` 接口维护多个连接。协议类型、模型目录、默认连接与凭据均由 `UpstreamService` 封装；Proxy 只消费 `ResolvedUpstream`，不读取环境变量、不管理 Key，也不根据供应商品牌猜测模型。
 
-```toml
-[proxy.provider]
-provider = "dashscope"
-model = "GLM-5.2"
-api_base = "http://113.46.219.251:8080/v1"
-api_key_env = "DASHSCOPE_API_KEY"
-```
-
-**deepseek（备选）**
-
-```toml
-[proxy.provider]
-provider = "deepseek"
-model = "deepseek-v4-flash"
-api_base = "https://api.deepseek.com/"
-api_key_env = "DEEPSEEK_API_KEY"
-```
-
-- `api_base`：Provider 基础地址（base_url）；`api_key_env`：环境变量名，实际密钥从该环境变量读取，不写入配置文件；
-- 默认生效组对齐 `~/.config/xiaoo/config.toml` 当前启用项（dashscope / GLM-5.2），deepseek 作为内置备选；openrouter / zhipu 等可后续按同一形态扩展；
-- 两个预设均为 OpenAI 兼容协议，因此初版只需一个 ProviderAdapter，deepseek / dashscope 仅是配置预设，无需各自实现；
-- 上述 `api_key_env` 对应的环境变量（`DASHSCOPE_API_KEY` / `DEEPSEEK_API_KEY` 等）在当前环境已配置，e2e 可直接使用；
-- 初版支持单 Provider 直连（对应 UC-01 前置"单账号直连"），账号池与多 Provider 治理（UC-13）后续扩展；
-- 该配置对应代码布局中 `proxy/provider/config.rs`（ProviderConfig），遵循"上层 config 只嵌入子模块 config"的约定。
+端到端验证必须使用调用者明确提供且真实可用的连接，禁止 Mock，也禁止从发现到的 Key 自行推断供应商或默写 model。注册测试以 Provider 实际返回的模型目录为准。

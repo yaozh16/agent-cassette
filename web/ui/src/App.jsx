@@ -4,9 +4,11 @@ import Overview from './pages/Overview';
 import Scripts from './pages/Scripts';
 import Telemetry from './pages/Telemetry';
 import Governance from './pages/Governance';
+import Upstreams from './pages/Upstreams';
 
 const TABS = [
   { id: 'overview', label: '服务组总览' },
+  { id: 'upstreams', label: 'Upstream 管理' },
   { id: 'scripts', label: '剧本管理' },
   { id: 'telemetry', label: '遥测' },
   { id: 'governance', label: '治理与计费' },
@@ -49,6 +51,7 @@ export default function App() {
         <p style={{ color: '#c00', background: '#fef2f2', padding: 8, borderRadius: 6 }}>{error}</p>
       )}
       {tab === 'overview' && <Overview schemas={schemas} onError={setError} />}
+      {tab === 'upstreams' && <Upstreams onError={setError} />}
       {tab === 'scripts' && <Scripts onError={setError} />}
       {tab === 'telemetry' && <Telemetry onError={setError} />}
       {tab === 'governance' && <Governance schemas={schemas} onError={setError} />}

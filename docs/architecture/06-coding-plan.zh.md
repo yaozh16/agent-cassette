@@ -13,7 +13,7 @@
 | 3 | [02-c4-graphs/README.md](02-c4-graphs/README.md) 及目录下**全部** puml/png | 8 个容器的组件图 + 回放延迟整形子图（`03-component-05-replay-01-latency-schedule`） | 自己负责的容器内部组件、对外依赖与相邻容器关系；回放整形器内部模型 |
 | 4 | [03-code-layout-design.zh.md](03-code-layout-design.zh.md) | `src/` 布局、模块与目录映射、config 组装、测试约定 | 每个目录对应一个模块；mod.rs/lib.rs 仅声明导出；config 嵌套不扁平化；测试最小单元是 container 功能 |
 | 5 | [04-usecases.zh.md](04-usecases.zh.md) | 用例 UC-01~15、里程碑 M1~M4 | 本迭代对应的 UC、依赖链与验收条件 |
-| 6 | [05-roadmap.zh.md](05-roadmap.zh.md) | 迭代 I0~I5、团队分工、并行性判断、Provider 连接配置 | 本团队所属迭代、接口冻结节点、deepseek/dashscope 预设（环境变量已就绪） |
+| 6 | [05-roadmap.zh.md](05-roadmap.zh.md) | 迭代 I0~I5、团队分工、并行性判断、Upstream 注册准入 | 本团队所属迭代、接口冻结节点、先真实发现模型再注册的顺序 |
 
 ### 阅读自检（逐条确认）
 
@@ -31,7 +31,7 @@
 - [ ] 已通读 02-C4-graphs.zh.md 与 02-c4-graphs/ 下全部组件图（含延迟整形子图）：能画出自己负责容器的组件图
 - [ ] 已通读 03-code-layout-design.zh.md：能指出自己的模块对应目录，及接口 / config / factory 形态
 - [ ] 已通读 04-usecases.zh.md：能复述本迭代对应的 UC（UC-01~15）及其验收条件
-- [ ] 已通读 05-roadmap.zh.md：能说出本迭代（I0~I5）接口冻结节点与 provider 预设（deepseek / dashscope）
+- [ ] 已通读 05-roadmap.zh.md：能说出本迭代（I0~I5）接口冻结节点与 Upstream 注册准入顺序
 - [ ] 已确认遵守第 1 节编码约定与 AGENTS.md（目录=模块、container 级 e2e 无 Mock、`cargo build --release`、commit 规范）
 
 ## 1. 编码约定核对清单（引用 AGENTS.md / 03-code-layout）
@@ -74,6 +74,6 @@
 ## 5. 风险与提醒（详见 05-roadmap）
 
 - **契约漂移**：冻结后变更走版本化 + 影响面评估，接口委员会把关；
-- **e2e 真实 Provider**：经启动配置 `api_base` + `api_key_env`（deepseek / dashscope 预设，环境变量已就绪），不依赖自建部署、禁止 Mock；
+- **e2e 真实 Provider**：使用调用者明确提供且已通过模型目录验证的 Upstream，不依赖自建部署、禁止 Mock；
 - **定时精度**：尽早引入自校准（UC-12）测量自身误差，避免测量有效性被污染；
 - **并行冲突**：按容器分支 + 接口先行，共享模块单点负责，合并窗口集中在联调期。

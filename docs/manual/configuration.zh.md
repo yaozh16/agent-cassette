@@ -2,6 +2,14 @@
 
 > 本文档由 agent-cassette gen-config 从配置 schema 自动生成，请勿手改。
 
+## operation_directory
+
+> instance-scoped base directory for relative runtime paths
+
+| 字段 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `operation_directory.root` | `string` | `"."` |  |
+
 ## gateway
 
 > unified gateway: HTTP/HTTPS listening, protocol parsing, auth/rate-limit, mode routing
@@ -20,7 +28,7 @@
 
 ## proxy
 
-> real forward service: provider adapters, governance, account pool, trajectory, probe timing
+> real forward service: upstream-backed provider adapters, governance, trajectory, probe timing
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
@@ -29,10 +37,10 @@
 | `proxy.governance.burst` | `integer` | `20` |  |
 | `proxy.governance.enabled` | `boolean` | `false` |  |
 | `proxy.governance.rate_per_sec` | `integer` | `10` |  |
-| `proxy.provider.api_base` | `string` | `"http://113.46.219.251:8080/v1"` |  |
-| `proxy.provider.api_key_env` | `string` | `"DASHSCOPE_API_KEY"` |  |
-| `proxy.provider.model` | `string` | `"GLM-5.2"` |  |
-| `proxy.provider.provider` | `string` | `"dashscope"` |  |
+| `proxy.provider.api_base` | `string` | `-` | 首启候选的 Provider API 基础 URL。 |
+| `proxy.provider.api_key_env` | `string` | `-` | 首启候选的凭据环境变量名；只保存引用，不保存 Key。 |
+| `proxy.provider.model` | `string` | `-` | 首启注册前必须在真实模型目录中存在的默认模型。 |
+| `proxy.provider.provider` | `string` | `-` | 首启候选的显示名称；不用于猜测协议或模型。 |
 | `proxy.telemetry` | `object` | `{}` | 转发打点参数（当前无配置项）。 |
 | `proxy.trajectory` | `object` | `{}` | 轨迹观测参数（当前无配置项）。 |
 
@@ -44,6 +52,10 @@
 |---|---|---|---|
 | `recorder.builder` | `object` | `{}` | 剧本构建参数（当前无配置项）。 |
 | `recorder.format.provider` | `string` | `"openai"` |  |
+| `recorder.hook.execution.cli.allowed_programs` | `array` | `[]` |  |
+| `recorder.hook.execution.cli.enabled` | `boolean` | `true` |  |
+| `recorder.hook.execution.cli.timeout_ms` | `integer` | `30000` |  |
+| `recorder.hook.store.path` | `string` | `"data/hook-plans.json"` |  |
 | `recorder.session` | `object` | `{}` | 会话录制参数（当前无配置项）。 |
 | `recorder.telemetry` | `object` | `{}` | 录制打点参数（当前无配置项）。 |
 | `recorder.trim.allow_tools` | `array` | `[]` |  |
@@ -61,6 +73,9 @@
 | `replay.fault.heavy_tail_prob` | `number` | `0.0` |  |
 | `replay.fault.mid_stream_after` | `object` | `-` |  |
 | `replay.fault.reset_after` | `object` | `-` |  |
+| `replay.hook.execution.cli.allowed_programs` | `array` | `[]` |  |
+| `replay.hook.execution.cli.enabled` | `boolean` | `true` |  |
+| `replay.hook.execution.cli.timeout_ms` | `integer` | `30000` |  |
 | `replay.matcher.strategy` | `string` | `"prefix"` |  |
 | `replay.probe.enabled` | `boolean` | `false` |  |
 | `replay.probe.max_concurrency` | `integer` | `64` | 探针并发上限（启动期资源限制，不做热调）。 |

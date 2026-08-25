@@ -1,6 +1,6 @@
 # 运行时配置持久化设计（ControlState）
 
->本文档：设计"运行期控制面热改配置跨重启保留"的持久化方案。范围限于**控制面运行时状态**（组、策略、模式、候选集、治理）；剧本数据（script_store）、遥测导出（telemetry ndjson）与静态 config.toml 的语义不在本文档范围内。
+>本文档：设计"运行期控制面热改配置跨重启保留"的持久化方案。ControlState 保存组、策略、模式、候选集与治理；UpstreamService 使用独立私有 catalog 保存连接和凭据。剧本数据、遥测导出与静态 config.toml 的语义不在本文档范围内。
 
 ## 1. 背景与问题
 
@@ -14,6 +14,7 @@
 | 组启用模式 | `PUT /internal/groups/{id}/modes` | `GroupEntry.enabled_modes: RwLock<BTreeMap>` | 回落到 config.toml |
 | 组候选剧本集 | `PUT /internal/groups/{id}/scripts` | `candidates: RwLock<Vec<String>>` | 回落到 config.toml |
 | 治理配置 | `PUT /internal/governance` | `Governance.cfg: RwLock<GovernanceConfig>` | 回落到 config.toml |
+| Upstream catalog 与托管凭据 | `/internal/upstreams*` | `UpstreamService` 内部 catalog | forward / replay probe 无可解析连接 |
 | 计费累计 token | 转发 / 回放时累加 | `billing.tokens: AtomicU64` | 清零 |
 
 config.toml 的 `service_groups.<id>` 仅作为启动时的静态种子；运行期任何变更均不落盘。
@@ -21,7 +22,7 @@ config.toml 的 `service_groups.<id>` 仅作为启动时的静态种子；运行
 ## 2. 目标与非目标
 
 ### 目标
-- 运行期控制面变更跨重启保留（组、策略、模式、候选集、治理）。
+- 运行期控制面变更跨重启保留（组、策略、模式、候选集、治理、Upstream catalog）。
 - config.toml 保持为用户维护的静态基线，程序不回写、不破坏其结构与注释。
 - 写入原子、损坏容错；启动不因状态文件损坏而失败。
 - 与现有架构一致：分层隔离、子模块配置自包含、复用既有原子写范式。
@@ -100,17 +101,21 @@ src/control/state/
 | `put_group_modes` | gateway/control/api.rs | `state.groups[id].mode_enable` |
 | `put_group_scripts`（候选集） | gateway/control/api.rs | `state.groups[id].scripts.candidates` |
 | `put_governance` | gateway/control/api.rs | `state.governance` |
+| Upstream 注册 / 修改 / 删除 / 默认切换 | upstream/service.rs | 独立原子保存 `data/upstreams.json` |
 | 计费累加 | proxy/governance | 节流快照（§6.3） |
 
-`Arc<RwLock<ControlState>>` 与 `StateStore` 在 main.rs 组装，注入 `Gateway`（新增字段）；控制面 handler 在写成功后统一调用 `save_state()`，所有写路径经同一入口，避免散落。
+`ControlStateHandle` 与 `UpstreamService` 均由 `bootstrap/` 组合根创建并注入 `Gateway`。普通运行状态通过 `ControlStateHandle::update` 收口；Upstream 的探测、状态变更与持久化只能通过 `UpstreamService` 接口完成，Gateway handler 不接触 catalog 或凭据存储。
 
-### 5.4 启动恢复顺序（main.rs）
+Upstream 写入遵循“先验证、后提交”：解析凭据 → 请求真实模型目录 → 校验默认模型 → 更新内存 catalog → tmp + rename 原子保存。托管凭据不进入 ControlState，也不通过读取 API 返回；Unix 下 catalog 文件权限为 `0600`。
+
+### 5.4 启动恢复顺序（bootstrap）
 
 1. 解析 config.toml（静态基线）。
 2. `StateStore::load(state_file)` 得到 `state`。
 3. state 为空（首启）：从 config.toml 提取默认组策略、`service_groups`、proxy.governance 组装 state 并立即保存，生成种子文件。
-4. 按 `state.groups` 创建服务组（不再读取 config.service_groups）；应用 `state.default_policy` 与 `state.governance`。
-5. 启动网关。
+4. `UpstreamService` 加载 `data/upstreams.json`；catalog 不存在时，使用静态 Provider 配置作为候选并在真实模型探测成功后注册。
+5. 按 `state.groups` 创建服务组，应用 `state.default_policy` 与 `state.governance`；Proxy 与 replay probe 注入同一个 UpstreamService。
+6. 启动网关。
 
 ## 6. 关键设计决策
 
@@ -142,6 +147,7 @@ src/control/state/
 | 剧本 / 节点 | script_store | `data/scripts/` 文件 |
 | 遥测事件 | telemetry | `data/telemetry.ndjson` |
 | 运行期配置 | ControlState（本文档） | `data/control-state.json` |
+| Upstream catalog / 托管凭据 | UpstreamService | `data/upstreams.json`（原子写；Unix 0600） |
 | 静态基线 | config.toml | 用户维护，程序只读 |
 
 ## 7. 验收标准（容器级 e2e，禁止 Mock）

@@ -8,10 +8,10 @@ use crate::common::helpers::error::Result;
 use crate::common::helpers::time::{Clock, SystemClock};
 use crate::control::runtime::policy::RuntimePolicy;
 use crate::recorder::{RecordingHook, SessionRecording};
+use crate::upstream::UpstreamService;
 
-use super::super::account::AccountManager;
 use super::super::governance::{Governance, GovernanceRequest};
-use super::super::provider::{BoxStream, ProviderRegistry};
+use super::super::provider::{create_adapter, BoxStream};
 use super::super::telemetry::ProxyTelemetry;
 use super::super::trajectory::TrajectoryObserver;
 use super::config::ForwardConfig;
@@ -21,8 +21,7 @@ pub struct ForwardStream {
 }
 
 pub struct ForwardRouter {
-    pub(crate) registry: Arc<ProviderRegistry>,
-    pub(crate) account: Arc<dyn AccountManager>,
+    pub(crate) upstreams: Arc<dyn UpstreamService>,
     governance: Arc<dyn Governance>,
     policy: Arc<RwLock<RuntimePolicy>>,
     recorder: Option<Arc<dyn SessionRecording>>,
@@ -41,8 +40,7 @@ impl ForwardRouter {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         _cfg: &ForwardConfig,
-        registry: Arc<ProviderRegistry>,
-        account: Arc<dyn AccountManager>,
+        upstreams: Arc<dyn UpstreamService>,
         governance: Arc<dyn Governance>,
         recorder: Option<Arc<dyn SessionRecording>>,
         recording_hook: Option<Arc<dyn RecordingHook>>,
@@ -50,8 +48,7 @@ impl ForwardRouter {
         telemetry: ProxyTelemetry,
     ) -> Result<Self> {
         Ok(Self {
-            registry,
-            account,
+            upstreams,
             governance,
             policy,
             recorder,
@@ -86,22 +83,23 @@ impl ForwardRouter {
         } else {
             None
         };
-        let account = self.account.select()?;
+        let requested_model = body.get("model").and_then(serde_json::Value::as_str);
+        let upstream = self.upstreams.resolve_model(requested_model).await?;
         self.governance.check(&GovernanceRequest {
             session_id: &session_id,
             request_id: &request_id,
-            account: &account.provider,
+            account: &upstream.id,
         })?;
-        let adapter = self.registry.select(&account.provider)?;
+        let adapter = create_adapter(&upstream);
 
         let mut body_for_provider = body.clone();
-        body_for_provider["model"] = serde_json::Value::String(account.model.clone());
+        body_for_provider["model"] = serde_json::Value::String(upstream.model.clone());
 
         let started_ms = self.clock.now_us() / 1000;
         let mut observer = TrajectoryObserver::new(
             &session_id,
-            &account.provider,
-            &account.model,
+            &upstream.id,
+            &upstream.model,
             &body,
             started_ms,
         );

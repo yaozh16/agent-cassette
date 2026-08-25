@@ -26,7 +26,7 @@ After=network.target
 
 [Service]
 ExecStart=/opt/agent-cassette/bin/agent-cassette /etc/agent-cassette/config.toml
-Environment=DASHSCOPE_API_KEY=...
+Environment=PROVIDER_API_KEY=...
 WorkingDirectory=/var/lib/agent-cassette
 Restart=on-failure
 

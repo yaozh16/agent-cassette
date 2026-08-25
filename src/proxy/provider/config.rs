@@ -6,34 +6,23 @@ use crate::common::helpers::error::Result;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderConfig {
-    #[serde(default = "default_provider")]
+    /// 首启候选的显示名称；不用于猜测协议或模型。
     pub provider: String,
-    #[serde(default = "default_model")]
+    /// 首启注册前必须在真实模型目录中存在的默认模型。
     pub model: String,
-    #[serde(default = "default_api_base")]
+    /// 首启候选的 Provider API 基础 URL。
     pub api_base: String,
-    #[serde(default = "default_api_key_env")]
+    /// 首启候选的凭据环境变量名；只保存引用，不保存 Key。
     pub api_key_env: String,
-}
-
-fn default_provider() -> String {
-    "dashscope".to_string()
-}
-
-fn default_model() -> String {
-    "GLM-5.2".to_string()
-}
-
-fn default_api_base() -> String {
-    "http://113.46.219.251:8080/v1".to_string()
-}
-
-fn default_api_key_env() -> String {
-    "DASHSCOPE_API_KEY".to_string()
 }
 
 impl crate::common::config::Config for ProviderConfig {
     fn validate(&self) -> Result<()> {
+        if self.provider.trim().is_empty() {
+            return Err(crate::common::helpers::error::Error::Invalid(
+                "proxy.provider.provider must not be empty".into(),
+            ));
+        }
         if self.api_base.trim().is_empty() {
             return Err(crate::common::helpers::error::Error::Invalid(
                 "proxy.provider.api_base must not be empty".into(),
@@ -56,10 +45,10 @@ impl crate::common::config::Config for ProviderConfig {
 impl Default for ProviderConfig {
     fn default() -> Self {
         Self {
-            provider: default_provider(),
-            model: default_model(),
-            api_base: default_api_base(),
-            api_key_env: default_api_key_env(),
+            provider: String::new(),
+            model: String::new(),
+            api_base: String::new(),
+            api_key_env: String::new(),
         }
     }
 }

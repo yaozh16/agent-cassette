@@ -27,7 +27,7 @@ curl -N http://127.0.0.1:8080/groups/demo/replay/v1/chat/completions \
   -H 'content-type: application/json' \
   -H 'x-mockllm-ttft-ms: 500' \
   -H 'x-mockllm-tpot-ms: 100' \
-  -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"你好"}],"stream":true}'
+  -d '{"model":"model-id","messages":[{"role":"user","content":"你好"}],"stream":true}'
 ```
 
 该请求首 chunk 延迟 500ms、逐 chunk 间隔 100ms，其它请求不受影响。这适合在同一剧本下给不同 Agent 制造差异化体验。

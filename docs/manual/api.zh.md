@@ -28,6 +28,63 @@
 | GET | `/internal/telemetry?limit=N` | 最近 N 条遥测事件（默认 100，上限 1024） |
 | GET | `/internal/calibration` | 定时精度自校准报告 |
 | GET | `/internal/schema` | 配置 root schema（`AppConfig::schema()`，web 动态表单按 `#/$defs/<Type>` 取子 schema） |
+| GET | `/internal/upstreams` | 查看全部 Upstream 脱敏记录、模型目录与默认连接 |
+| POST | `/internal/upstreams` | 真实探测模型目录并注册 Upstream |
+| PUT | `/internal/upstreams/{id}` | 真实探测后全量替换 Upstream；`credential=null` 保留原凭据 |
+| DELETE | `/internal/upstreams/{id}` | 删除 Upstream；删除默认项时自动选择下一可用项 |
+| PUT | `/internal/upstreams/{id}/default` | 将已启用 Upstream 设为默认连接 |
+| POST | `/internal/upstreams/{id}/test` | 使用后端凭据真实读取模型目录并返回耗时 |
+
+## Upstream 管理
+
+Upstream 注册和修改不是单纯保存表单。后端依次校验 URL 与凭据、调用真实 Provider 模型目录、确认 `default_model` 存在，全部成功后才原子写入 catalog。转发和 replay probe 都从同一个 `UpstreamService` 解析连接。
+
+注册请求示例：
+
+```json
+{
+  "id": "primary",
+  "name": "Primary MaaS",
+  "kind": "openai_compatible",
+  "base_url": "https://provider.example/v1",
+  "default_model": "model-id",
+  "credential": {
+    "source": "environment",
+    "name": "PROVIDER_API_KEY"
+  },
+  "enabled": true,
+  "make_default": true
+}
+```
+
+`kind` 可取 `openai_compatible` 或 `anthropic`。凭据支持两种只写输入：
+
+- `{"source":"environment","name":"PROVIDER_API_KEY"}`：运行时从环境变量读取；
+- `{"source":"managed","value":"..."}`：由服务托管，写入运行目录下权限受限的 catalog。
+
+列表响应不会返回 Key。托管凭据只显示 `{"source":"managed"}`；环境变量凭据显示变量名及当前进程是否可读：
+
+```json
+[
+  {
+    "id": "primary",
+    "name": "Primary MaaS",
+    "kind": "openai_compatible",
+    "base_url": "https://provider.example/v1",
+    "default_model": "model-id",
+    "models": ["model-id", "another-model"],
+    "credential": {
+      "source": "environment",
+      "name": "PROVIDER_API_KEY",
+      "available": true
+    },
+    "enabled": true,
+    "is_default": true
+  }
+]
+```
+
+模型解析优先使用请求中的 model：`<upstream-id>/<model-id>` 可明确指定连接；不带连接前缀的 model 只有在全部启用连接中唯一时才直接匹配，否则回落到默认 Upstream 的 `default_model`。
 
 ## LLM 端点
 
@@ -35,7 +92,7 @@
 
 ```json
 {
-  "model": "GLM-5.2",
+  "model": "model-id",
   "messages": [{"role": "user", "content": "你好"}],
   "stream": true
 }
@@ -120,13 +177,13 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 {
   "meta": {
     "id": "demo-001",
-    "name": "dashscope GLM-5.2",
+    "name": "recorded model",
     "version": 1,
     "created_at_us": 1720000000000000,
     "node_count": 1,
     "source_session": "demo-001",
-    "provider": "dashscope",
-    "model": "GLM-5.2",
+    "provider": "openai-compatible",
+    "model": "model-id",
     "tags": []
   },
   "request_raw": null
@@ -144,7 +201,7 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 ```json
 {"type": "exact", "value": "完整内容签名"}
 {"type": "prefix", "value": "内容前缀"}
-{"type": "structured", "value": {"model": "GLM-5.2", "first_role": "user", "prefix": "可选前缀"}}
+{"type": "structured", "value": {"model": "model-id", "first_role": "user", "prefix": "可选前缀"}}
 ```
 
 内容签名为所有消息 `content` 的拼接。多个节点可共存（如不同分支），回放按策略选节点（默认 prefix 策略按最长前缀命中；structured 按得分最高命中）。`weight` 字段为预留扩展，当前版本不参与选择。

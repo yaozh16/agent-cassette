@@ -13,6 +13,7 @@ use futures::Stream;
 
 use crate::common::contracts::protocol::SseEvent;
 use crate::common::helpers::error::Result;
+use crate::upstream::{ResolvedUpstream, UpstreamKind};
 
 pub use config::*;
 
@@ -28,35 +29,21 @@ pub trait ProviderAdapter: Send + Sync {
     async fn stream_chat(&self, body: serde_json::Value) -> Result<ProviderStream>;
 }
 
-pub struct ProviderRegistry {
-    adapters: Vec<Arc<dyn ProviderAdapter>>,
-}
-
-impl ProviderRegistry {
-    pub fn new(cfg: &ProviderConfig) -> Result<Self> {
-        let adapter = create_adapter(cfg)?;
-        Ok(Self {
-            adapters: vec![adapter],
-        })
-    }
-
-    pub fn select(&self, name: &str) -> Result<Arc<dyn ProviderAdapter>> {
-        self.adapters
-            .iter()
-            .find(|a| a.name() == name)
-            .cloned()
-            .ok_or_else(|| {
-                crate::common::helpers::error::Error::Unsupported(format!("provider {name}"))
-            })
-    }
-}
-
-pub fn create_adapter(cfg: &ProviderConfig) -> Result<Arc<dyn ProviderAdapter>> {
-    let key = std::env::var(&cfg.api_key_env).map_err(|_| {
-        crate::common::helpers::error::Error::Invalid(format!("env {} not set", cfg.api_key_env))
-    })?;
-    match cfg.provider.as_str() {
-        "anthropic" => Ok(Arc::new(anthropic::AnthropicAdapter::new(cfg, key))),
-        _ => Ok(Arc::new(openai::OpenAICompatibleAdapter::new(cfg, key))),
+pub fn create_adapter(upstream: &ResolvedUpstream) -> Arc<dyn ProviderAdapter> {
+    let config = ProviderConfig {
+        provider: upstream.id.clone(),
+        model: upstream.model.clone(),
+        api_base: upstream.base_url.clone(),
+        api_key_env: String::new(),
+    };
+    match upstream.kind {
+        UpstreamKind::Anthropic => Arc::new(anthropic::AnthropicAdapter::new(
+            &config,
+            upstream.credential().to_owned(),
+        )),
+        UpstreamKind::OpenaiCompatible => Arc::new(openai::OpenAICompatibleAdapter::new(
+            &config,
+            upstream.credential().to_owned(),
+        )),
     }
 }

@@ -8,7 +8,7 @@ use crate::common::helpers::error::{Error, Result};
 use super::config::ProviderConfig;
 use super::{ProviderAdapter, ProviderStream};
 
-/// OpenAI 兼容协议适配器（dashscope 自建后端 / deepseek / openrouter / zhipu 等）。
+/// OpenAI 兼容协议适配器。
 pub struct OpenAICompatibleAdapter {
     name: String,
     base_url: String,

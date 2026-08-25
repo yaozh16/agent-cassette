@@ -33,4 +33,4 @@ AgentCassette（`agent-cassette`）的使用文档，面向**使用者**：测�
 
 ## 当前版本说明
 
-版本 `0.1.1`。已实现统一端点（forward / record / replay / mixed）、确定性回放、三档整形、故障注入、限流计费、遥测与校准；治理类能力（鉴权、账号池、计费查询）为初版简化形态，详见 [concepts.zh.md](concepts.zh.md#治理) 与 [05-roadmap](../architecture/05-roadmap.zh.md)。
+版本 `0.1.1`。已实现统一端点（forward / record / replay / mixed）、运行时 Upstream 管理与真实连接测试、确定性回放、三档整形、故障注入、限流计费、遥测与校准；鉴权与多账号治理仍为初版简化形态，详见 [concepts.zh.md](concepts.zh.md#治理) 与 [05-roadmap](../architecture/05-roadmap.zh.md)。

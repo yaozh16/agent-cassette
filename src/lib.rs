@@ -13,3 +13,4 @@ pub mod recorder;
 pub mod replay;
 pub mod script_store;
 pub mod telemetry;
+pub mod upstream;

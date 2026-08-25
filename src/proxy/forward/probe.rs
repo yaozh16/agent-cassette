@@ -10,6 +10,7 @@ use crate::common::helpers::error::Result;
 use crate::common::helpers::time::{Clock, SystemClock};
 use crate::replay::probe::{ProbeClient, ProbeConfig, ProbeHandle};
 
+use super::super::provider::create_adapter;
 use super::ForwardRouter;
 
 #[async_trait]
@@ -22,10 +23,11 @@ impl ProbeClient for ForwardRouter {
         body: serde_json::Value,
         spec: &ProbeConfig,
     ) -> Result<ProbeHandle> {
-        let account = self.account.select()?;
-        let adapter = self.registry.select(&account.provider)?;
+        let requested_model = body.get("model").and_then(serde_json::Value::as_str);
+        let upstream = self.upstreams.resolve_model(requested_model).await?;
+        let adapter = create_adapter(&upstream);
         let mut body_for_provider = body;
-        body_for_provider["model"] = serde_json::Value::String(account.model.clone());
+        body_for_provider["model"] = serde_json::Value::String(upstream.model);
         let sent_us = SystemClock.now_us();
         let (first_tx, first_rx) = watch::channel(None);
         let (end_tx, end_rx) = watch::channel(None);

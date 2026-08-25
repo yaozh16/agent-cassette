@@ -2,9 +2,15 @@
 
 >本文档：C4 DSL 图表清单与索引（puml 源文件 + png 渲染产物）。边界：仅记录生成结果与文件位置，图表语义以对应 puml 源文件为准。
 
-生成时间: 2026-08-18 15:11:00
+生成时间: 2026-08-25 09:20:00
 
 ## 图表列表
+
+### 03-component-11-upstream.zh
+
+- 图片: ![03-component-11-upstream.zh.png](03-component-11-upstream.zh.png)
+
+- PlantUML: [`03-component-11-upstream.zh.puml`](03-component-11-upstream.zh.puml)
 
 ### 03-component-07-telemetry.zh
 

@@ -7,6 +7,4 @@ pub mod health;
 pub mod quota;
 pub mod vault;
 
-pub use api::*;
-pub use config::*;
-pub use vault::*;
+pub use api::{create_account_control, AccountControl};

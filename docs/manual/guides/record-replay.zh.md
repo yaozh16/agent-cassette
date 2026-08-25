@@ -13,7 +13,7 @@
 ```bash
 curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions \
   -H 'content-type: application/json' \
-  -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
+  -d '{"model":"model-id","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
 ```
 
 响应结束后检查产物：
@@ -31,7 +31,7 @@ cat data/scripts/demo-001/v1.meta.json
 ```bash
 curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions \
   -H 'content-type: application/json' \
-  -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
+  -d '{"model":"model-id","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
 ls data/scripts/demo-001/   # v1.meta.json / v1.nodes.jsonl（再次录制追加节点）
 ```
 
@@ -42,7 +42,7 @@ ls data/scripts/demo-001/   # v1.meta.json / v1.nodes.jsonl（再次录制追加
 ```bash
 curl -N http://127.0.0.1:8080/mode/replay/v1/chat/completions \
   -H 'content-type: application/json' -H 'x-session-id: demo-001' \
-  -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
+  -d '{"model":"model-id","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
 ```
 
 若返回 `502 no script node matched`：检查剧本是否已落盘、请求内容是否以录制内容开头（prefix 匹配）、是否忘记重启（手工放置的剧本见下）。
@@ -54,7 +54,7 @@ curl -X POST http://127.0.0.1:8080/internal/groups \
   -H 'content-type: application/json' -d '{"id": "demo"}'
 curl -N http://127.0.0.1:8080/groups/demo/replay/v1/chat/completions \
   -H 'content-type: application/json' \
-  -d '{"model":"GLM-5.2","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
+  -d '{"model":"model-id","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
 ```
 
 组创建时复制全局剧本集，因此刚创建的组即可回放已录制的剧本；组级行为通过 `/internal/groups/demo/policy` 独立调整。
@@ -75,7 +75,7 @@ curl -N http://127.0.0.1:8080/groups/demo/replay/v1/chat/completions \
 
 ## 7. 跨 Provider 复用
 
-剧本可在 openai / anthropic / custom 格式间导入导出（库级控制接口，当前版本未暴露 HTTP）。同一剧本配合不同 provider 的 `proxy.provider` 配置即可在另一后端回放。
+剧本可在 openai / anthropic / custom 格式间导入导出。真实转发或 replay probe 可在 Upstream 管理中切换默认连接，也可用 `<upstream-id>/<model-id>` 明确选择已注册连接；纯 replay 不访问 Upstream。
 
 ## 验收
 
