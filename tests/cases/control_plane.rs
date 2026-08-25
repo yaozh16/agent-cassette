@@ -63,7 +63,7 @@ async fn control_plane_runtime_apis() {
     let events: serde_json::Value = resp.json().await.unwrap();
     assert!(events.as_array().map(|a| a.len() > 0).unwrap_or(false));
 
-    // 组 modes 运行期收窄 + matcher 热切换
+    // 组 modes 运行期收窄
     let resp = client
         .post(format!("{base}/internal/groups"))
         .json(&serde_json::json!({"id": "g1"}))
@@ -92,33 +92,6 @@ async fn control_plane_runtime_apis() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
-
-    // matcher 热切 exact：内容签名不严格相等 → 无匹配
-    let resp = client
-        .put(format!("{base}/internal/groups/g1/policy"))
-        .json(&serde_json::json!({
-            "mode": "replay",
-            "seed": 42,
-            "shaping": {"mode": "direct", "direct": {"ttft_ms": 0, "tpot_ms": 0}},
-            "fault": {},
-            "proxy": {},
-            "matcher": "exact"
-        }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), 204);
-    let resp = client
-        .post(format!("{base}/groups/g1/replay/v1/chat/completions"))
-        .json(&body)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(
-        resp.status(),
-        502,
-        "exact 匹配下请求内容与剧本签名不一致应无匹配"
-    );
 
     // model 整形热切：可回放且不出错
     let resp = client

@@ -62,12 +62,13 @@ impl ScriptBuilder {
                     chunks,
                     ttft_ms: traj.ttft_ms,
                     tpot_ms: traj.tpot_ms,
+                    output_tokens: traj.output_tokens,
+                    output_duration_us: traj.output_duration_us,
                     finish_reason: traj.finish_reason.clone(),
                 },
                 hook: traj.hook_operation.clone().map(RequestHookMapping),
                 weight: 1.0,
             }],
-            request_raw: traj.request_raw.clone(),
         })
     }
 }

@@ -30,13 +30,11 @@ export PROVIDER_API_KEY=your_key
 
 ### 回放无匹配
 
-回放匹配基于请求内容前缀（默认 prefix 策略）。检查：
+回放按每个节点的 `match_key` 类型匹配。检查：
 
 1. 剧本存在：`ls data/scripts/<id>/`
-2. 请求消息内容以录制时的内容开头（多轮对话后续追加消息不影响）
+2. 请求满足节点自身的 exact / prefix / structured 条件；自动录制的节点为 prefix
 3. 手工放置的剧本已重启（启动时重建索引）
-
-若需要更宽松 / 更严格的匹配，改 `replay.matcher.strategy`（`prefix` / `max_match` / `exact` / `structured`）。
 
 ### 剧本改动不生效
 

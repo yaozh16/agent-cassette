@@ -10,6 +10,11 @@
   .metadata-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metadata-item:nth-child(2) { border-right: 0; }
   .metadata-item:nth-child(-n+2) { border-bottom: 1px solid var(--color-border); }
+  .mapping-explorer__body { grid-template-columns: 1fr; }
+  .match-entry-rail { padding-bottom: 4px; }
+  .match-entry-rail__list { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .match-entry-rail__list::before { display: none; }
+  .mapping-inspector { position: static; margin: 12px; }
 }
 @media (max-width: 600px) {
   .workspace__content { padding: 20px 14px 40px; }
@@ -25,12 +30,26 @@
   .form-field { grid-template-columns: 1fr; gap: 4px; }
   .form-field__description { grid-column: 1; }
   .form-field__control > input:not([type="checkbox"]), .form-field__control > select { width: 100%; }
-  .resource-card__main, .hook-editor__header { display: block; }
-  .resource-card__actions, .hook-editor__header .action-group { justify-content: flex-start; margin-top: 12px; }
+  .resource-card__main, .hook-editor__toolbar { display: block; }
+  .resource-card__actions, .hook-editor__actions { justify-content: flex-start; margin-top: 12px; }
   .metadata-grid { grid-template-columns: 1fr; }
   .metadata-item { border-right: 0; border-bottom: 1px solid var(--color-border); }
   .metadata-item:last-child { border-bottom: 0; }
   .button { min-height: 40px; }
+  .collapsible-section__toggle { min-height: 54px; padding: 10px 12px; }
+  .collapsible-section__content { padding: 12px; }
+  .mapping-explorer__content { padding: 0; }
+  .match-entry-rail { padding: 10px; }
+  .match-entry-rail__list { grid-template-columns: 1fr; }
+  .match-entry-button { min-height: 44px; }
+  .mapping-inspector { margin: 0 10px 10px; }
+  .mapping-inspector__header { display: block; padding: 14px; }
+  .mapping-inspector__navigation { margin-top: 10px; }
+  .mapping-inspector__navigation .button { min-height: 44px; }
+  .mapping-section { padding: 14px; }
+  .response-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .response-metric-strip > span:nth-child(2) { border-right: 0; }
+  .response-metric-strip > span:nth-child(-n+2) { border-bottom: 1px solid var(--color-border); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }

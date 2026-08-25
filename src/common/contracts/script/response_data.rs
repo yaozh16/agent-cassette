@@ -7,7 +7,11 @@ pub struct RecordedResponseData {
     pub chunks: Vec<RecordedChunk>,
     pub ttft_ms: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tpot_ms: Option<u32>,
+    pub tpot_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_duration_us: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finish_reason: Option<String>,
 }

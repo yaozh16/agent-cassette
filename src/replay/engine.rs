@@ -27,7 +27,7 @@ use crate::script_store::{ScriptStore, ScriptUpdateSink};
 use super::config::ReplayConfig;
 use super::fault::{create_fault, FaultInjector};
 use super::hook::{create_replay_hook_gate, create_replay_hook_gate_in, ReplayHookGate};
-use super::matcher::{GlobalIndex, MatcherStrategy};
+use super::matcher::GlobalIndex;
 use super::rng::SeededRng;
 use super::script::ScriptLoader;
 use super::shaping::{create_shaper, ChunkTiming, LatencyShaper, ResponsePlan, ShapeContext};
@@ -35,7 +35,6 @@ use super::telemetry::ReplayTelemetry;
 
 pub struct ReplayEngine {
     loader: Arc<ScriptLoader>,
-    strategy: MatcherStrategy,
     global: Arc<RwLock<Option<(u64, Arc<RwLock<GlobalIndex>>)>>>,
     model_shaper: Arc<dyn LatencyShaper>,
     hook_gate: Arc<dyn ReplayHookGate>,
@@ -101,7 +100,6 @@ impl ReplayEngine {
     ) -> Result<Self> {
         Ok(Self {
             loader: Arc::new(ScriptLoader::new(store)),
-            strategy: cfg.matcher.strategy,
             global: Arc::new(RwLock::new(None)),
             model_shaper: create_shaper(&cfg.shaping),
             hook_gate,
@@ -151,12 +149,9 @@ fn match_key_repr(key: &MatchKey) -> String {
 
 /// 录制追加节点后就地插入内存索引（不触发指纹重建 / 全局失效）。
 impl ScriptUpdateSink for ReplayEngine {
-    fn on_script_updated(&self, script: Arc<Script>) {
+    fn on_script_updated(&self, previous: Option<Arc<Script>>, script: Arc<Script>) {
         let id = script.meta.id.clone();
-        let old_keys: std::collections::HashSet<String> = self
-            .loader
-            .load_latest(&id)
-            .ok()
+        let old_keys: std::collections::HashSet<String> = previous
             .map(|old| {
                 old.nodes
                     .iter()
@@ -196,17 +191,11 @@ impl LlmBackend for ReplayEngine {
             .map_err(|_| Error::Internal("policy lock poisoned".into()))?;
 
         let global = self.ensure_global()?;
-        let strategy = match policy.matcher.as_deref() {
-            Some("exact") => MatcherStrategy::Exact,
-            Some("max_match") => MatcherStrategy::MaxMatch,
-            Some("structured") => MatcherStrategy::Structured,
-            _ => self.strategy,
-        };
         let (script_id, node_idx) = {
             let idx = global
                 .read()
                 .map_err(|_| Error::Internal("global index lock poisoned".into()))?;
-            idx.find(&normalized, strategy)
+            idx.find(&normalized)
                 .ok_or_else(|| Error::NotFound("no script node matched".into()))?
         };
         let script = self.loader.load_latest(&script_id)?;
@@ -563,11 +552,13 @@ pub(crate) fn script_chunk_event(
             index: 0,
             delta: Delta {
                 content: delta_content,
+                reasoning_content: None,
                 role: None,
                 tool_calls,
             },
             finish_reason: None,
         }],
+        usage: None,
     };
     SseEvent::data(serde_json::to_string(&chunk).unwrap_or_default())
 }

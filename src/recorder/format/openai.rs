@@ -15,9 +15,8 @@ impl ProviderFormatter for OpenAiFormatter {
 pub fn to_json(script: &Script) -> Result<serde_json::Value> {
     Ok(serde_json::json!({
         "provider": "openai",
-        "format_version": 1,
+        "format_version": 2,
         "model": script.meta.model,
-        "request": script.request_raw,
         "script": script,
     }))
 }

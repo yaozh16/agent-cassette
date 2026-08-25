@@ -35,8 +35,8 @@ pub trait ScriptStore: Send + Sync {
     fn bump_revision(&self) {}
 }
 
-/// 剧本就地更新通知：录制追加/更新节点后，直接把新剧本推给回放侧，
-/// 回放引擎就地插入内存索引，无需指纹重建。
+/// 剧本就地更新通知：录制追加/更新节点后，把写入前后的剧本推给回放侧，
+/// 回放引擎据此计算真实增量并就地更新内存索引，无需指纹重建。
 pub trait ScriptUpdateSink: Send + Sync {
-    fn on_script_updated(&self, script: Arc<Script>);
+    fn on_script_updated(&self, previous: Option<Arc<Script>>, script: Arc<Script>);
 }

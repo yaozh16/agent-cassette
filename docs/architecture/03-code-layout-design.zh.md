@@ -195,12 +195,9 @@ src/
 │   ├── engine.rs             # 编排：匹配→加载→HookExecution→整形→注入→回放
 │   ├── config.rs             # ReplayConfig，仅组合子模块 Config
 │   ├── matcher/              # 请求匹配
-│   │   ├── mod.rs            # Matcher trait, MatcherFactory
-│   │   ├── config.rs         # MatcherConfig
-│   │   ├── exact.rs          # 严格匹配
-│   │   ├── prefix.rs         # 前缀模糊匹配
-│   │   ├── max_match.rs      # 最大匹配
-│   │   └── structured.rs     # 结构化匹配
+│   │   ├── mod.rs            # 索引模块导出
+│   │   ├── index.rs          # 统一索引：exact → 最长 prefix → structured
+│   │   └── trie.rs           # Prefix Trie
 │   ├── hook/                 # 回放期可选 HookOperation 执行门
 │   │   ├── mod.rs            # ReplayHookGate 接口与工厂导出
 │   │   ├── config.rs         # ReplayHookConfig，嵌入 HookExecutionConfig

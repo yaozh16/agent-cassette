@@ -95,13 +95,13 @@ impl ForwardRouter {
         let mut body_for_provider = body.clone();
         body_for_provider["model"] = serde_json::Value::String(upstream.model.clone());
 
-        let started_ms = self.clock.now_us() / 1000;
+        let started_us = self.clock.now_us();
         let mut observer = TrajectoryObserver::new(
             &session_id,
             &upstream.id,
             &upstream.model,
             &body,
-            started_ms,
+            started_us,
         );
         let provider_stream = adapter.stream_chat(body_for_provider).await?;
 
@@ -119,12 +119,20 @@ impl ForwardRouter {
             let mut stream = provider_stream.events;
             let mut total_chars = 0usize;
             while let Some(ev) = stream.next().await {
-                let now_ms = clock.now_us() / 1000;
                 match ev {
                     Ok(sse) => {
-                        if let Some(chunk) = parse_chunk(&sse) {
-                            total_chars += chunk.delta.chars().count();
-                            observer.record(chunk, now_ms);
+                        let observed_at_us = sse.observed_at_us.unwrap_or_else(|| clock.now_us());
+                        if let Ok(provider_chunk) = serde_json::from_str::<LlmChunk>(&sse.data) {
+                            if provider_chunk_has_output(&provider_chunk) {
+                                observer.observe_output(observed_at_us);
+                            }
+                            if let Some(usage) = &provider_chunk.usage {
+                                observer.record_output_tokens(usage.completion_tokens);
+                            }
+                            if let Some(chunk) = parse_chunk(&provider_chunk) {
+                                total_chars += chunk.delta.chars().count();
+                                observer.record(chunk, observed_at_us);
+                            }
                         }
                         if tx.send(Ok(sse)).await.is_err() {
                             break;
@@ -174,8 +182,23 @@ impl ForwardRouter {
     }
 }
 
-fn parse_chunk(sse: &SseEvent) -> Option<crate::recorder::session::ChunkRecord> {
-    let chunk: LlmChunk = serde_json::from_str(&sse.data).ok()?;
+fn provider_chunk_has_output(chunk: &LlmChunk) -> bool {
+    chunk.choices.iter().any(|choice| {
+        choice
+            .delta
+            .content
+            .as_ref()
+            .is_some_and(|content| !content.is_empty())
+            || choice
+                .delta
+                .reasoning_content
+                .as_ref()
+                .is_some_and(|content| !content.is_empty())
+            || !choice.delta.tool_calls.is_empty()
+    })
+}
+
+fn parse_chunk(chunk: &LlmChunk) -> Option<crate::recorder::session::ChunkRecord> {
     let choice = chunk.choices.first()?;
     let delta = choice.delta.content.clone().unwrap_or_default();
     // 真实流中工具调用按片段到达：首片段带 id/name，后续片段仅带 arguments（id/name 为 null）。

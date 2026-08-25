@@ -76,7 +76,6 @@
 | `replay.hook.execution.cli.allowed_programs` | `array` | `[]` |  |
 | `replay.hook.execution.cli.enabled` | `boolean` | `true` |  |
 | `replay.hook.execution.cli.timeout_ms` | `integer` | `30000` |  |
-| `replay.matcher.strategy` | `string` | `"prefix"` |  |
 | `replay.probe.enabled` | `boolean` | `false` |  |
 | `replay.probe.max_concurrency` | `integer` | `64` | 探针并发上限（启动期资源限制，不做热调）。 |
 | `replay.probe.max_tokens` | `integer` | `1` |  |

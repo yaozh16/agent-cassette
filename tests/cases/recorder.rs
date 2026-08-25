@@ -66,8 +66,9 @@ async fn recorder_produces_versioned_script() {
         Arc::new(RwLock::new(HashMap::new()));
     let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
         Arc::new(RwLock::new(HashMap::new()));
-    let recorder =
-        create_recorder(&cfg.recorder, store.clone(), sink, group_stores, sinks).unwrap();
+    let recorder = create_recorder(&cfg.recorder, store.clone(), sink, group_stores, sinks)
+        .unwrap()
+        .recording();
 
     let traj = Trajectory {
         session_id: "rec-session-1".to_string(),
@@ -80,7 +81,6 @@ async fn recorder_produces_versioned_script() {
             content_sig: "hello recorded".to_string(),
             has_tools: false,
         },
-        request_raw: None,
         chunks: vec![
             ChunkRecord {
                 delta: "A".to_string(),
@@ -94,8 +94,11 @@ async fn recorder_produces_versioned_script() {
             },
         ],
         ttft_ms: 10,
-        tpot_ms: Some(20),
+        tpot_ms: Some(20.0),
+        output_tokens: Some(2),
+        output_duration_us: Some(20_000),
         finish_reason: Some("stop".to_string()),
+        hook_operation: None,
     };
 
     let first = recorder.record_trajectory(traj.clone()).await.unwrap();
@@ -123,10 +126,21 @@ async fn script_cross_provider_roundtrip() {
         work.join("control-state.json").to_str().unwrap(),
     ));
     let store = create_store(&cfg.script_store).unwrap();
+    let telemetry = start_telemetry(&cfg.telemetry).unwrap();
+    let group_stores = Arc::new(RwLock::new(HashMap::new()));
+    let recorder = create_recorder(
+        &cfg.recorder,
+        store.clone(),
+        telemetry.sink(),
+        group_stores.clone(),
+        Arc::new(RwLock::new(HashMap::new())),
+    )
+    .unwrap();
     let control = create_script_control(
         &ScriptControlConfig {},
         store.clone(),
-        Arc::new(RwLock::new(HashMap::new())),
+        group_stores,
+        recorder.hook_plan_admin(),
     );
 
     let v1 = control.import_script(sample_script()).unwrap();
@@ -135,11 +149,11 @@ async fn script_cross_provider_roundtrip() {
     let openai_json = control.export_script("s1", "openai").unwrap();
     let anthropic_json = control.export_script("s1", "anthropic").unwrap();
     assert_eq!(anthropic_json["provider"].as_str(), Some("anthropic"));
-    assert!(anthropic_json["messages"]
-        .as_array()
-        .map(|a| !a.is_empty())
-        .unwrap_or(false));
+    assert_eq!(anthropic_json["format_version"].as_u64(), Some(2));
+    assert!(anthropic_json.get("messages").is_none());
     assert_eq!(openai_json["provider"].as_str(), Some("openai"));
+    assert_eq!(openai_json["format_version"].as_u64(), Some(2));
+    assert!(openai_json.get("request").is_none());
 
     let v2 = control
         .import_script_json(&anthropic_json, "anthropic")
@@ -178,8 +192,9 @@ async fn group_recording_syncs_to_global() {
         .insert("g1".to_string(), group_store.clone());
     let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
         Arc::new(RwLock::new(HashMap::new()));
-    let recorder =
-        create_recorder(&cfg.recorder, global.clone(), sink, group_stores, sinks).unwrap();
+    let recorder = create_recorder(&cfg.recorder, global.clone(), sink, group_stores, sinks)
+        .unwrap()
+        .recording();
 
     let traj = Trajectory {
         session_id: "rec-group-session".to_string(),
@@ -192,15 +207,17 @@ async fn group_recording_syncs_to_global() {
             content_sig: "hello group".to_string(),
             has_tools: false,
         },
-        request_raw: None,
         chunks: vec![ChunkRecord {
             delta: "A".to_string(),
             ts_ms: 10,
             tool_calls: vec![],
         }],
         ttft_ms: 10,
-        tpot_ms: Some(20),
+        tpot_ms: Some(20.0),
+        output_tokens: Some(1),
+        output_duration_us: Some(0),
         finish_reason: Some("stop".to_string()),
+        hook_operation: None,
     };
 
     recorder.record_trajectory(traj.clone()).await.unwrap();
@@ -254,7 +271,8 @@ async fn session_script_appends_nodes_live() {
         group_stores,
         sinks.clone(),
     )
-    .unwrap();
+    .unwrap()
+    .recording();
     let policy = Arc::new(RwLock::new(RuntimePolicy {
         mode: Mode::Replay,
         ..RuntimePolicy::default()
@@ -276,15 +294,17 @@ async fn session_script_appends_nodes_live() {
             content_sig: content.to_string(),
             has_tools: false,
         },
-        request_raw: None,
         chunks: vec![ChunkRecord {
             delta: delta.to_string(),
             ts_ms: 10,
             tool_calls: vec![],
         }],
         ttft_ms: 10,
-        tpot_ms: Some(20),
+        tpot_ms: Some(20.0),
+        output_tokens: Some(1),
+        output_duration_us: Some(0),
         finish_reason: Some("stop".to_string()),
+        hook_operation: None,
     };
 
     let replay_backend: Arc<dyn LlmBackend> = replay;
@@ -298,7 +318,25 @@ async fn session_script_appends_nodes_live() {
         received_us: 0,
     };
 
-    // 第一次录制（node1），先回放一次让索引建立
+    // 先在空仓库上建立热索引，再录入首个剧本；首个节点也必须实时进入索引。
+    let empty_request = LlmRequest {
+        model: "GLM-5.2".to_string(),
+        messages: vec![ChatMessage {
+            role: "user".to_string(),
+            content: Some("alpha".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert!(
+        replay_backend
+            .stream(ctx("empty"), empty_request, serde_json::json!({}))
+            .await
+            .is_err(),
+        "录制前的空索引不应命中"
+    );
+
+    // 第一次录制（node1）应立即更新已经建立的空索引。
     recorder
         .record_trajectory(traj("alpha", "A"))
         .await
@@ -337,7 +375,9 @@ async fn concurrent_same_session_record_keeps_all_nodes() {
     let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
         Arc::new(RwLock::new(HashMap::new()));
     let recorder: Arc<dyn SessionRecording> =
-        create_recorder(&cfg.recorder, store.clone(), sink, group_stores, sinks).unwrap();
+        create_recorder(&cfg.recorder, store.clone(), sink, group_stores, sinks)
+            .unwrap()
+            .recording();
 
     let tasks: Vec<_> = (0..20)
         .map(|i| {
@@ -353,15 +393,17 @@ async fn concurrent_same_session_record_keeps_all_nodes() {
                     content_sig: format!("content-{i}"),
                     has_tools: false,
                 },
-                request_raw: None,
                 chunks: vec![ChunkRecord {
                     delta: format!("D{i}"),
                     ts_ms: 10,
                     tool_calls: vec![],
                 }],
                 ttft_ms: 10,
-                tpot_ms: Some(20),
+                tpot_ms: Some(20.0),
+                output_tokens: Some(1),
+                output_duration_us: Some(0),
                 finish_reason: Some("stop".to_string()),
+                hook_operation: None,
             };
             tokio::spawn(async move {
                 recorder.record_trajectory(traj).await.unwrap();
@@ -408,8 +450,9 @@ async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
         Arc::new(RwLock::new(HashMap::new()));
     let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
         Arc::new(RwLock::new(HashMap::new()));
-    let recorder =
-        create_recorder(&recorder_cfg, store.clone(), sink, group_stores, sinks).unwrap();
+    let recorder = create_recorder(&recorder_cfg, store.clone(), sink, group_stores, sinks)
+        .unwrap()
+        .recording();
 
     let traj = Trajectory {
         session_id: "rec-trim-session".to_string(),
@@ -422,7 +465,6 @@ async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
             content_sig: "trim me".to_string(),
             has_tools: true,
         },
-        request_raw: None,
         chunks: vec![
             ChunkRecord {
                 delta: String::new(),
@@ -477,8 +519,11 @@ async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
             },
         ],
         ttft_ms: 10,
-        tpot_ms: Some(10),
+        tpot_ms: Some(10.0),
+        output_tokens: Some(3),
+        output_duration_us: Some(20_000),
         finish_reason: Some("tool_calls".to_string()),
+        hook_operation: None,
     };
 
     recorder.record_trajectory(traj).await.unwrap();

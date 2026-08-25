@@ -24,11 +24,12 @@ AgentCassette 是一个**可控的假 LLM 端点**：把它配置成 Agent 的 `
 
 ## 剧本（Script）
 
-录制产物称为"剧本"，存放在 `script_store.root`（默认 `data/scripts/<id>/v<版本>.json`）。剧本包含：
+录制产物称为"剧本"，存放在 `script_store.root`（默认 `data/scripts/<id>/`）。剧本包含：
 
 - `meta`：id、名称、版本、来源会话、provider / model、标签
 - `nodes`：匹配键（match_key）+ 录制响应（分块内容与时间戳）+ 权重
-- `request_raw`：原始请求（可选）
+
+完整请求快照不参与匹配或回放，也可能包含敏感提示词、工具参数和重复的多轮上下文，因此不写入剧本。每个请求只保留回放所需的 `match_key`。
 
 录制时默认生成 **prefix 匹配键**（消息内容拼接后的完整内容），也可手工制作 exact / structured 匹配键。匹配键类型见 [API 参考](api.zh.md#剧本文件格式)。
 
@@ -36,12 +37,21 @@ AgentCassette 是一个**可控的假 LLM 端点**：把它配置成 Agent 的 `
 
 回放时把请求归一化为 `content_sig`（所有消息 content 拼接）与 `role_seq`，再从剧本节点中选一个：
 
-- `exact`：内容签名完全一致
-- `prefix`：请求以剧本前缀开头（默认，适合多轮对话追加内容）
-- `max_match`：取最长前缀命中
-- `structured`：按 model / 首条 role / 前缀组合打分
+- `exact` 节点：内容签名完全一致
+- `prefix` 节点：请求以剧本前缀开头，多个节点命中时选择最长前缀
+- `structured` 节点：按 model / 首条 role / 前缀组合打分
+
+匹配类型由每个节点的 `match_key` 决定，不存在全局匹配模式。若不同类型同时命中，固定按 exact、最长 prefix、structured 的优先级选择。
 
 所有剧本节点汇总成**全局索引**（trie / 结构化索引），匹配开销与剧本数量解耦：100K token 前缀匹配首 chunk p99 约 47ms，其中匹配段约 4.6ms；普通请求匹配开销 p99 约 0.02ms。索引按剧本集合指纹自动失效重建；**注意**：同一 id 的剧本文件被手工修改后，回放缓存不会自动刷新，需重启服务生效（见 [故障排查](troubleshooting.zh.md)）。
+
+## 录制时延指标
+
+- TTFT：请求发出到首个有效输出到达的时间。
+- 输出持续时间：首个到末个有效输出的到达时间，按微秒保存。
+- TPOT：输出持续时间除以 `output_tokens - 1`；输出 token 数来自 Provider usage，不使用 SSE chunk 数近似。
+
+Provider 未返回可靠 token usage、输出不足两个 token，或无法观测有效输出持续时间时，TPOT 为未测得，不写成 0。
 
 ## 流量整形
 

@@ -4,6 +4,7 @@ use std::fmt::Write;
 pub struct SseEvent {
     pub data: String,
     pub event: Option<String>,
+    pub observed_at_us: Option<u64>,
 }
 
 impl SseEvent {
@@ -11,11 +12,17 @@ impl SseEvent {
         Self {
             data: data.into(),
             event: None,
+            observed_at_us: None,
         }
     }
 
     pub fn with_event(mut self, event: impl Into<String>) -> Self {
         self.event = Some(event.into());
+        self
+    }
+
+    pub fn observed_at(mut self, observed_at_us: u64) -> Self {
+        self.observed_at_us = Some(observed_at_us);
         self
     }
 

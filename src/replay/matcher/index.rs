@@ -4,7 +4,6 @@ use std::sync::Arc;
 use crate::common::contracts::request::NormalizedRequest;
 use crate::common::contracts::script::{MatchKey, Script, ScriptNode, StructuredKey};
 
-use super::config::MatcherStrategy;
 use super::trie::PrefixTrie;
 
 /// 剧本节点索引：exact 走哈希表、prefix 走 Trie、structured 走小规模线性表。
@@ -49,22 +48,13 @@ impl GlobalIndex {
         }
     }
 
-    pub fn find(
-        &self,
-        req: &NormalizedRequest,
-        strategy: MatcherStrategy,
-    ) -> Option<(String, usize)> {
-        match strategy {
-            MatcherStrategy::Exact => self.exact.get(&req.content_sig).cloned(),
-            MatcherStrategy::Prefix => self.prefix.longest_match(&req.content_sig),
-            MatcherStrategy::MaxMatch => self
-                .exact
-                .get(&req.content_sig)
-                .cloned()
-                .or_else(|| self.prefix.longest_match(&req.content_sig))
-                .or_else(|| self.best_structured(req)),
-            MatcherStrategy::Structured => self.best_structured(req),
-        }
+    /// 节点自身决定匹配语义；冲突时按 exact、最长 prefix、structured 依次选择。
+    pub fn find(&self, req: &NormalizedRequest) -> Option<(String, usize)> {
+        self.exact
+            .get(&req.content_sig)
+            .cloned()
+            .or_else(|| self.prefix.longest_match(&req.content_sig))
+            .or_else(|| self.best_structured(req))
     }
 
     /// 就地插入一个剧本节点（录制追加节点时使用，避免全局重建）。
@@ -122,18 +112,12 @@ impl NodeIndex {
         }
     }
 
-    pub fn find(&self, req: &NormalizedRequest, strategy: MatcherStrategy) -> Option<usize> {
-        match strategy {
-            MatcherStrategy::Exact => self.exact.get(&req.content_sig).copied(),
-            MatcherStrategy::Prefix => self.prefix.longest_match(&req.content_sig),
-            MatcherStrategy::MaxMatch => self
-                .exact
-                .get(&req.content_sig)
-                .copied()
-                .or_else(|| self.prefix.longest_match(&req.content_sig))
-                .or_else(|| self.best_structured(req)),
-            MatcherStrategy::Structured => self.best_structured(req),
-        }
+    pub fn find(&self, req: &NormalizedRequest) -> Option<usize> {
+        self.exact
+            .get(&req.content_sig)
+            .copied()
+            .or_else(|| self.prefix.longest_match(&req.content_sig))
+            .or_else(|| self.best_structured(req))
     }
 
     fn best_structured(&self, req: &NormalizedRequest) -> Option<usize> {

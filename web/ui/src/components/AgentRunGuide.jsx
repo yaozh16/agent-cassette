@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import Button from './primitives/Button';
 import CodeBlock from './primitives/CodeBlock';
+import CollapsibleSection from './primitives/CollapsibleSection';
 import { InlineNotice } from './primitives/Status';
 
 const shellQuote = (value) => `'${String(value).replaceAll("'", `'"'"'`)}'`;
@@ -124,11 +125,12 @@ export default function AgentRunGuide({
   const modeDisabled = modeEnable[mode] === false;
 
   return (
-    <div className="run-guide">
-      <div className="run-guide__title">连接当前端点</div>
-      <p className="run-guide__description">
-        在运行 AgentCassette 的主机上复制执行。命令只对当前进程生效，不会修改 Agent 配置文件。
-      </p>
+    <CollapsibleSection
+      title="连接当前端点"
+      eyebrow="Agent connection"
+      description="在运行 AgentCassette 的主机上复制执行。命令只对当前进程生效，不会修改 Agent 配置文件。"
+      className="run-guide"
+    >
       <div className="form-grid">
         <label className="filter-control">
           模式
@@ -169,6 +171,6 @@ export default function AgentRunGuide({
           <CommandCard agent="opencode" command={commands.opencode} />
         </>
       )}
-    </div>
+    </CollapsibleSection>
   );
 }

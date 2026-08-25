@@ -72,7 +72,7 @@ pub struct ScriptVersionQuery {
     version: Option<u32>,
 }
 
-/// 剧本详情：完整内容（meta + nodes + request_raw），供前端结构化节点视图。
+/// 剧本详情：完整内容（meta + nodes），供前端结构化节点视图。
 pub async fn get_script_detail(
     State(gw): State<Arc<Gateway>>,
     Path(id): Path<String>,

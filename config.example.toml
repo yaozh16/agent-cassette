@@ -135,11 +135,6 @@ enabled = true
 # default: 30000
 timeout_ms = 30000
 
-[replay.matcher]
-# options: exact | prefix | max_match | structured
-# default: "prefix"
-strategy = "prefix"
-
 [replay.probe]
 # default: false
 enabled = false

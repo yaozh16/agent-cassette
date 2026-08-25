@@ -6,6 +6,7 @@ use crate::common::helpers::error::{Error, Result};
 pub(super) struct SseFrame {
     pub event: Option<String>,
     pub data: Vec<String>,
+    pub observed_at_us: u64,
 }
 
 struct DecoderState<S> {
@@ -14,6 +15,7 @@ struct DecoderState<S> {
     event: Option<String>,
     data: Vec<String>,
     eof: bool,
+    observed_at_us: u64,
 }
 
 /// 将任意 HTTP 字节分块解码为逻辑 SSE 帧。
@@ -30,6 +32,7 @@ where
         event: None,
         data: Vec::new(),
         eof: false,
+        observed_at_us: 0,
     };
     futures::stream::unfold(state, |mut state| async move {
         loop {
@@ -46,6 +49,7 @@ where
                         let frame = SseFrame {
                             event: state.event.take(),
                             data: std::mem::take(&mut state.data),
+                            observed_at_us: state.observed_at_us,
                         };
                         return Some((Ok(frame), state));
                     }
@@ -71,6 +75,7 @@ where
                     let frame = SseFrame {
                         event: state.event.take(),
                         data: std::mem::take(&mut state.data),
+                        observed_at_us: state.observed_at_us,
                     };
                     return Some((Ok(frame), state));
                 }
@@ -79,6 +84,7 @@ where
 
             match state.stream.next().await {
                 Some(Ok(bytes)) => {
+                    state.observed_at_us = now_us();
                     state.buffer.extend_from_slice(bytes.as_ref());
                 }
                 Some(Err(error)) => {
@@ -92,4 +98,11 @@ where
             }
         }
     })
+}
+
+fn now_us() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_micros() as u64)
+        .unwrap_or(0)
 }

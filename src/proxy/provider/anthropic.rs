@@ -106,9 +106,11 @@ where
         async move {
             match frame {
                 Ok(frame) => {
+                    let observed_at_us = frame.observed_at_us;
                     let event = frame.event?;
                     let payload = frame.data.join("\n");
-                    convert_anthropic_event(&event, &payload, &id, &model).map(Ok)
+                    convert_anthropic_event(&event, &payload, &id, &model)
+                        .map(|event| Ok(event.observed_at(observed_at_us)))
                 }
                 Err(error) => Some(Err(error)),
             }
@@ -131,15 +133,25 @@ fn convert_anthropic_event(
                 model,
                 Some(text.to_string()),
                 None,
+                None,
             )))
         }
         "message_delta" => {
             let v: serde_json::Value = serde_json::from_str(payload).ok()?;
             let stop = v["delta"]["stop_reason"].as_str();
+            let output_tokens = v["usage"]["output_tokens"]
+                .as_u64()
+                .and_then(|value| u32::try_from(value).ok());
             match stop {
-                Some("end_turn") | Some("stop_sequence") | Some("max_tokens") => Some(
-                    SseEvent::data(openai_chunk_json(id, model, None, Some("stop"))),
-                ),
+                Some("end_turn") | Some("stop_sequence") | Some("max_tokens") => {
+                    Some(SseEvent::data(openai_chunk_json(
+                        id,
+                        model,
+                        None,
+                        Some("stop"),
+                        output_tokens,
+                    )))
+                }
                 _ => None,
             }
         }
@@ -153,6 +165,7 @@ fn openai_chunk_json(
     model: &str,
     content: Option<String>,
     finish: Option<&str>,
+    output_tokens: Option<u32>,
 ) -> String {
     let mut delta = serde_json::Map::new();
     if let Some(c) = content {
@@ -167,13 +180,18 @@ fn openai_chunk_json(
             serde_json::Value::String(f.to_string()),
         );
     }
-    let obj = serde_json::json!({
+    let mut obj = serde_json::json!({
         "id": id,
         "object": "chat.completion.chunk",
         "created": now_secs(),
         "model": model,
         "choices": [serde_json::Value::Object(choice)]
     });
+    if let Some(output_tokens) = output_tokens {
+        obj["usage"] = serde_json::json!({
+            "completion_tokens": output_tokens
+        });
+    }
     serde_json::to_string(&obj).unwrap_or_default()
 }
 

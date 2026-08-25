@@ -77,12 +77,14 @@ mod unix_daemon {
 
         // -d 后台启动
         let out = run(&[
-            "-d",
+            "start",
+            "--daemon",
+            "--config",
+            cfg.to_str().unwrap(),
             "--pid-file",
             pid_arg,
             "--log-file",
             log_arg,
-            cfg.to_str().unwrap(),
         ]);
         assert!(
             out.status.success(),
@@ -95,11 +97,9 @@ mod unix_daemon {
 
         let base = format!("http://127.0.0.1:{port}");
         wait_ready(&base).await;
-        let pid: u32 = std::fs::read_to_string(&pid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
+        let pid_file_value: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&pid_file).unwrap()).unwrap();
+        let pid = pid_file_value["pid"].as_u64().unwrap();
         assert!(pid > 0);
 
         let out = run(&["status", "--pid-file", pid_arg]);
@@ -108,12 +108,14 @@ mod unix_daemon {
 
         // 重复 -d 应报 already running
         let out = run(&[
-            "-d",
+            "start",
+            "--daemon",
+            "--config",
+            cfg.to_str().unwrap(),
             "--pid-file",
             pid_arg,
             "--log-file",
             log_arg,
-            cfg.to_str().unwrap(),
         ]);
         assert!(!out.status.success());
 
@@ -149,12 +151,14 @@ mod unix_daemon {
 
         let start = || {
             run(&[
-                "-d",
+                "start",
+                "--daemon",
+                "--config",
+                cfg.to_str().unwrap(),
                 "--pid-file",
                 pid_arg,
                 "--log-file",
                 log_arg,
-                cfg.to_str().unwrap(),
             ])
         };
         let stop = || run(&["stop", "--pid-file", pid_arg]);
@@ -275,12 +279,14 @@ mod unix_daemon {
         std::fs::write(&state_file, "{not valid json").unwrap();
 
         let out = run(&[
-            "-d",
+            "start",
+            "--daemon",
+            "--config",
+            cfg.to_str().unwrap(),
             "--pid-file",
             pid_arg,
             "--log-file",
             log_file.to_str().unwrap(),
-            cfg.to_str().unwrap(),
         ]);
         assert!(
             out.status.success(),

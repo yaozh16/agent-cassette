@@ -46,14 +46,18 @@
         - `Button`
     - `Panel`：默认组策略
       - `AgentRunGuide`
-        - `FormGrid`
-          - `Select`
-          - `TextInput`
-        - `EndpointPreview`
-        - `CommandCard`
-          - Agent 名称
-          - `Button`：复制
-          - `CodeBlock`
+        - `CollapsibleSection`
+          - `CollapsibleSectionHeader`：连接当前端点
+          - `CollapsibleSectionContent`
+            - 功能说明
+            - `FormGrid`
+              - `Select`
+              - `TextInput`
+            - `EndpointPreview`
+            - `CommandCard`
+              - Agent 名称
+              - `Button`：复制
+              - `CodeBlock`
       - `SchemaForm`
         - `SchemaObjectGroup`
           - `Disclosure`
@@ -65,6 +69,7 @@
     - `Panel`：服务组配置
       - `Select`：服务组
       - `AgentRunGuide`
+        - `CollapsibleSection`
       - `SchemaForm`
       - `ModeSelector`
         - `Checkbox`
@@ -113,31 +118,77 @@
           - `Button`：导出
           - `Button`：删除
     - `ScriptDetail`
-      - `DetailHeader`
+      - `ScriptDetailHeader`
         - 返回操作
         - 剧本标识
+      - `ScriptMetadata`
+        - 版本
+        - 映射数量
+        - 创建时间
+        - 来源 session
+        - provider、model 与 tags
       - `AgentRunGuide`
-      - `MetadataGrid`
-      - `ExpandableJson`
+        - `CollapsibleSection`
+          - `CollapsibleSectionHeader`：连接当前端点
+          - `CollapsibleSectionContent`
+            - 连接参数
+            - Endpoint 预览
+            - Agent 命令
       - `HookPlanEditor`
-        - `EditorHeader`
-        - `HookEntry`
-          - `NumberInput`
-          - `Select`：编译期支持的 HookOperation kind
-          - `Select`：所选 kind 支持的协议版本
-          - `Textarea`
-          - `Button`：移除
-        - `ActionGroup`
-      - `NodeSequence`
-        - `NodeCard`
-          - 匹配摘要
-          - `MetricStrip`
-          - `ChunkSequence`
-            - `ChunkFragment`
-              - `ChunkToken`：同一网络 Chunk 的文本子块
-              - `ChunkLineBreak`：与所属 Chunk 同色的换行子块
-          - `ToolCallSequence`
-          - `ExpandableJson`
+        - `CollapsibleSection`
+          - `CollapsibleSectionHeader`：Hook 计划
+          - `CollapsibleSectionContent`
+            - 面向下一次录制的 Hook 计划，不属于已有 Entry
+            - 录制 step 与 session 上下文
+            - `HookEntry`
+              - `NumberInput`
+              - `Select`：编译期支持的 HookOperation kind
+              - `Select`：所选 kind 支持的协议版本
+              - `Textarea`
+              - `Button`：移除
+            - `ActionGroup`
+      - `ScriptMappingExplorer`：请求映射浏览器
+        - `CollapsibleSection`
+          - `CollapsibleSectionHeader`：请求映射浏览器
+          - `CollapsibleSectionContent`
+            - 管理当前选中的稳定 `entryKey`
+            - Entry 数量与匹配类型图例
+            - `MatchEntryRail`：仅表达 Entry 导航，不表达时间、因果或执行顺序
+              - `EntryRailLine`
+              - `MatchEntryButton`
+                - `EntryMarker`
+                - `EntryOrdinal`
+                - `MatchSummary`
+                  - `MatchTypeLabel`
+                  - `MatchValuePreview`
+                - `EntryResponseSummary`
+                  - TTFT
+                  - Chunk 数量
+                  - Finish reason
+                - `EntryCapabilityBadges`
+                  - Hook 标记
+                  - Tool Call 标记
+            - `MappingInspector`
+              - `EmptySelection`
+              - `MappingInspectorHeader`
+                - Entry 序号
+                - 匹配类型
+                - 上一个与下一个操作
+              - `MatchConditionPanel`
+                - `PrefixCondition`
+                - `ExactCondition`
+                - `StructuredCondition`
+                - `MatchExplanation`
+              - `MappedBehaviorPanel`
+                - `ResponseInspector`
+                  - `ResponseMetricStrip`
+                  - `ChunkStreamViewer`
+                    - `ChunkFragment`
+                      - `ChunkToken`：同一网络 Chunk 的文本子块
+                      - `ChunkLineBreak`：与所属 Chunk 同色的换行子块
+                  - `ToolCallList`
+                - `HookOperationInspector`
+              - `RawEntryDisclosure`
   - `TelemetryPage`
     - `PageHeader`
     - `MetricGrid`
@@ -176,6 +227,14 @@
       - `PanelHeader`
       - 内容区
       - 可选操作区
+    - `CollapsibleSection`
+      - `CollapsibleSectionHeader`
+        - 可选 eyebrow
+        - 标题
+        - 展开或收起指示
+      - `CollapsibleSectionContent`
+        - 可选功能说明
+        - 领域控件细节内容
     - `FormField`
       - 标签
       - 可选说明
@@ -203,5 +262,13 @@
 - 领域组件可以依赖基础控件和 API 层，不依赖应用壳层。
 - 基础控件不依赖页面、领域组件或 API；主题只通过 CSS 设计令牌注入。
 - API 层与 schema 工具层不感知 React 控件和主题。
+- 剧本检查器中的独立功能区统一依赖 `CollapsibleSection`，领域组件不得重复实现标题栏、折叠状态和展开指示。
+- `CollapsibleSection` 折叠后只保留标题栏；操作按钮、状态、图例和业务说明必须放在内容区，禁止在折叠按钮内嵌套交互控件。
+- `CollapsibleSection` 默认折叠；确有首屏立即操作需求时，调用方才显式传入 `defaultOpen={true}`。
+- `ScriptMetadata` 必须位于剧本检查器内容首位，不得被可折叠功能区或操作指南遮挡。
+- `ScriptMappingExplorer` 中每个 Entry 的领域语义固定为 `MatchKey → Response + Optional HookOperation`；视觉连线不得命名为 timeline 或 history。
+- `MatchEntryRail` 只负责选择，`MappingInspector` 只展示当前 Entry；二者不得分别维护选中状态。
 - 颜色不能成为状态的唯一载体；状态必须同时具备文字或图标语义。
 - 表格必须由响应式容器承载；页面禁止直接设置固定宽度破坏视口。
+
+详细交互、数据归属与响应式约束见 [请求映射浏览器控件规范](01-controls/01-script-mapping-explorer.zh.md)。

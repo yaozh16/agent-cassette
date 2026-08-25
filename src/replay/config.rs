@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 
 use super::fault::config::FaultConfig;
 use super::hook::ReplayHookConfig;
-use super::matcher::config::MatcherConfig;
 use super::probe::config::ProbeConfig;
 use super::shaping::config::ShapingConfig;
 use crate::common::helpers::error::Result;
@@ -11,7 +10,6 @@ use crate::common::helpers::error::Result;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReplayConfig {
-    pub matcher: MatcherConfig,
     pub shaping: ShapingConfig,
     pub fault: FaultConfig,
     #[serde(default)]
@@ -45,7 +43,6 @@ impl crate::common::config::Config for ReplayConfig {
 impl Default for ReplayConfig {
     fn default() -> Self {
         Self {
-            matcher: Default::default(),
             shaping: Default::default(),
             fault: Default::default(),
             hook: Default::default(),

@@ -3,10 +3,16 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-use agent_cassette::common::contracts::protocol::{ChatMessage, LlmRequest};
+use agent_cassette::common::contracts::protocol::LlmRequest;
 use agent_cassette::common::contracts::script::{
     MatchKey, RecordedChunk, RecordedResponseData, Script, ScriptMeta, ScriptNode,
 };
+use agent_cassette::common::operation_directory::{
+    create_operation_directory, OperationDirectoryConfig,
+};
+use agent_cassette::control::account::config::AccountControlConfig;
+use agent_cassette::control::account::vault::create_vault;
+use agent_cassette::control::create_account_control;
 use agent_cassette::control::group::GroupControl;
 use agent_cassette::control::runtime::policy::{Mode, RuntimePolicy};
 use agent_cassette::control::script::{create_script_control, ScriptControlConfig};
@@ -23,6 +29,9 @@ use agent_cassette::script_store::{
     create_store, ScriptStore, ScriptStoreConfig, ScriptUpdateSink,
 };
 use agent_cassette::telemetry::{start_telemetry, TelemetryConfig};
+use agent_cassette::upstream::{
+    create_upstream_service, CredentialInput, UpstreamInput, UpstreamKind, UpstreamService,
+};
 use async_trait::async_trait;
 use futures::StreamExt;
 
@@ -89,8 +98,6 @@ provider = "openai"
 
 [replay]
 seed = 42
-[replay.matcher]
-strategy = "prefix"
 [replay.shaping]
 mode = "{shaping_mode}"
 [replay.shaping.direct]
@@ -157,23 +164,14 @@ pub fn sample_script() -> Script {
                     },
                 ],
                 ttft_ms: 5,
-                tpot_ms: Some(5),
+                tpot_ms: Some(5.0),
+                output_tokens: Some(2),
+                output_duration_us: Some(5_000),
                 finish_reason: Some("stop".to_string()),
             },
+            hook: None,
             weight: 1.0,
         }],
-        request_raw: Some(LlmRequest {
-            model: "GLM-5.2".to_string(),
-            messages: vec![ChatMessage {
-                role: "user".to_string(),
-                content: Some("hello world".to_string()),
-                ..Default::default()
-            }],
-            stream: true,
-            temperature: None,
-            max_tokens: None,
-            tools: None,
-        }),
     }
 }
 
@@ -235,6 +233,67 @@ pub async fn wait_ready(base: &str) {
     }
     panic!("gateway did not become ready at {base}");
 }
+
+pub async fn create_test_upstreams(
+    work: &std::path::Path,
+    cfg: &TestConfig,
+) -> Arc<dyn UpstreamService> {
+    let kind = if cfg
+        .proxy
+        .provider
+        .provider
+        .eq_ignore_ascii_case("anthropic")
+    {
+        UpstreamKind::Anthropic
+    } else {
+        UpstreamKind::OpenaiCompatible
+    };
+    let input = UpstreamInput {
+        id: "default".to_string(),
+        name: Some(cfg.proxy.provider.provider.clone()),
+        kind,
+        base_url: cfg.proxy.provider.api_base.clone(),
+        default_model: cfg.proxy.provider.model.clone(),
+        credential: Some(CredentialInput::Environment {
+            name: cfg.proxy.provider.api_key_env.clone(),
+        }),
+        enabled: true,
+        make_default: true,
+    };
+    let catalog_path = work.join("data/upstreams.json");
+    std::fs::create_dir_all(catalog_path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &catalog_path,
+        serde_json::to_vec_pretty(&serde_json::json!({
+            "entries": [{
+                "input": {
+                    "id": input.id,
+                    "name": input.name,
+                    "kind": kind,
+                    "base_url": input.base_url,
+                    "default_model": input.default_model,
+                    "credential": null,
+                    "enabled": true,
+                    "make_default": true
+                },
+                "credential": {
+                    "source": "environment",
+                    "name": cfg.proxy.provider.api_key_env
+                },
+                "models": [cfg.proxy.provider.model],
+                "is_default": true
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let directory = create_operation_directory(&OperationDirectoryConfig {
+        root: work.to_path_buf(),
+    })
+    .unwrap();
+    create_upstream_service(input, &directory).await.unwrap()
+}
+
 pub async fn start_gateway(
     scripts_root: &std::path::Path,
     telemetry_path: &std::path::Path,
@@ -273,7 +332,16 @@ pub async fn start_gateway(
         mode: Mode::Replay,
         ..RuntimePolicy::default()
     }));
-    let proxy = create_proxy(&cfg.proxy, Some(recorder), policy.clone(), sink.clone()).unwrap();
+    let upstreams = create_test_upstreams(scripts_root.parent().unwrap(), &cfg).await;
+    let proxy = create_proxy(
+        &cfg.proxy,
+        upstreams.clone(),
+        Some(recorder.recording()),
+        Some(recorder.recording_hook()),
+        policy.clone(),
+        sink.clone(),
+    )
+    .unwrap();
     let replay = create_replay(&cfg.replay, store.clone(), policy.clone(), sink.clone()).unwrap();
     let default_sink: Arc<dyn ScriptUpdateSink> = replay.clone();
     sinks
@@ -304,6 +372,14 @@ pub async fn start_gateway(
         agent_cassette::control::state::StateStore::new(state_file),
         agent_cassette::control::state::ControlState::default(),
     );
+    let script_control = create_script_control(
+        &ScriptControlConfig::default(),
+        store.clone(),
+        group_stores,
+        recorder.hook_plan_admin(),
+    );
+    let account_control =
+        create_account_control(&AccountControlConfig::default(), create_vault(), upstreams);
     let gateway = Arc::new(Gateway::new(
         &cfg.gateway,
         router,
@@ -312,12 +388,13 @@ pub async fn start_gateway(
         edge,
         governance,
         telemetry.clone(),
-        create_script_control(&ScriptControlConfig::default(), store.clone(), group_stores),
+        script_control,
         state_handle,
+        account_control,
     ));
-    let serve = gateway.clone();
+    let server = gateway.bind().await.unwrap();
     tokio::spawn(async move {
-        let _ = serve.serve().await;
+        let _ = server.serve().await;
     });
     let base = format!("http://127.0.0.1:{port}");
     wait_ready(&base).await;

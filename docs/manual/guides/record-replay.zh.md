@@ -22,7 +22,7 @@ curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions 
 cat data/scripts/demo-001/v1.meta.json
 ```
 
-剧本的 `match_key` 默认是 **prefix**（消息内容拼接）；`chunks[].ts_ms` 记录了逐 chunk 的真实到达时间，供 `recorded` 档保真回放。
+剧本的 `match_key` 默认是 **prefix**（消息内容拼接）；`chunks[].ts_ms` 记录了逐 chunk 的真实到达时间，供 `recorded` 档保真回放。TPOT 使用 Provider usage 中的输出 token 数计算；Provider 不提供可靠 usage 时记录为不可用，而不是用 chunk 数代替 token 数。
 
 ## 2. 版本管理
 
@@ -67,11 +67,11 @@ curl -N http://127.0.0.1:8080/groups/demo/replay/v1/chat/completions \
 
 不需要真实请求也能造剧本：手写 `v1.meta.json` 与 `v1.nodes.jsonl` 放入 `data/scripts/<id>/`（格式见 [API 参考](../api.zh.md#剧本文件格式)），然后**重启服务**（启动时重建索引；运行期缓存不会自动刷新）。
 
-多分支场景可在 `nodes` 里放多个节点：用不同的 `match_key` 区分请求，回放按策略确定性选择（prefix 取最长前缀；structured 取最高分）。`weight` 字段为预留扩展，当前不参与选择。
+多分支场景可在 `nodes` 里放多个节点：用不同的 `match_key` 区分请求。回放由节点自身的类型决定匹配语义；多个节点同时命中时依次选择 exact、最长 prefix、structured 最高分。`weight` 字段为预留扩展，当前不参与选择。
 
-## 6. 匹配策略
+## 6. 匹配键
 
-默认 `prefix` 适合"多轮追加内容"的对话：只要请求以剧本内容开头即可命中。需要更严格匹配时改为 `exact`（内容签名完全一致），需要结构化区分（model / 首条 role / 前缀）时改为 `structured`，均可在 `replay.matcher.strategy` 配置。
+自动录制生成 `prefix` 节点，适合多轮追加内容的对话。手工剧本可以为节点选择 `exact`（内容签名完全一致）或 `structured`（model / 首条 role / 前缀组合）匹配键。匹配键是节点数据，不是 Replay 的全局配置。
 
 ## 7. 跨 Provider 复用
 

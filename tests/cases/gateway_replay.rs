@@ -1,23 +1,8 @@
-use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
-
 use agent_cassette::common::contracts::protocol::{ToolCall, ToolFunction};
 use agent_cassette::common::contracts::script::{
     MatchKey, RecordedChunk, RecordedResponseData, Script, ScriptMeta, ScriptNode,
 };
-use agent_cassette::control::group::GroupControl;
-use agent_cassette::control::runtime::policy::{Mode, RuntimePolicy};
-use agent_cassette::control::script::{create_script_control, ScriptControlConfig};
-use agent_cassette::gateway::auth::create_auth;
-use agent_cassette::gateway::router::{GroupEntry, GroupRouter, LlmBackend};
-use agent_cassette::gateway::telemetry::EdgeTelemetry;
-use agent_cassette::gateway::Gateway;
-use agent_cassette::proxy::create_proxy;
-use agent_cassette::recorder::create_recorder;
 use agent_cassette::replay::calibrate::drift_report;
-use agent_cassette::replay::create_replay;
-use agent_cassette::script_store::{create_store, ScriptStore, ScriptUpdateSink};
-use agent_cassette::telemetry::start_telemetry;
 
 use crate::common::*;
 
@@ -27,86 +12,14 @@ async fn replay_through_gateway_returns_scripted_stream() {
     let scripts = work.join("scripts");
     let telemetry_path = work.join("telemetry.ndjson");
     let port = free_port();
-    let cfg = parse_config(&base_toml(
+    let base = start_gateway(
+        &scripts,
+        &telemetry_path,
         port,
-        scripts.to_str().unwrap(),
-        telemetry_path.to_str().unwrap(),
         "direct",
-        work.join("control-state.json").to_str().unwrap(),
-    ));
-
-    let telemetry = start_telemetry(&cfg.telemetry).unwrap();
-    let sink = telemetry.sink();
-    let store = create_store(&cfg.script_store).unwrap();
-    store.put_script(&sample_script()).unwrap();
-
-    let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
-        Arc::new(RwLock::new(HashMap::new()));
-    let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
-        Arc::new(RwLock::new(HashMap::new()));
-    let recorder = create_recorder(
-        &cfg.recorder,
-        store.clone(),
-        sink.clone(),
-        group_stores.clone(),
-        sinks.clone(),
+        vec![sample_script()],
     )
-    .unwrap();
-    let policy = Arc::new(RwLock::new(RuntimePolicy {
-        mode: Mode::Replay,
-        ..RuntimePolicy::default()
-    }));
-    let proxy = create_proxy(&cfg.proxy, Some(recorder), policy.clone(), sink.clone()).unwrap();
-    let replay = create_replay(&cfg.replay, store.clone(), policy.clone(), sink.clone()).unwrap();
-    let default_sink: Arc<dyn ScriptUpdateSink> = replay.clone();
-    sinks
-        .write()
-        .unwrap()
-        .insert("default".to_string(), default_sink);
-
-    let governance = proxy.governance();
-    let forward: Arc<dyn LlmBackend> = Arc::new(ForwardBackend { proxy });
-    let default_entry = Arc::new(GroupEntry {
-        id: "default".to_string(),
-        policy: policy.clone(),
-        replay,
-        enabled_modes: RwLock::new(cfg.gateway.router.mode_enable.clone()),
-        mixed: std::sync::OnceLock::new(),
-    });
-    let router = Arc::new(GroupRouter::new(default_entry, forward));
-    let groups = Arc::new(GroupControl::new(
-        router.clone(),
-        cfg.replay.clone(),
-        sink.clone(),
-        store.clone(),
-        group_stores.clone(),
-        sinks,
-    ));
-    let auth = create_auth(&cfg.gateway.auth);
-    let edge = Arc::new(EdgeTelemetry::new(sink));
-    let state_handle = agent_cassette::control::state::create_state_handle(
-        agent_cassette::control::state::StateStore::new(work.join("control-state.json")),
-        agent_cassette::control::state::ControlState::default(),
-    );
-    let gateway = Arc::new(Gateway::new(
-        &cfg.gateway,
-        router,
-        groups,
-        auth,
-        edge,
-        governance,
-        telemetry.clone(),
-        create_script_control(&ScriptControlConfig::default(), store.clone(), group_stores),
-        state_handle,
-    ));
-
-    let serve = gateway.clone();
-    tokio::spawn(async move {
-        let _ = serve.serve().await;
-    });
-
-    let base = format!("http://127.0.0.1:{port}");
-    wait_ready(&base).await;
+    .await;
 
     let client = reqwest::Client::new();
     let resp = client
@@ -166,12 +79,14 @@ async fn recorded_shaping_drift_is_small() {
                     },
                 ],
                 ttft_ms: 0,
-                tpot_ms: Some(20),
+                tpot_ms: Some(20.0),
+                output_tokens: Some(3),
+                output_duration_us: Some(40_000),
                 finish_reason: Some("stop".to_string()),
             },
+            hook: None,
             weight: 1.0,
         }],
-        request_raw: None,
     };
     let base = start_gateway(&scripts, &telemetry_path, port, "recorded", vec![script]).await;
     let client = reqwest::Client::new();
@@ -392,11 +307,13 @@ async fn large_prefix_match_uses_index() {
                 }],
                 ttft_ms: 0,
                 tpot_ms: None,
+                output_tokens: None,
+                output_duration_us: None,
                 finish_reason: Some("stop".to_string()),
             },
+            hook: None,
             weight: 1.0,
         }],
-        request_raw: None,
     };
     let base = start_gateway(&scripts, &telemetry_path, port, "direct", vec![script]).await;
     let client = reqwest::Client::new();
@@ -599,11 +516,13 @@ async fn tool_call_fragments_replay_with_null_id_name() {
                 ],
                 ttft_ms: 0,
                 tpot_ms: None,
+                output_tokens: None,
+                output_duration_us: None,
                 finish_reason: Some("tool_calls".to_string()),
             },
+            hook: None,
             weight: 1.0,
         }],
-        request_raw: None,
     };
     let base = start_gateway(&scripts, &telemetry_path, port, "direct", vec![script]).await;
     let client = reqwest::Client::new();

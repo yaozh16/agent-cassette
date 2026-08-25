@@ -63,7 +63,6 @@ fn seed_policy(config: &AppConfig) -> RuntimePolicy {
             recording: config.proxy.forward.recording,
         },
         probe: config.replay.probe.clone(),
-        matcher: None,
         model: None,
     }
 }

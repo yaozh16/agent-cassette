@@ -1,7 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-use crate::common::contracts::protocol::LlmRequest;
-
 use super::node::ScriptNode;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,6 +25,4 @@ pub struct ScriptMeta {
 pub struct Script {
     pub meta: ScriptMeta,
     pub nodes: Vec<ScriptNode>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub request_raw: Option<LlmRequest>,
 }

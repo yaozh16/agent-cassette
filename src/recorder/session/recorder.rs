@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::common::contracts::hook::HookOperation;
-use crate::common::contracts::protocol::{LlmRequest, ToolCall};
+use crate::common::contracts::protocol::ToolCall;
 use crate::common::contracts::request::NormalizedRequest;
 use crate::common::contracts::script::Script;
 use crate::common::helpers::error::{Error, Result};
@@ -35,10 +35,11 @@ pub struct Trajectory {
     pub provider: String,
     pub model: String,
     pub request: NormalizedRequest,
-    pub request_raw: Option<LlmRequest>,
     pub chunks: Vec<ChunkRecord>,
     pub ttft_ms: u32,
-    pub tpot_ms: Option<u32>,
+    pub tpot_ms: Option<f64>,
+    pub output_tokens: Option<u32>,
+    pub output_duration_us: Option<u64>,
     pub finish_reason: Option<String>,
     pub hook_operation: Option<HookOperation>,
 }
@@ -103,7 +104,7 @@ impl SessionRecorder {
             .lock()
             .map_err(|_| Error::Internal("session lock poisoned".into()))?;
         let existing = self.store.get_script(&id, None).ok();
-        match existing {
+        match existing.clone() {
             Some(mut old) => {
                 // 就地更新：同键替换节点、新键追加节点，版本保持不变；
                 // 回放侧通过 ScriptUpdateSink 实时插入内存索引，无需重建。
@@ -135,7 +136,7 @@ impl SessionRecorder {
         );
         if let Ok(sinks) = self.sinks.read() {
             if let Some(s) = sinks.get("default") {
-                s.on_script_updated(Arc::new(script.clone()));
+                s.on_script_updated(existing.map(Arc::new), Arc::new(script.clone()));
             }
         }
         if !group.is_empty() {
@@ -148,7 +149,7 @@ impl SessionRecorder {
             if let Some(store) = group_store {
                 let mut synced = script.clone();
                 let g_existing = store.get_script(&synced.meta.id, None).ok();
-                match g_existing {
+                match g_existing.clone() {
                     Some(mut old) => {
                         for node in &synced.nodes {
                             if let Some(slot) =
@@ -180,7 +181,7 @@ impl SessionRecorder {
                 );
                 if let Ok(sinks) = self.sinks.read() {
                     if let Some(s) = sinks.get(&group) {
-                        s.on_script_updated(Arc::new(synced.clone()));
+                        s.on_script_updated(g_existing.map(Arc::new), Arc::new(synced.clone()));
                     }
                 }
             }

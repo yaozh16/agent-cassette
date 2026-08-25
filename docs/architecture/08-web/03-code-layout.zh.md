@@ -34,7 +34,22 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
       - `layout/`
         - `AppShell.jsx`
           - 品牌区、主导航、工作区和移动端导航
+      - `script_mapping/`
+        - `ScriptMappingExplorer.jsx`
+          - 组合映射浏览器并持有唯一选中状态
+        - `MatchEntryRail.jsx`
+          - Entry 导航线、摘要按钮与键盘导航
+        - `MappingInspector.jsx`
+          - 当前映射的主从详情容器
+        - `MatchConditionPanel.jsx`
+          - prefix、exact 与 structured 条件展示
+        - `ResponseInspector.jsx`
+          - 响应指标、Chunk 流与 Tool Call 展示
+        - `entryIdentity.js`
+          - 从 `match_key` 生成稳定 Entry 标识并检测冲突
       - `primitives/`
+        - `CollapsibleSection.jsx`
+          - 统一的功能区标题、默认折叠状态与内容边界
         - `Button.jsx`
           - 按钮语义与视觉变体
         - `Panel.jsx`
@@ -81,8 +96,14 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
 - 领域组件
   - 依赖 `components/primitives/`
   - 按需依赖 `api.js` 和 `schema.js`
+- `components/script_mapping/`
+  - 由 `Scripts.jsx` 传入规范化 Entry 数据，不自行请求页面数据
+  - 仅通过 `ScriptMappingExplorer.jsx` 暴露公共组件入口，其余文件保持目录内部实现
+  - `ScriptMappingExplorer.jsx` 持有选中的 `entryKey`；子组件通过属性接收状态和事件
+  - `entryIdentity.js` 只依赖领域数据，不依赖 React 或 CSS
 - `components/primitives/`
   - 只依赖 React 和 CSS class 契约
+  - `CollapsibleSection.jsx` 不感知领域数据；连接端点、Hook 计划和请求映射浏览器通过组合提供标题与内容
 - `api.js` 与 `schema.js`
   - 不依赖 React、页面或组件
 
@@ -91,6 +112,8 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
 - 页面负责数据加载和用例编排，不重复实现按钮、面板、表单行、表格容器、代码块和状态表达。
 - 领域组件必须形成可描述的完整功能，如“生成 Agent 命令”或“编辑 Hook 计划”，不能只因视觉边框而抽象。
 - 基础控件保持无领域知识，通过 `variant`、`tone` 和组合内容表达差异。
+- 可折叠的领域功能区必须组合 `CollapsibleSection`，禁止在各领域组件内复制 `aria-expanded`、标题栏和 chevron 实现。
 - 动态数据值允许使用 React 属性；稳定的视觉值必须进入 CSS 设计令牌或语义 class。
 - 单组件接近 500 行前按用例或可独立验证的视图拆分；禁止继续扩张多用途页面组件。
 - 新增控件前先确认现有基础控件是否能组合完成，避免同义组件和不必要导出。
+- `script_mapping/` 保持不超过 7 个文件；继续增长时按 `condition/`、`response/` 子目录拆分，每个子目录使用入口文件声明边界，禁止把实现重新堆回页面。

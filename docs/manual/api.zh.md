@@ -22,7 +22,7 @@
 | GET | `/internal/billing` | 计费累计 token 与治理配置 |
 | GET | `/internal/scripts` | 全局剧本 / session 元数据列表 |
 | POST | `/internal/scripts` | 导入剧本（导出格式 `{provider, script}` 或裸 Script；新 id 为 v1，已存在则追加新版本） |
-| GET | `/internal/scripts/{id}` | 剧本详情（meta + nodes + request_raw，可选 `?version=N`） |
+| GET | `/internal/scripts/{id}` | 剧本详情（meta + nodes，可选 `?version=N`） |
 | GET | `/internal/scripts/{id}/export?provider=openai` | 跨 Provider 标准格式导出 |
 | DELETE | `/internal/scripts/{id}` | 删除剧本：移除全局仓库全部版本，并级联删除所有服务组中的同名副本 |
 | GET | `/internal/telemetry?limit=N` | 最近 N 条遥测事件（默认 100，上限 1024） |
@@ -151,7 +151,6 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 | `shaping.direct` | direct 档参数（`ttft_ms` / `tpot_ms`） |
 | `fault` | 故障注入参数（同配置节，见 [配置参考](configuration.zh.md#replayfault)） |
 | `proxy.recording` | 转发时是否录制 |
-| `matcher` | 匹配策略覆盖：`exact` / `prefix` / `max_match` / `structured`，缺省用启动配置 |
 | `model` | model 档整形参数覆盖：`ttft_ms` / `tpot_ms` / `queue_limit` / `cache_hit_rate` / `tokens_per_ms` / `pd_separated`，缺省用启动配置 |
 
 ## 校准报告
@@ -170,7 +169,7 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 ## 剧本文件格式
 
 剧本存储在 `script_store.root`（默认 `data/scripts/`），每个版本两个文件：
-`v<版本>.meta.json`（元数据 + `request_raw`）与 `v<版本>.nodes.jsonl`（每行一个节点）。
+`v<版本>.meta.json`（元数据）与 `v<版本>.nodes.jsonl`（每行一个节点）。
 录制追加节点只追加一行并重写小 meta 文件，长会话无整文件写放大。`meta.json` 示例：
 
 ```json
@@ -185,15 +184,16 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
     "provider": "openai-compatible",
     "model": "model-id",
     "tags": []
-  },
-  "request_raw": null
+  }
 }
 ```
+
+服务不持久化完整请求快照；旧版 `meta.json` 中遗留的 `request_raw` 字段会在读取时忽略，并在下一次写入元数据时移除。
 
 `v1.nodes.jsonl` 每行一个节点（追加录制时直接 append 一行）：
 
 ```json
-{"match_key": {"type": "prefix", "value": "用一句话介绍你自己"}, "response": {"chunks": [{"delta": "你好", "ts_ms": 0}, {"delta": "，我是 AgentCassette。", "ts_ms": 20}], "ttft_ms": 10, "tpot_ms": 20, "finish_reason": "stop"}, "weight": 1.0}
+{"match_key": {"type": "prefix", "value": "用一句话介绍你自己"}, "response": {"chunks": [{"delta": "你好", "ts_ms": 10}, {"delta": "，我是 AgentCassette。", "ts_ms": 30}], "ttft_ms": 10, "output_duration_us": 20000, "output_tokens": 3, "tpot_ms": 10.0, "finish_reason": "stop"}, "weight": 1.0}
 ```
 
 ### match_key 三种形态
@@ -204,7 +204,9 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 {"type": "structured", "value": {"model": "model-id", "first_role": "user", "prefix": "可选前缀"}}
 ```
 
-内容签名为所有消息 `content` 的拼接。多个节点可共存（如不同分支），回放按策略选节点（默认 prefix 策略按最长前缀命中；structured 按得分最高命中）。`weight` 字段为预留扩展，当前版本不参与选择。
+内容签名为所有消息 `content` 的拼接。多个节点可共存（如不同分支），节点自身的 match_key 决定匹配语义；同时命中时依次选择 exact、最长 prefix、structured 最高分。`weight` 字段为预留扩展，当前版本不参与选择。
+
+`output_tokens` 优先取自 Provider 流末尾的 usage，`output_duration_us` 是首个到末个有效输出的到达时间。`tpot_ms = output_duration_us / (output_tokens - 1) / 1000`。Provider 未返回可靠 token 数或输出不足两个 token 时，三者中的不可用指标会省略，不再用 chunk 数估算 TPOT。
 
 ### 版本
 

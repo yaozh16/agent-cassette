@@ -141,12 +141,14 @@ async fn repeated_record_preserves_complete_real_provider_sse() {
     let pid_file = work.join("agent-cassette.pid");
     let log_file = work.join("agent-cassette.log");
     let output = run(&[
-        "-d",
+        "start",
+        "--daemon",
+        "--config",
+        config.to_str().unwrap(),
         "--pid-file",
         pid_file.to_str().unwrap(),
         "--log-file",
         log_file.to_str().unwrap(),
-        config.to_str().unwrap(),
     ]);
     assert!(
         output.status.success(),

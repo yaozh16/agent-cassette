@@ -8,7 +8,6 @@ use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
 
-use crate::common::contracts::protocol::LlmRequest;
 use crate::common::contracts::script::{MatchKey, Script, ScriptMeta, ScriptNode};
 use crate::common::helpers::error::{Error, Result};
 
@@ -16,14 +15,12 @@ use super::config::ScriptStoreConfig;
 use super::meta::MetaIndex;
 use super::ScriptStore;
 
-/// 存储格式：`<root>/<id>/v<n>.meta.json`（元数据 + request_raw）+ `v<n>.nodes.jsonl`（每行一个节点）。
+/// 存储格式：`<root>/<id>/v<n>.meta.json`（元数据）+ `v<n>.nodes.jsonl`（每行一个节点）。
 /// 录制追加节点 = 追加一行 + 重写小 meta，避免长会话整文件重写（写放大 O(1)）。
 
 #[derive(Serialize, Deserialize)]
 struct MetaEnvelope {
     meta: ScriptMeta,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    request_raw: Option<LlmRequest>,
 }
 
 pub struct FileScriptStore {
@@ -57,15 +54,12 @@ impl FileScriptStore {
         self.root.join(id).join(format!("v{version}.nodes.jsonl"))
     }
 
-    fn write_meta(&self, meta: &ScriptMeta, request_raw: Option<&LlmRequest>) -> Result<()> {
+    fn write_meta(&self, meta: &ScriptMeta) -> Result<()> {
         let path = self.meta_path(&meta.id, meta.version);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let envelope = MetaEnvelope {
-            meta: meta.clone(),
-            request_raw: request_raw.cloned(),
-        };
+        let envelope = MetaEnvelope { meta: meta.clone() };
         let data = serde_json::to_vec_pretty(&envelope)?;
         let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
         fs::write(&tmp, data)?;
@@ -186,7 +180,7 @@ impl FileScriptStore {
     fn write_script(&self, script: &Script, bump: bool) -> Result<()> {
         let mut script = script.clone();
         script.meta.node_count = script.nodes.len();
-        self.write_meta(&script.meta, script.request_raw.as_ref())?;
+        self.write_meta(&script.meta)?;
         self.write_nodes(&script.meta.id, script.meta.version, &script.nodes)?;
         if bump {
             self.revision.fetch_add(1, Ordering::Relaxed);
@@ -260,7 +254,7 @@ impl ScriptStore for FileScriptStore {
             Ok(())
         } else {
             self.append_nodes(id, script.meta.version, &fresh)?;
-            self.write_meta(&script.meta, script.request_raw.as_ref())?;
+            self.write_meta(&script.meta)?;
             let version = script.meta.version;
             self.index.write().map_err(lock_err)?.upsert(script.meta);
             let mut merged = old_nodes;
@@ -289,7 +283,6 @@ impl ScriptStore for FileScriptStore {
         Ok(Script {
             meta: envelope.meta,
             nodes,
-            request_raw: envelope.request_raw,
         })
     }
 

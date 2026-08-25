@@ -118,9 +118,6 @@ pub struct RuntimePolicy {
     pub proxy: ProxyPolicy,
     #[serde(default)]
     pub probe: ProbeConfig,
-    /// 匹配策略覆盖（exact / prefix / max_match / structured），缺省用启动配置。
-    #[serde(default)]
-    pub matcher: Option<String>,
     /// model 档整形参数覆盖，缺省用启动配置。
     #[serde(default)]
     pub model: Option<ModelShapePolicy>,
@@ -156,7 +153,6 @@ impl Default for RuntimePolicy {
             },
             proxy: ProxyPolicy { recording: false },
             probe: ProbeConfig::default(),
-            matcher: None,
             model: None,
         }
     }

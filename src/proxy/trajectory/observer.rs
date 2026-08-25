@@ -8,9 +8,11 @@ pub struct TrajectoryObserver {
     provider: String,
     model: String,
     request: NormalizedRequest,
-    request_raw: Option<LlmRequest>,
-    started_ms: u64,
+    started_us: u64,
     chunks: Vec<ChunkRecord>,
+    first_output_us: Option<u64>,
+    last_output_us: Option<u64>,
+    output_tokens: Option<u32>,
     finish_reason: Option<String>,
 }
 
@@ -20,7 +22,7 @@ impl TrajectoryObserver {
         provider: &str,
         model: &str,
         raw_body: &serde_json::Value,
-        started_ms: u64,
+        started_us: u64,
     ) -> Self {
         let req: LlmRequest = serde_json::from_value(raw_body.clone()).unwrap_or_default();
         Self {
@@ -28,32 +30,43 @@ impl TrajectoryObserver {
             provider: provider.to_string(),
             model: model.to_string(),
             request: NormalizedRequest::from(&req),
-            request_raw: Some(req),
-            started_ms,
+            started_us,
             chunks: Vec::new(),
+            first_output_us: None,
+            last_output_us: None,
+            output_tokens: None,
             finish_reason: None,
         }
     }
 
-    pub fn record(&mut self, chunk: ChunkRecord, now_ms: u64) {
+    pub fn record(&mut self, chunk: ChunkRecord, now_us: u64) {
         let mut chunk = chunk;
-        chunk.ts_ms = now_ms.saturating_sub(self.started_ms) as u32;
+        chunk.ts_ms = (now_us.saturating_sub(self.started_us) / 1000) as u32;
         if !chunk.delta.is_empty() || !chunk.tool_calls.is_empty() {
             self.chunks.push(chunk);
         }
     }
 
+    pub fn observe_output(&mut self, now_us: u64) {
+        self.first_output_us.get_or_insert(now_us);
+        self.last_output_us = Some(now_us);
+    }
+
+    pub fn record_output_tokens(&mut self, output_tokens: u32) {
+        self.output_tokens = Some(output_tokens);
+    }
+
     pub fn finish(mut self) -> Trajectory {
         let ttft_ms = self.chunks.first().map(|c| c.ts_ms).unwrap_or(0);
-        let tpot_ms = if self.chunks.len() > 1 {
-            Some(
-                (self.chunks.last().map(|c| c.ts_ms).unwrap_or(0)
-                    - self.chunks.first().map(|c| c.ts_ms).unwrap_or(0)) as u32
-                    / (self.chunks.len() as u32 - 1),
-            )
-        } else {
-            None
-        };
+        let output_duration_us = self
+            .first_output_us
+            .zip(self.last_output_us)
+            .map(|(first, last)| last.saturating_sub(first));
+        let tpot_ms = self.output_tokens.and_then(|tokens| {
+            output_duration_us
+                .filter(|duration| tokens > 1 && *duration > 0)
+                .map(|duration| duration as f64 / (tokens - 1) as f64 / 1000.0)
+        });
         self.finish_reason = self.chunks.last().and_then(|c| {
             if !c.tool_calls.is_empty() {
                 Some("tool_calls".to_string())
@@ -67,10 +80,11 @@ impl TrajectoryObserver {
             provider: self.provider,
             model: self.model,
             request: self.request,
-            request_raw: self.request_raw,
             chunks: self.chunks,
             ttft_ms,
             tpot_ms,
+            output_tokens: self.output_tokens,
+            output_duration_us,
             finish_reason: self.finish_reason,
             hook_operation: None,
         }

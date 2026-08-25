@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import Button from './primitives/Button';
 import CodeBlock from './primitives/CodeBlock';
+import CollapsibleSection from './primitives/CollapsibleSection';
 
 const HOOK_OPERATION_KINDS = [
   { value: 'cli_execute', label: 'CLI 命令执行' },
@@ -113,15 +114,20 @@ export default function HookPlanEditor({ screenplayId, onError }) {
   };
 
   return (
-    <div className="hook-editor">
-      <div className="hook-editor__header">
-        <div>
-          <b>Hook 计划：{screenplayId}</b>
-          <span className="muted small">
-            当前录制 step：{published?.current_step ?? '加载中…'}
-          </span>
+    <CollapsibleSection
+      title="Hook 计划"
+      eyebrow="Recording automation"
+      description="面向下一次录制安排请求前操作；目标请求会在 Hook 完成后再转发。"
+      className="hook-editor"
+    >
+      <div className="hook-editor__toolbar">
+        <div className="hook-editor__context">
+          <span>剧本 / session</span>
+          <code>{screenplayId}</code>
+          <span>当前录制 step</span>
+          <strong>{published?.current_step ?? '加载中…'}</strong>
         </div>
-        <div className="action-group">
+        <div className="action-group hook-editor__actions">
           <Button onClick={() => setEntries((current) => [...current, newEntry()])} disabled={busy}>
             添加操作
           </Button>
@@ -196,6 +202,6 @@ export default function HookPlanEditor({ screenplayId, onError }) {
           <CodeBlock value={published} maxHeight={240} />
         </details>
       )}
-    </div>
+    </CollapsibleSection>
   );
 }

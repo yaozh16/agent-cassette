@@ -3,6 +3,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+use agent_cassette::control::account::config::AccountControlConfig;
+use agent_cassette::control::account::vault::create_vault;
+use agent_cassette::control::create_account_control;
 use agent_cassette::control::group::GroupControl;
 use agent_cassette::control::runtime::policy::{Mode, RuntimePolicy};
 use agent_cassette::control::script::{create_script_control, ScriptControlConfig};
@@ -71,7 +74,16 @@ max_concurrency = 16
         probe: cfg.replay.probe.clone(),
         ..RuntimePolicy::default()
     }));
-    let proxy = create_proxy(&cfg.proxy, Some(recorder), policy.clone(), sink.clone()).unwrap();
+    let upstreams = create_test_upstreams(scripts_root.parent().unwrap(), &cfg).await;
+    let proxy = create_proxy(
+        &cfg.proxy,
+        upstreams.clone(),
+        Some(recorder.recording()),
+        Some(recorder.recording_hook()),
+        policy.clone(),
+        sink.clone(),
+    )
+    .unwrap();
     let probe_client = proxy.probe_client();
     let replay = create_replay_with_probe(
         &cfg.replay,
@@ -113,6 +125,14 @@ max_concurrency = 16
         ),
         agent_cassette::control::state::ControlState::default(),
     );
+    let script_control = create_script_control(
+        &ScriptControlConfig::default(),
+        store.clone(),
+        group_stores,
+        recorder.hook_plan_admin(),
+    );
+    let account_control =
+        create_account_control(&AccountControlConfig::default(), create_vault(), upstreams);
     let gateway = Arc::new(Gateway::new(
         &cfg.gateway,
         router,
@@ -121,12 +141,13 @@ max_concurrency = 16
         edge,
         governance,
         telemetry.clone(),
-        create_script_control(&ScriptControlConfig::default(), store.clone(), group_stores),
+        script_control,
         state_handle,
+        account_control,
     ));
-    let serve = gateway.clone();
+    let server = gateway.bind().await.unwrap();
     tokio::spawn(async move {
-        let _ = serve.serve().await;
+        let _ = server.serve().await;
     });
     let base = format!("http://127.0.0.1:{port}");
     wait_ready(&base).await;

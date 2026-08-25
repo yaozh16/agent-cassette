@@ -35,6 +35,9 @@ impl ProviderAdapter for OpenAICompatibleAdapter {
 
     async fn stream_chat(&self, mut body: serde_json::Value) -> Result<ProviderStream> {
         body["stream"] = serde_json::Value::Bool(true);
+        if body.get("stream_options").is_none() {
+            body["stream_options"] = serde_json::json!({"include_usage": true});
+        }
         let url = format!("{}/chat/completions", self.base_url);
         let resp = self
             .client
@@ -60,6 +63,7 @@ fn sse_bytes_to_events<S>(stream: S) -> impl Stream<Item = Result<SseEvent>> + S
 where
     S: Stream<Item = std::result::Result<Bytes, reqwest::Error>> + Send + 'static,
 {
-    super::sse::decode_frames(stream)
-        .map(|frame| frame.map(|frame| SseEvent::data(frame.data.join("\n"))))
+    super::sse::decode_frames(stream).map(|frame| {
+        frame.map(|frame| SseEvent::data(frame.data.join("\n")).observed_at(frame.observed_at_us))
+    })
 }

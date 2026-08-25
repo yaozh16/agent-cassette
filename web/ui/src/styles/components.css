@@ -34,6 +34,17 @@
 .panel__title { margin: 0; font-size: 15px; font-weight: 720; letter-spacing: -.01em; }
 .panel__description { margin: 4px 0 0; font-size: 12px; }
 .panel__body { padding: 18px 20px 20px; }
+.collapsible-section { margin: 16px 0; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: 0 1px 2px rgba(21, 33, 52, .03); overflow: clip; }
+.collapsible-section__heading { margin: 0; }
+.collapsible-section__toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 58px; padding: 12px 16px; color: var(--color-text); text-align: left; background: var(--color-surface); border: 0; border-radius: inherit; transition: color var(--transition-fast), background var(--transition-fast); }
+.collapsible-section__toggle:hover { background: var(--color-surface-subtle); }
+.collapsible-section__title-group { display: grid; min-width: 0; gap: 2px; }
+.collapsible-section__eyebrow { color: var(--color-primary); font-family: var(--font-mono); font-size: 9px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+.collapsible-section__title { font-size: 14px; font-weight: 720; letter-spacing: -.01em; }
+.collapsible-section__chevron { display: grid; place-items: center; width: 28px; height: 28px; flex: 0 0 28px; color: var(--color-primary); background: var(--color-primary-soft); border: 1px solid #c6d5f5; border-radius: 50%; font-size: 20px; line-height: 1; transform: rotate(90deg); transition: transform var(--transition-fast), background var(--transition-fast); }
+.collapsible-section__toggle[aria-expanded="false"] .collapsible-section__chevron { transform: rotate(0); }
+.collapsible-section__content { padding: 14px 16px 16px; border-top: 1px solid var(--color-border); }
+.collapsible-section__description { margin: 0 0 12px; font-size: 12px; }
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; margin: 0; padding: 7px 12px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); font-size: 13px; font-weight: 650; line-height: 1.2; white-space: nowrap; transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast); }
 .button:hover:not(:disabled) { background: var(--color-surface-subtle); border-color: #91a2b8; }
 .button--primary { color: #fff; background: var(--color-primary); border-color: var(--color-primary); }
