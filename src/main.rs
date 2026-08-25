@@ -17,11 +17,11 @@ use agent_cassette::config::AppConfig;
     subcommand_precedence_over_arg = true
 )]
 struct Cli {
-    /// TOML config file path (default: config.toml; generated from schema defaults if missing)
-    #[arg(value_name = "CONFIG")]
+    /// TOML config file path (default: config.toml)
+    #[arg(short, long, global = true, value_name = "CONFIG")]
     config: Option<PathBuf>,
     /// Run in background (daemon); foreground is the default
-    #[arg(short, long)]
+    #[arg(short, long, global = true)]
     daemon: bool,
     /// PID file for background mode (default: data/agent-cassette.pid)
     #[arg(long, global = true)]
@@ -52,6 +52,8 @@ impl Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Start the service
+    Start,
     /// Regenerate config.example.toml and the configuration doc from schema
     GenConfig {
         /// Output path for the generated example config (default: config.example.toml)
@@ -124,20 +126,9 @@ async fn run() -> Result<()> {
     let raw = match std::fs::read_to_string(&config_path) {
         Ok(raw) => raw,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let template = agent_cassette::config::render_default_toml(true);
-            if let Err(we) = std::fs::write(&config_path, template) {
-                return Err(Error::Invalid(format!(
-                    "config file not found: {} (also failed to write a template: {we})",
-                    config_path.display()
-                )));
-            }
-            tracing::warn!(
-                path = %config_path.display(),
-                "config file not found; generated a template from schema defaults"
-            );
             return Err(Error::Invalid(format!(
-                "config file not found: {}. Generated a template from schema \
-                 defaults at {} — fill the # required fields (CHANGE_ME) and restart.",
+                "config file not found: {}. Generate one explicitly with: \
+                 agent-cassette gen-config {}",
                 config_path.display(),
                 config_path.display()
             )));
@@ -166,11 +157,12 @@ async fn run() -> Result<()> {
     if cli.daemon {
         let child_args = vec![
             "--daemon-child".to_string(),
+            "--config".to_string(),
+            config_path.display().to_string(),
             "--pid-file".to_string(),
             pid_file.display().to_string(),
             "--log-file".to_string(),
             log_file.display().to_string(),
-            config_path.display().to_string(),
         ];
         return agent_cassette::common::daemon::start(&child_args, &pid_file, &log_file);
     }
