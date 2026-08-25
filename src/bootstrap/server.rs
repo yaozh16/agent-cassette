@@ -1,0 +1,79 @@
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::common::helpers::error::Result;
+use crate::common::operation_directory::OperationDirectory;
+use crate::common::telemetry::sink::TelemetrySink;
+use crate::config::AppConfig;
+use crate::control::account::vault::create_vault;
+use crate::control::{create_account_control, create_runtime_control, create_script_control};
+use crate::gateway::auth::create_auth;
+use crate::gateway::telemetry::EdgeTelemetry;
+use crate::gateway::Gateway;
+use crate::telemetry::start_telemetry_in;
+
+use super::policy_state::PolicyState;
+use super::recording::RecordingRuntime;
+use super::routing::RoutingRuntime;
+
+pub struct ServerBootstrap<'a> {
+    config: &'a AppConfig,
+    operation_directory: Arc<OperationDirectory>,
+}
+
+impl<'a> ServerBootstrap<'a> {
+    pub fn new(config: &'a AppConfig, operation_directory: Arc<OperationDirectory>) -> Self {
+        Self {
+            config,
+            operation_directory,
+        }
+    }
+
+    pub async fn serve(self, readiness_pid_file: Option<&Path>) -> Result<()> {
+        let telemetry = start_telemetry_in(&self.config.telemetry, &self.operation_directory)?;
+        let telemetry_sink: Arc<dyn TelemetrySink> = telemetry.sink();
+        let recording = RecordingRuntime::start(
+            self.config,
+            telemetry_sink.clone(),
+            &self.operation_directory,
+        )?;
+        let policy_state = PolicyState::load(self.config, &self.operation_directory)?;
+        let routing = RoutingRuntime::build(
+            self.config,
+            &recording,
+            &policy_state,
+            telemetry_sink.clone(),
+            self.operation_directory.clone(),
+        )?;
+
+        let _runtime_control =
+            create_runtime_control(&self.config.control.runtime, policy_state.policy.clone());
+        let script_control = create_script_control(
+            &self.config.control.script,
+            recording.store.clone(),
+            recording.group_stores.clone(),
+            recording.recorder.hook_plan_admin(),
+        );
+        let _account_control = create_account_control(&self.config.control.account, create_vault());
+        let gateway = Arc::new(Gateway::new_in(
+            &self.config.gateway,
+            routing.router,
+            routing.groups,
+            create_auth(&self.config.gateway.auth),
+            Arc::new(EdgeTelemetry::new(telemetry_sink)),
+            routing.governance,
+            telemetry.clone(),
+            script_control,
+            policy_state.handle,
+            &self.operation_directory,
+        ));
+
+        let server = gateway.bind().await?;
+        let endpoint = server.endpoint().to_string();
+        let _registration = crate::common::service_discovery::register_agent_endpoint(&endpoint)?;
+        if let Some(pid_file) = readiness_pid_file {
+            crate::common::daemon::publish_readiness(pid_file, &[endpoint])?;
+        }
+        server.serve().await
+    }
+}

@@ -1,0 +1,205 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::serve::ListenerExt;
+use axum::Router;
+use tokio::net::TcpListener;
+
+use crate::common::helpers::error::Result;
+use crate::control::group::GroupControl;
+use crate::control::script::ScriptControl;
+use crate::control::state::ControlStateHandle;
+use crate::proxy::Governance;
+use crate::telemetry::Ingestor;
+
+use super::auth::Auth;
+use super::router::GroupRouter;
+use super::telemetry::EdgeTelemetry;
+use super::{routes, transport, GatewayConfig};
+
+pub struct Gateway {
+    pub(super) router: Arc<GroupRouter>,
+    pub(super) auth: Arc<dyn Auth>,
+    pub(super) telemetry: Arc<EdgeTelemetry>,
+    groups: Arc<GroupControl>,
+    governance: Arc<dyn Governance>,
+    telemetry_reader: Arc<Ingestor>,
+    script_control: Arc<ScriptControl>,
+    state: Arc<ControlStateHandle>,
+    listen: String,
+    tls_cert: Option<PathBuf>,
+    tls_key: Option<PathBuf>,
+}
+
+pub struct GatewayServer {
+    app: Router,
+    listener: TcpListener,
+    endpoint: String,
+    tls_acceptor: Option<tokio_rustls::TlsAcceptor>,
+}
+
+impl GatewayServer {
+    pub fn endpoint(&self) -> &str {
+        &self.endpoint
+    }
+
+    pub async fn serve(self) -> Result<()> {
+        match self.tls_acceptor {
+            Some(acceptor) => transport::https::serve_tls(self.listener, self.app, acceptor).await,
+            None => {
+                let listener = self.listener.tap_io(|tcp| {
+                    let _ = tcp.set_nodelay(true);
+                });
+                axum::serve(listener, self.app).await.map_err(|error| {
+                    crate::common::helpers::error::Error::Internal(format!("serve: {error}"))
+                })
+            }
+        }
+    }
+}
+
+impl Gateway {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        config: &GatewayConfig,
+        router: Arc<GroupRouter>,
+        groups: Arc<GroupControl>,
+        auth: Arc<dyn Auth>,
+        telemetry: Arc<EdgeTelemetry>,
+        governance: Arc<dyn Governance>,
+        telemetry_reader: Arc<Ingestor>,
+        script_control: Arc<ScriptControl>,
+        state: Arc<ControlStateHandle>,
+    ) -> Self {
+        Self::from_parts(
+            config,
+            router,
+            groups,
+            auth,
+            telemetry,
+            governance,
+            telemetry_reader,
+            script_control,
+            state,
+            config.transport.tls_cert.clone(),
+            config.transport.tls_key.clone(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_in(
+        config: &GatewayConfig,
+        router: Arc<GroupRouter>,
+        groups: Arc<GroupControl>,
+        auth: Arc<dyn Auth>,
+        telemetry: Arc<EdgeTelemetry>,
+        governance: Arc<dyn Governance>,
+        telemetry_reader: Arc<Ingestor>,
+        script_control: Arc<ScriptControl>,
+        state: Arc<ControlStateHandle>,
+        directory: &crate::common::operation_directory::OperationDirectory,
+    ) -> Self {
+        let (tls_cert, tls_key) = config.transport.resolve_tls_paths(directory);
+        Self::from_parts(
+            config,
+            router,
+            groups,
+            auth,
+            telemetry,
+            governance,
+            telemetry_reader,
+            script_control,
+            state,
+            tls_cert,
+            tls_key,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn from_parts(
+        config: &GatewayConfig,
+        router: Arc<GroupRouter>,
+        groups: Arc<GroupControl>,
+        auth: Arc<dyn Auth>,
+        telemetry: Arc<EdgeTelemetry>,
+        governance: Arc<dyn Governance>,
+        telemetry_reader: Arc<Ingestor>,
+        script_control: Arc<ScriptControl>,
+        state: Arc<ControlStateHandle>,
+        tls_cert: Option<PathBuf>,
+        tls_key: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            router,
+            groups,
+            auth,
+            telemetry,
+            governance,
+            telemetry_reader,
+            script_control,
+            state,
+            listen: config.transport.effective_listen_addr(),
+            tls_cert,
+            tls_key,
+        }
+    }
+
+    pub fn router(&self) -> &Arc<GroupRouter> {
+        &self.router
+    }
+
+    pub fn groups(&self) -> &Arc<GroupControl> {
+        &self.groups
+    }
+
+    pub fn governance(&self) -> &Arc<dyn Governance> {
+        &self.governance
+    }
+
+    pub fn telemetry_reader(&self) -> &Arc<Ingestor> {
+        &self.telemetry_reader
+    }
+
+    pub fn script_control(&self) -> &Arc<ScriptControl> {
+        &self.script_control
+    }
+
+    pub fn state(&self) -> &Arc<ControlStateHandle> {
+        &self.state
+    }
+
+    pub async fn bind(self: Arc<Self>) -> Result<GatewayServer> {
+        let app = routes::build(self.clone());
+        let listener = TcpListener::bind(&self.listen).await?;
+        let address = display_address(listener.local_addr()?);
+        let tls_acceptor = match (&self.tls_cert, &self.tls_key) {
+            (Some(cert), Some(key)) => Some(transport::https::load_acceptor(cert, key)?),
+            _ => None,
+        };
+        let scheme = if tls_acceptor.is_some() {
+            "https"
+        } else {
+            "http"
+        };
+        let endpoint = format!("{scheme}://{address}");
+        tracing::info!(url = %endpoint, "gateway listening");
+        Ok(GatewayServer {
+            app,
+            listener,
+            endpoint,
+            tls_acceptor,
+        })
+    }
+}
+
+fn display_address(address: std::net::SocketAddr) -> std::net::SocketAddr {
+    if !address.ip().is_unspecified() {
+        return address;
+    }
+    let ip = if address.is_ipv6() {
+        std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
+    } else {
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+    };
+    std::net::SocketAddr::new(ip, address.port())
+}
