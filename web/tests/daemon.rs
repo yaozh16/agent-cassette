@@ -92,8 +92,6 @@ mod unix_daemon {
             "-d",
             "--listen",
             &listen,
-            "--api",
-            "http://127.0.0.1:9",
             "--dist",
             dist.to_str().unwrap(),
             "--pid-file",
@@ -120,11 +118,9 @@ mod unix_daemon {
         assert_eq!(resp.status(), 200);
         assert!(!resp.text().await.unwrap().is_empty());
 
-        let pid: u32 = std::fs::read_to_string(&pid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
+        let pid_state: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&pid_file).unwrap()).unwrap();
+        let pid = pid_state["pid"].as_u64().unwrap() as u32;
         assert!(pid > 0);
         let out = run(&["status", "--pid-file", pid_arg]);
         assert!(out.status.success());

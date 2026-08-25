@@ -40,7 +40,11 @@ struct ConnectionInfo {
 )]
 struct Cli {
     /// Listen address for the web UI
-    #[arg(long, default_value = "127.0.0.1:8081")]
+    #[arg(
+        long,
+        env = "AGENT_CASSETTE_WEB_ADDR",
+        default_value = "127.0.0.1:8081"
+    )]
     listen: String,
     /// Static asset directory (React build output)
     #[arg(long, env = "AGENT_CASSETTE_WEB_DIST", default_value = "web/dist")]
@@ -239,8 +243,10 @@ async fn api_proxy(
     };
     let status = resp.status();
     let mut builder = Response::builder().status(status);
-    if let Some(ct) = resp.headers().get(header::CONTENT_TYPE) {
-        builder = builder.header(header::CONTENT_TYPE, ct.clone());
+    for name in [header::CONTENT_TYPE, header::ETAG] {
+        if let Some(value) = resp.headers().get(&name) {
+            builder = builder.header(name, value.clone());
+        }
     }
     match resp.bytes().await {
         Ok(bytes) => match builder.body(Body::from(bytes)) {

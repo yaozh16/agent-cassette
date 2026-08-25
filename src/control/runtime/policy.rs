@@ -2,6 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::common::helpers::error::Result;
+use crate::replay::fallback::config::FallbackConfig;
+use crate::replay::matcher::config::SelectPolicy;
 use crate::replay::probe::config::ProbeConfig;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
@@ -118,6 +120,12 @@ pub struct RuntimePolicy {
     pub proxy: ProxyPolicy,
     #[serde(default)]
     pub probe: ProbeConfig,
+    /// 无匹配，或选中候选后二次加载失败时的回退策略（仓库/索引错误不回退）。
+    #[serde(default)]
+    pub fallback: FallbackConfig,
+    /// 同 key 多候选选择策略覆盖（latest/first/weighted/seed），缺省用启动配置。
+    #[serde(default)]
+    pub matcher_select: Option<SelectPolicy>,
     /// model 档整形参数覆盖，缺省用启动配置。
     #[serde(default)]
     pub model: Option<ModelShapePolicy>,
@@ -153,6 +161,8 @@ impl Default for RuntimePolicy {
             },
             proxy: ProxyPolicy { recording: false },
             probe: ProbeConfig::default(),
+            fallback: FallbackConfig::default(),
+            matcher_select: None,
             model: None,
         }
     }
@@ -172,6 +182,7 @@ impl crate::common::config::Config for RuntimePolicy {
             )));
         }
         self.probe.validate()?;
+        self.fallback.validate()?;
         Ok(())
     }
 }

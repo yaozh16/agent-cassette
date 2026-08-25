@@ -15,7 +15,7 @@ use agent_cassette::control::account::vault::create_vault;
 use agent_cassette::control::create_account_control;
 use agent_cassette::control::group::GroupControl;
 use agent_cassette::control::runtime::policy::{Mode, RuntimePolicy};
-use agent_cassette::control::script::{create_script_control, ScriptControlConfig};
+use agent_cassette::control::script::{create_script_control_with_updates, ScriptControlConfig};
 use agent_cassette::gateway::auth::create_auth;
 use agent_cassette::gateway::router::{
     BackendContext, BackendStream, GroupEntry, GroupRouter, LlmBackend,
@@ -238,6 +238,16 @@ pub async fn create_test_upstreams(
     work: &std::path::Path,
     cfg: &TestConfig,
 ) -> Arc<dyn UpstreamService> {
+    let input = test_upstream_input(cfg);
+    write_test_upstream_catalog(work, cfg);
+    let directory = create_operation_directory(&OperationDirectoryConfig {
+        root: work.to_path_buf(),
+    })
+    .unwrap();
+    create_upstream_service(input, &directory).await.unwrap()
+}
+
+fn test_upstream_input(cfg: &TestConfig) -> UpstreamInput {
     let kind = if cfg
         .proxy
         .provider
@@ -248,7 +258,7 @@ pub async fn create_test_upstreams(
     } else {
         UpstreamKind::OpenaiCompatible
     };
-    let input = UpstreamInput {
+    UpstreamInput {
         id: "default".to_string(),
         name: Some(cfg.proxy.provider.provider.clone()),
         kind,
@@ -259,7 +269,14 @@ pub async fn create_test_upstreams(
         }),
         enabled: true,
         make_default: true,
-    };
+    }
+}
+
+/// 写入生产格式的持久 Upstream catalog，供不验证 Provider 网络链路的流程测试使用。
+/// 测试仍走真实存储恢复、真实进程和真实端口，不替换任何运行时组件。
+pub fn write_test_upstream_catalog(work: &std::path::Path, cfg: &TestConfig) {
+    let input = test_upstream_input(cfg);
+    let kind = input.kind;
     let catalog_path = work.join("data/upstreams.json");
     std::fs::create_dir_all(catalog_path.parent().unwrap()).unwrap();
     std::fs::write(
@@ -287,11 +304,6 @@ pub async fn create_test_upstreams(
         .unwrap(),
     )
     .unwrap();
-    let directory = create_operation_directory(&OperationDirectoryConfig {
-        root: work.to_path_buf(),
-    })
-    .unwrap();
-    create_upstream_service(input, &directory).await.unwrap()
 }
 
 pub async fn start_gateway(
@@ -301,15 +313,35 @@ pub async fn start_gateway(
     shaping_mode: &str,
     scripts: Vec<Script>,
 ) -> String {
+    start_gateway_with_api_base(
+        scripts_root,
+        telemetry_path,
+        port,
+        shaping_mode,
+        scripts,
+        "http://127.0.0.1:9/v1",
+    )
+    .await
+}
+
+pub async fn start_gateway_with_api_base(
+    scripts_root: &std::path::Path,
+    telemetry_path: &std::path::Path,
+    port: u16,
+    shaping_mode: &str,
+    scripts: Vec<Script>,
+    api_base: &str,
+) -> String {
     // 运行时状态文件与脚本仓库同目录（work 根），测试间隔离。
     let state_file = scripts_root.parent().unwrap().join("control-state.json");
-    let cfg = parse_config(&base_toml(
+    let raw = base_toml(
         port,
         scripts_root.to_str().unwrap(),
         telemetry_path.to_str().unwrap(),
         shaping_mode,
         state_file.to_str().unwrap(),
-    ));
+    );
+    let cfg = parse_config(&raw.replace("http://127.0.0.1:9/v1", api_base));
     let telemetry = start_telemetry(&cfg.telemetry).unwrap();
     let sink = telemetry.sink();
     let store = create_store(&cfg.script_store).unwrap();
@@ -347,7 +379,7 @@ pub async fn start_gateway(
     sinks
         .write()
         .unwrap()
-        .insert("default".to_string(), default_sink);
+        .insert("default".to_string(), default_sink.clone());
     let governance = proxy.governance();
     let forward: Arc<dyn LlmBackend> = Arc::new(ForwardBackend { proxy });
     let default_entry = Arc::new(GroupEntry {
@@ -367,16 +399,18 @@ pub async fn start_gateway(
         sinks,
     ));
     let auth = create_auth(&cfg.gateway.auth);
-    let edge = Arc::new(EdgeTelemetry::new(sink));
+    let edge = Arc::new(EdgeTelemetry::new(sink.clone()));
     let state_handle = agent_cassette::control::state::create_state_handle(
         agent_cassette::control::state::StateStore::new(state_file),
         agent_cassette::control::state::ControlState::default(),
     );
-    let script_control = create_script_control(
+    let script_control = create_script_control_with_updates(
         &ScriptControlConfig::default(),
         store.clone(),
         group_stores,
         recorder.hook_plan_admin(),
+        Some(sink),
+        Some(default_sink),
     );
     let account_control =
         create_account_control(&AccountControlConfig::default(), create_vault(), upstreams);

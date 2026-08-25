@@ -14,7 +14,7 @@ use crate::common::contracts::protocol::{
     ChunkChoice, Delta, LlmChunk, SseEvent, ToolCallDelta, ToolFunctionDelta,
 };
 use crate::common::contracts::request::NormalizedRequest;
-use crate::common::contracts::script::{MatchKey, Script};
+use crate::common::contracts::script::Script;
 use crate::common::helpers::error::{Error, Result};
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
@@ -27,7 +27,7 @@ use crate::script_store::{ScriptStore, ScriptUpdateSink};
 use super::config::ReplayConfig;
 use super::fault::{create_fault, FaultInjector};
 use super::hook::{create_replay_hook_gate, create_replay_hook_gate_in, ReplayHookGate};
-use super::matcher::GlobalIndex;
+use super::matcher::{GlobalIndex, SelectPolicy};
 use super::rng::SeededRng;
 use super::script::ScriptLoader;
 use super::shaping::{create_shaper, ChunkTiming, LatencyShaper, ResponsePlan, ShapeContext};
@@ -35,6 +35,7 @@ use super::telemetry::ReplayTelemetry;
 
 pub struct ReplayEngine {
     loader: Arc<ScriptLoader>,
+    select: SelectPolicy,
     global: Arc<RwLock<Option<(u64, Arc<RwLock<GlobalIndex>>)>>>,
     model_shaper: Arc<dyn LatencyShaper>,
     hook_gate: Arc<dyn ReplayHookGate>,
@@ -43,6 +44,7 @@ pub struct ReplayEngine {
     telemetry: ReplayTelemetry,
     probe_client: Option<Arc<dyn ProbeClient>>,
     probe_sem: Arc<Semaphore>,
+    fallback: Option<Arc<dyn LlmBackend>>,
 }
 
 impl ReplayEngine {
@@ -69,6 +71,26 @@ impl ReplayEngine {
             sink,
             probe_client,
             create_replay_hook_gate(&cfg.hook),
+            None,
+        )
+    }
+
+    pub fn with_fallback(
+        cfg: &ReplayConfig,
+        store: Arc<dyn ScriptStore>,
+        policy: Arc<RwLock<RuntimePolicy>>,
+        sink: Arc<dyn TelemetrySink>,
+        probe_client: Option<Arc<dyn ProbeClient>>,
+        fallback: Option<Arc<dyn LlmBackend>>,
+    ) -> Result<Self> {
+        Self::with_hook_gate(
+            cfg,
+            store,
+            policy,
+            sink,
+            probe_client,
+            create_replay_hook_gate(&cfg.hook),
+            fallback,
         )
     }
 
@@ -80,6 +102,18 @@ impl ReplayEngine {
         probe_client: Option<Arc<dyn ProbeClient>>,
         directory: &crate::common::operation_directory::OperationDirectory,
     ) -> Result<Self> {
+        Self::with_probe_and_fallback_in(cfg, store, policy, sink, probe_client, None, directory)
+    }
+
+    pub fn with_probe_and_fallback_in(
+        cfg: &ReplayConfig,
+        store: Arc<dyn ScriptStore>,
+        policy: Arc<RwLock<RuntimePolicy>>,
+        sink: Arc<dyn TelemetrySink>,
+        probe_client: Option<Arc<dyn ProbeClient>>,
+        fallback: Option<Arc<dyn LlmBackend>>,
+        directory: &crate::common::operation_directory::OperationDirectory,
+    ) -> Result<Self> {
         Self::with_hook_gate(
             cfg,
             store,
@@ -87,6 +121,7 @@ impl ReplayEngine {
             sink,
             probe_client,
             create_replay_hook_gate_in(&cfg.hook, directory),
+            fallback,
         )
     }
 
@@ -97,9 +132,11 @@ impl ReplayEngine {
         sink: Arc<dyn TelemetrySink>,
         probe_client: Option<Arc<dyn ProbeClient>>,
         hook_gate: Arc<dyn ReplayHookGate>,
+        fallback: Option<Arc<dyn LlmBackend>>,
     ) -> Result<Self> {
         Ok(Self {
             loader: Arc::new(ScriptLoader::new(store)),
+            select: cfg.matcher.select,
             global: Arc::new(RwLock::new(None)),
             model_shaper: create_shaper(&cfg.shaping),
             hook_gate,
@@ -108,6 +145,7 @@ impl ReplayEngine {
             telemetry: ReplayTelemetry::new(sink),
             probe_client,
             probe_sem: Arc::new(Semaphore::new(cfg.probe.max_concurrency)),
+            fallback,
         })
     }
 
@@ -139,35 +177,13 @@ impl ReplayEngine {
     }
 }
 
-fn match_key_repr(key: &MatchKey) -> String {
-    match key {
-        MatchKey::Exact(s) => format!("e:{s}"),
-        MatchKey::Prefix(p) => format!("p:{p}"),
-        MatchKey::Structured(k) => format!("s:{k:?}"),
-    }
-}
-
 /// 录制追加节点后就地插入内存索引（不触发指纹重建 / 全局失效）。
 impl ScriptUpdateSink for ReplayEngine {
-    fn on_script_updated(&self, previous: Option<Arc<Script>>, script: Arc<Script>) {
-        let id = script.meta.id.clone();
-        let old_keys: std::collections::HashSet<String> = previous
-            .map(|old| {
-                old.nodes
-                    .iter()
-                    .map(|n| match_key_repr(&n.match_key))
-                    .collect()
-            })
-            .unwrap_or_default();
+    fn on_script_updated(&self, _previous: Option<Arc<Script>>, script: Arc<Script>) {
         if let Ok(mut global) = self.global.write() {
             if let Some((_, idx)) = global.as_mut() {
                 if let Ok(mut idx) = idx.write() {
-                    for (i, node) in script.nodes.iter().enumerate() {
-                        let kr = match_key_repr(&node.match_key);
-                        if !old_keys.contains(&kr) {
-                            idx.insert(&id, i, &node.match_key);
-                        }
-                    }
+                    idx.upsert_nodes(&script);
                 }
             }
         }
@@ -191,14 +207,50 @@ impl LlmBackend for ReplayEngine {
             .map_err(|_| Error::Internal("policy lock poisoned".into()))?;
 
         let global = self.ensure_global()?;
-        let (script_id, node_idx) = {
+        let candidates = {
             let idx = global
                 .read()
                 .map_err(|_| Error::Internal("global index lock poisoned".into()))?;
-            idx.find(&normalized)
-                .ok_or_else(|| Error::NotFound("no script node matched".into()))?
+            idx.candidates(&normalized)
         };
-        let script = self.loader.load_latest(&script_id)?;
+        if candidates.is_empty() {
+            return super::fallback::decide(
+                self.fallback.clone(),
+                policy.fallback.on_miss,
+                "no_match",
+                None,
+                None,
+                ctx,
+                req,
+                raw,
+                &self.telemetry,
+            )
+            .await;
+        }
+        let select_policy = policy.matcher_select.unwrap_or(self.select);
+        let candidate_count = candidates.len();
+        let select_name = select_policy.as_str();
+        let select_seed = seed_for(policy.seed, &normalized.content_sig);
+        let selected = super::matcher::select::select(select_policy, &candidates, select_seed);
+        let script_id = selected.script_id.clone();
+        let node_idx = selected.node_idx;
+        let script = match self.loader.load_latest(&script_id) {
+            Ok(script) => script,
+            Err(error) => {
+                return super::fallback::decide(
+                    self.fallback.clone(),
+                    policy.fallback.on_miss,
+                    "load_error",
+                    Some(&script_id),
+                    Some(error),
+                    ctx,
+                    req,
+                    raw,
+                    &self.telemetry,
+                )
+                .await;
+            }
+        };
         let node = &script.nodes[node_idx];
         self.hook_gate.execute(node.hook.as_ref()).await?;
 
@@ -275,7 +327,7 @@ impl LlmBackend for ReplayEngine {
                     &ctx.group,
                     &ctx.session_id,
                     &ctx.request_id,
-                    serde_json::json!({ "script": script.meta.id, "node": node_idx, "reset_after": reset_after }),
+                    serde_json::json!({ "script": script.meta.id, "node": node_idx, "reset_after": reset_after, "candidates": candidate_count, "select": select_name }),
                 );
                 Box::pin(build_replay_stream(
                     script,
@@ -295,7 +347,7 @@ impl LlmBackend for ReplayEngine {
                     &ctx.group,
                     &ctx.session_id,
                     &ctx.request_id,
-                    serde_json::json!({ "script": script.meta.id, "node": node_idx, "probe": p.spec.mode.as_str() }),
+                    serde_json::json!({ "script": script.meta.id, "node": node_idx, "probe": p.spec.mode.as_str(), "candidates": candidate_count, "select": select_name }),
                 );
                 self.build_probe_stream(script, node_idx, p, &ctx, &req, raw, policy.seed, fault)
                     .await?

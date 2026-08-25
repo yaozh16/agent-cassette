@@ -2,134 +2,150 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::common::contracts::request::NormalizedRequest;
-use crate::common::contracts::script::{MatchKey, Script, ScriptNode, StructuredKey};
+use crate::common::contracts::script::{MatchKey, Script, StructuredKey};
 
 use super::trie::PrefixTrie;
 
-/// 剧本节点索引：exact 走哈希表、prefix 走 Trie、structured 走小规模线性表。
-/// exact/prefix 匹配复杂度与节点数解耦（禁止线性扫描）。
-pub struct NodeIndex {
-    exact: HashMap<String, usize>,
-    prefix: PrefixTrie<usize>,
-    structured: Vec<(StructuredKey, usize)>,
+/// 同 key 跨剧本候选：created_at_us 与 weight 来自剧本元数据 / 节点，
+/// 供选择策略做稳定排序（created_at_us, script_id）与加权选择。
+#[derive(Debug, Clone)]
+pub struct Candidate {
+    pub created_at_us: u64,
+    pub script_id: String,
+    pub node_idx: usize,
+    pub weight: f32,
 }
 
-/// 跨剧本全局匹配索引：一次查找即定位剧本与节点，匹配开销与剧本数解耦。
+/// 跨剧本匹配索引：match_key → 候选列表（同 key 多剧本并存，不再隐式覆盖）。
 pub struct GlobalIndex {
-    exact: HashMap<String, (String, usize)>,
-    prefix: PrefixTrie<(String, usize)>,
-    structured: Vec<(StructuredKey, String, usize)>,
+    exact: HashMap<String, Vec<Candidate>>,
+    prefix: PrefixTrie<Candidate>,
+    structured: Vec<(StructuredKey, Vec<Candidate>)>,
 }
 
 impl GlobalIndex {
     pub fn build(scripts: &[(String, Arc<Script>)]) -> Self {
-        let mut exact = HashMap::new();
-        let mut prefix = PrefixTrie::new();
-        let mut structured = Vec::new();
+        let mut index = Self {
+            exact: HashMap::new(),
+            prefix: PrefixTrie::new(),
+            structured: Vec::new(),
+        };
         for (id, script) in scripts {
             for (i, node) in script.nodes.iter().enumerate() {
-                match &node.match_key {
-                    MatchKey::Exact(s) => {
-                        exact.insert(s.clone(), (id.clone(), i));
-                    }
-                    MatchKey::Prefix(p) => {
-                        prefix.insert(p, (id.clone(), i));
-                    }
-                    MatchKey::Structured(k) => {
-                        structured.push((k.clone(), id.clone(), i));
-                    }
-                }
+                index.insert(
+                    id,
+                    script.meta.created_at_us,
+                    i,
+                    node.weight,
+                    &node.match_key,
+                );
             }
         }
-        Self {
-            exact,
-            prefix,
-            structured,
-        }
+        index
     }
 
-    /// 节点自身决定匹配语义；冲突时按 exact、最长 prefix、structured 依次选择。
-    pub fn find(&self, req: &NormalizedRequest) -> Option<(String, usize)> {
-        self.exact
-            .get(&req.content_sig)
-            .cloned()
-            .or_else(|| self.prefix.longest_match(&req.content_sig))
-            .or_else(|| self.best_structured(req))
+    /// 节点自身决定匹配语义；冲突时按 exact、最长 prefix、structured 依次定位 key 等价类。
+    pub fn candidates(&self, req: &NormalizedRequest) -> Vec<Candidate> {
+        let mut out = if let Some(candidates) = self.exact.get(&req.content_sig) {
+            candidates.clone()
+        } else if let Some(candidates) = self.prefix.longest_match(&req.content_sig) {
+            candidates.to_vec()
+        } else {
+            self.best_structured(req)
+        };
+        // 稳定排序：created_at_us 升序，script_id 字典序为次级（选择策略依赖该顺序可复现）。
+        out.sort_by(|a, b| {
+            (a.created_at_us, a.script_id.as_str()).cmp(&(b.created_at_us, b.script_id.as_str()))
+        });
+        out
     }
 
-    /// 就地插入一个剧本节点（录制追加节点时使用，避免全局重建）。
-    pub fn insert(&mut self, script_id: &str, node_idx: usize, key: &MatchKey) {
+    /// 就地插入一个候选（录制追加节点时使用，避免全局重建）。
+    pub fn insert(
+        &mut self,
+        script_id: &str,
+        created_at_us: u64,
+        node_idx: usize,
+        weight: f32,
+        key: &MatchKey,
+    ) {
+        let cand = Candidate {
+            created_at_us,
+            script_id: script_id.to_string(),
+            node_idx,
+            weight,
+        };
         match key {
-            MatchKey::Exact(s) => {
-                self.exact
-                    .insert(s.clone(), (script_id.to_string(), node_idx));
-            }
+            MatchKey::Exact(s) => upsert_candidate(self.exact.entry(s.clone()).or_default(), cand),
             MatchKey::Prefix(p) => {
-                self.prefix.insert(p, (script_id.to_string(), node_idx));
+                if let Some(candidates) = self.prefix.values_mut(p) {
+                    upsert_candidate(candidates, cand);
+                } else {
+                    self.prefix.insert(p, cand);
+                }
             }
             MatchKey::Structured(k) => {
-                self.structured
-                    .push((k.clone(), script_id.to_string(), node_idx));
+                if let Some((_, candidates)) = self
+                    .structured
+                    .iter_mut()
+                    .find(|(candidate_key, _)| candidate_key == k)
+                {
+                    upsert_candidate(candidates, cand);
+                } else {
+                    self.structured.push((k.clone(), vec![cand]));
+                }
             }
         }
     }
 
-    fn best_structured(&self, req: &NormalizedRequest) -> Option<(String, usize)> {
-        let mut best: Option<(i32, (String, usize))> = None;
-        for (key, id, idx) in &self.structured {
+    /// 录制热更新：同步当前剧本的全部 key；同 key / 同剧本候选就地更新，新 key 追加。
+    /// 新 session 的首个节点也通过这里进入已构建的全局索引。
+    pub fn upsert_nodes(&mut self, script: &Script) {
+        let id = &script.meta.id;
+        for (node_idx, node) in script.nodes.iter().enumerate() {
+            self.insert(
+                id,
+                script.meta.created_at_us,
+                node_idx,
+                node.weight,
+                &node.match_key,
+            );
+        }
+    }
+
+    fn best_structured(&self, req: &NormalizedRequest) -> Vec<Candidate> {
+        let mut best: Option<i32> = None;
+        let mut out: Vec<Candidate> = Vec::new();
+        for (key, candidates) in &self.structured {
             if let Some(score) = structured_score(req, key) {
-                if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
-                    best = Some((score, (id.clone(), *idx)));
+                match best {
+                    Some(s) if score > s => {
+                        best = Some(score);
+                        out = candidates.clone();
+                    }
+                    // 不同 structured key 即使得分相同，也不是同一个候选等价类。
+                    // 保持既有的稳定首胜语义，select 仅作用于胜出 key 的跨剧本候选。
+                    Some(s) if score == s => {}
+                    Some(_) => {}
+                    None => {
+                        best = Some(score);
+                        out = candidates.clone();
+                    }
                 }
             }
         }
-        best.map(|(_, hit)| hit)
+        out
     }
 }
 
-impl NodeIndex {
-    pub fn build(nodes: &[ScriptNode]) -> Self {
-        let mut exact = HashMap::new();
-        let mut prefix = PrefixTrie::new();
-        let mut structured = Vec::new();
-        for (i, node) in nodes.iter().enumerate() {
-            match &node.match_key {
-                MatchKey::Exact(s) => {
-                    exact.insert(s.clone(), i);
-                }
-                MatchKey::Prefix(p) => {
-                    prefix.insert(p, i);
-                }
-                MatchKey::Structured(k) => {
-                    structured.push((k.clone(), i));
-                }
-            }
-        }
-        Self {
-            exact,
-            prefix,
-            structured,
-        }
-    }
-
-    pub fn find(&self, req: &NormalizedRequest) -> Option<usize> {
-        self.exact
-            .get(&req.content_sig)
-            .copied()
-            .or_else(|| self.prefix.longest_match(&req.content_sig))
-            .or_else(|| self.best_structured(req))
-    }
-
-    fn best_structured(&self, req: &NormalizedRequest) -> Option<usize> {
-        let mut best: Option<(i32, usize)> = None;
-        for (key, idx) in &self.structured {
-            if let Some(score) = structured_score(req, key) {
-                if best.map(|(s, _)| score > s).unwrap_or(true) {
-                    best = Some((score, *idx));
-                }
-            }
-        }
-        best.map(|(_, idx)| idx)
+fn upsert_candidate(candidates: &mut Vec<Candidate>, incoming: Candidate) {
+    if let Some(candidate) = candidates
+        .iter_mut()
+        .find(|candidate| candidate.script_id == incoming.script_id)
+    {
+        *candidate = incoming;
+    } else {
+        candidates.push(incoming);
     }
 }
 

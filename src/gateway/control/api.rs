@@ -1,18 +1,20 @@
 use std::sync::{Arc, OnceLock};
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 
 use crate::common::config::Config;
 use crate::common::contracts::hook::HookPlanDraft;
 use crate::common::contracts::script::Script;
+use crate::common::helpers::error::Error;
 use crate::config::AppConfig;
 use crate::control::group::CreateGroupRequest;
 use crate::control::runtime::policy::RuntimePolicy;
 use crate::proxy::governance::GovernanceConfig;
 use crate::replay::calibrate::{run_timing_calibration, CalibrationConfig};
+use crate::script_store::ScriptHealthStatus;
 use crate::upstream::UpstreamInput;
 
 use super::super::Gateway;
@@ -66,6 +68,14 @@ pub async fn get_scripts(State(gw): State<Arc<Gateway>>) -> Response {
     }
 }
 
+/// 剧本健康扫描：包含常规列表无法解析出的缺失或损毁剧本。
+pub async fn get_scripts_health(State(gw): State<Arc<Gateway>>) -> Response {
+    match gw.script_control().health_scan() {
+        Ok(list) => Json(list).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
 #[derive(serde::Deserialize)]
 pub struct ScriptVersionQuery {
     #[serde(default)]
@@ -78,9 +88,92 @@ pub async fn get_script_detail(
     Path(id): Path<String>,
     Query(query): Query<ScriptVersionQuery>,
 ) -> Response {
-    match gw.script_control().get_script(&id, query.version) {
-        Ok(script) => Json(script).into_response(),
-        Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    if let Some(version) = query.version {
+        return match gw.script_control().get_script(&id, Some(version)) {
+            Ok(script) => Json(script).into_response(),
+            Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+        };
+    }
+    let health = match gw.script_control().health(&id) {
+        Ok(health) => health,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    match health.status {
+        ScriptHealthStatus::Ok => match gw.script_control().get_script_snapshot(&id) {
+            Ok(snapshot) => (
+                [(header::ETAG, format!("\"{}\"", snapshot.revision))],
+                Json(snapshot.script),
+            )
+                .into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        },
+        ScriptHealthStatus::Missing => {
+            (StatusCode::NOT_FOUND, format!("script {id} missing")).into_response()
+        }
+        ScriptHealthStatus::Corrupted => Json(serde_json::json!({
+            "status": "corrupted",
+            "version": health.version,
+            "error": health.error,
+        }))
+        .into_response(),
+    }
+}
+
+/// 编辑剧本：缺失 404 / 损毁 409；校验失败 422；成功 204。
+pub async fn put_script(
+    State(gw): State<Arc<Gateway>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(script): Json<Script>,
+) -> Response {
+    let health = match gw.script_control().health(&id) {
+        Ok(health) => health,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response()
+        }
+    };
+    match health.status {
+        ScriptHealthStatus::Missing => {
+            return (StatusCode::NOT_FOUND, format!("script {id} missing")).into_response()
+        }
+        ScriptHealthStatus::Corrupted => {
+            return (
+                StatusCode::CONFLICT,
+                health
+                    .error
+                    .unwrap_or_else(|| "script corrupted".to_string()),
+            )
+                .into_response()
+        }
+        ScriptHealthStatus::Ok => {}
+    }
+    let Some(expected_revision) = headers
+        .get(header::IF_MATCH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim_matches('"').parse::<u64>().ok())
+    else {
+        return (
+            StatusCode::PRECONDITION_REQUIRED,
+            "missing or invalid If-Match",
+        )
+            .into_response();
+    };
+    match gw
+        .script_control()
+        .update_script(&id, expected_revision, script)
+    {
+        Ok(revision) => (
+            [(header::ETAG, format!("\"{revision}\""))],
+            StatusCode::NO_CONTENT,
+        )
+            .into_response(),
+        Err(e) => match e {
+            Error::NotFound(msg) => (StatusCode::NOT_FOUND, msg).into_response(),
+            Error::Conflict(msg) => (StatusCode::CONFLICT, msg).into_response(),
+            Error::Precondition(msg) => (StatusCode::PRECONDITION_FAILED, msg).into_response(),
+            Error::Invalid(msg) => (StatusCode::UNPROCESSABLE_ENTITY, msg).into_response(),
+            other => (StatusCode::INTERNAL_SERVER_ERROR, other.to_string()).into_response(),
+        },
     }
 }
 

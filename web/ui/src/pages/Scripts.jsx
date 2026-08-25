@@ -1,6 +1,6 @@
 // 剧本管理页：列表 / 结构化详情 / 导入 / 导出 / 删除。
 import { useEffect, useState } from 'react';
-import { api, downloadJson, fmtTs } from '../api';
+import { api, apiResponse, downloadJson, fmtTs } from '../api';
 import AgentRunGuide from '../components/AgentRunGuide';
 import HookPlanEditor from '../components/HookPlanEditor';
 import Button from '../components/primitives/Button';
@@ -11,21 +11,54 @@ import { InlineNotice, StatusBadge } from '../components/primitives/Status';
 import ScriptMappingExplorer from '../components/script_mapping/ScriptMappingExplorer';
 
 // —— 结构化详情视图 ——
-function ScriptDetail({ script, onBack, onError }) {
+function ScriptDetail({ script, onBack, onError, onSave }) {
   const meta = script.meta || {};
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(() => JSON.stringify(script, null, 2));
+  const [saveError, setSaveError] = useState('');
+
+  const save = async () => {
+    try {
+      await onSave(JSON.parse(draft));
+      setSaveError('');
+      setEditing(false);
+    } catch (error) {
+      setSaveError(String(error));
+    }
+  };
   return (
     <>
     <PageHeader
       eyebrow="Script inspector"
       title={meta.id || '剧本详情'}
       description="从运行命令到请求映射，逐层检查剧本的可回放内容。"
-      actions={<Button onClick={onBack} variant="ghost">← 返回剧本目录</Button>}
+      actions={<div className="action-group">
+        <Button onClick={() => setEditing(!editing)} variant="primary">
+          {editing ? '取消编辑' : '编辑 JSON'}
+        </Button>
+        <Button onClick={onBack} variant="ghost">← 返回剧本目录</Button>
+      </div>}
     />
     <Panel
       className="script-detail-panel"
       title="剧本检查器"
       description="检查录制元数据、下一次录制的 Hook 计划以及已有请求映射。"
     >
+      {editing && (
+        <div className="subtle-box command-card">
+          <p className="small">保存前会严格校验 id、版本、节点数、匹配键和权重；并发修改会拒绝覆盖。</p>
+          <textarea
+            rows={18}
+            className="technical"
+            style={{ width: '100%' }}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          ></textarea>
+          {saveError && <InlineNotice tone="danger">{saveError}</InlineNotice>}
+          <Button onClick={save} variant="primary">校验并保存</Button>
+        </div>
+      )}
+
       <div className="metadata-grid">
         <MetadataItem label="版本" value={`v${meta.version}`} />
         <MetadataItem label="映射数" value={meta.node_count ?? script.nodes?.length ?? 0} />
@@ -114,12 +147,31 @@ function ImportForm({ onImported, onError }) {
 export default function Scripts({ onError }) {
   const [scripts, setScripts] = useState([]);
   const [detail, setDetail] = useState(null);
+  const [detailRevision, setDetailRevision] = useState(null);
   const [showImport, setShowImport] = useState(false);
   const [notice, setNotice] = useState('');
   const [futureId, setFutureId] = useState('');
   const [hookPlanId, setHookPlanId] = useState('');
 
-  const refresh = async () => setScripts(await api('/internal/scripts'));
+  const refresh = async () => {
+    const [metadata, health] = await Promise.all([
+      api('/internal/scripts'),
+      api('/internal/scripts/health'),
+    ]);
+    const metadataById = new Map(metadata.map((script) => [script.id, script]));
+    const healthById = new Map(health.map((entry) => [entry.id, entry]));
+    const ids = [...new Set([...metadataById.keys(), ...healthById.keys()])].sort();
+    setScripts(ids.map((id) => {
+      const meta = metadataById.get(id) || { id };
+      const state = healthById.get(id);
+      return {
+        ...meta,
+        version: state?.version ?? meta.version,
+        health: state?.status || 'unknown',
+        healthError: state?.error || '',
+      };
+    }));
+  };
 
   useEffect(() => {
     refresh().catch((e) => onError(String(e)));
@@ -127,7 +179,9 @@ export default function Scripts({ onError }) {
 
   const openDetail = async (id) => {
     try {
-      setDetail(await api(`/internal/scripts/${encodeURIComponent(id)}`));
+      const result = await apiResponse(`/internal/scripts/${encodeURIComponent(id)}`);
+      setDetail(result.value);
+      setDetailRevision(result.response.headers.get("etag"));
     } catch (e) {
       onError(String(e));
     }
@@ -153,7 +207,22 @@ export default function Scripts({ onError }) {
   };
 
   if (detail) {
-    return <ScriptDetail script={detail} onBack={() => setDetail(null)} onError={onError} />;
+    return <ScriptDetail
+      script={detail}
+      onBack={() => setDetail(null)}
+      onError={onError}
+      onSave={async (script) => {
+        const result = await apiResponse(`/internal/scripts/${encodeURIComponent(script.meta.id)}`, {
+          method: 'PUT',
+          headers: { 'If-Match': detailRevision },
+          body: JSON.stringify(script),
+        });
+        setDetailRevision(result.response.headers.get('etag'));
+        setDetail(script);
+        setNotice(`已更新 ${script.meta.id} v${script.meta.version}`);
+        await refresh();
+      }}
+    />;
   }
 
   return (
@@ -212,23 +281,28 @@ export default function Scripts({ onError }) {
             <th>创建时间</th>
             <th>model</th>
             <th>provider</th>
+            <th>健康状态</th>
             <th>操作</th>
           </tr>
         </thead>
         <tbody>
           {scripts.map((s) => (
             <tr key={s.id}>
-              <td><code>{s.id}</code></td>
-              <td>{s.version}</td>
+              <td>
+                <code>{s.id}</code>
+                {s.healthError && <div className="small" title={s.healthError}>悬停查看健康检查错误</div>}
+              </td>
+              <td>{s.version ?? '-'}</td>
               <td>{s.node_count ?? '-'}</td>
               <td>{fmtTs(s.created_at_us)}</td>
               <td>{s.model || '-'}</td>
               <td>{s.provider || '-'}</td>
+              <td><ScriptHealthBadge status={s.health} /></td>
               <td>
                 <div className="action-group">
-                <Button onClick={() => openDetail(s.id)} variant="primary">查看</Button>
+                <Button onClick={() => openDetail(s.id)} disabled={s.health !== 'ok'} variant="primary">查看</Button>
                 <Button onClick={() => setHookPlanId(s.id)} variant="ghost">Hook 计划</Button>
-                <Button onClick={() => doExport(s)} variant="ghost">导出</Button>
+                <Button onClick={() => doExport(s)} disabled={s.health !== 'ok'} variant="ghost">导出</Button>
                 <Button onClick={() => doDelete(s)} variant="danger">
                   删除
                 </Button>
@@ -236,10 +310,17 @@ export default function Scripts({ onError }) {
               </td>
             </tr>
           ))}
-          {!scripts.length && <EmptyRow colSpan={7}>暂无剧本，录制后会自动出现</EmptyRow>}
+          {!scripts.length && <EmptyRow colSpan={8}>暂无剧本，录制后会自动出现</EmptyRow>}
         </tbody>
       </DataTable>
       </Panel>
     </>
   );
+}
+
+function ScriptHealthBadge({ status }) {
+  if (status === 'ok') return <StatusBadge tone="success">正常</StatusBadge>;
+  if (status === 'missing') return <StatusBadge tone="warning">缺失</StatusBadge>;
+  if (status === 'corrupted') return <StatusBadge tone="danger">损坏</StatusBadge>;
+  return <StatusBadge>未知</StatusBadge>;
 }

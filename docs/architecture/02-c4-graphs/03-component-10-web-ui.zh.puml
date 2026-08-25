@@ -13,7 +13,7 @@ Container_Boundary(web, "管理前端（Web UI）") {
     Component(policy_cfg, "策略配置", "React", "默认组 + 组级：模式 / 整形 / 故障 / 治理 / 探针")
     Component(group_mgmt, "服务组管理", "React", "组 CRUD、候选剧本、mode_enable")
     Component(upstream_mgmt, "Upstream 管理", "React", "连接 CRUD、凭据只写更新、默认选择与真实模型目录测试")
-    Component(script_mgmt, "剧本与 HookPlan 编辑", "React", "预先编排 HookOperation 序列，为每项配置 Next n step，并通过 Ready 发布")
+    Component(script_mgmt, "剧本与 HookPlan 管理", "React", "浏览、健康检查、带 ETag 编辑、候选集与 HookOperation 计划发布")
     Component(obs_billing, "遥测与计费", "React", "按组/请求查看打点、用量与校准报告")
 }
 
@@ -32,6 +32,6 @@ Rel(group_mgmt, bff, "API 调用")
 Rel(upstream_mgmt, bff, "API 调用")
 Rel(script_mgmt, bff, "API 调用")
 Rel(obs_billing, bff, "API 调用")
-Rel(bff, edge, "策略、服务组、Upstream、剧本与 Hook Ready 控制 API", "HTTP /internal/*")
+Rel(bff, edge, "策略、服务组、Upstream、剧本编辑与 Hook Ready 控制 API", "HTTP /internal/*")
 Rel(edge, telemetry, "读取遥测 / 计费（查询 API 待补齐）")
 @enduml

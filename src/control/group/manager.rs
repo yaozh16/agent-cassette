@@ -8,9 +8,10 @@ use crate::common::operation_directory::OperationDirectory;
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
 use crate::gateway::router::config::default_mode_enable;
-use crate::gateway::router::{GroupEntry, GroupRouter};
+use crate::gateway::router::{GroupEntry, GroupRouter, LlmBackend};
 use crate::replay::{
-    create_replay_with_probe, create_replay_with_probe_in, ProbeClient, ReplayConfig,
+    create_replay_with_fallback, create_replay_with_probe_and_fallback_in, ProbeClient,
+    ReplayConfig,
 };
 use crate::script_store::ScriptUpdateSink;
 use crate::script_store::{
@@ -32,6 +33,7 @@ pub struct GroupControl {
     sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
     probe_client: Option<Arc<dyn ProbeClient>>,
     operation_directory: Option<Arc<OperationDirectory>>,
+    fallback_backend: Option<Arc<dyn LlmBackend>>,
 }
 
 impl GroupControl {
@@ -72,6 +74,7 @@ impl GroupControl {
             sinks,
             probe_client,
             None,
+            None,
         )
     }
 
@@ -95,6 +98,56 @@ impl GroupControl {
             sinks,
             probe_client,
             Some(operation_directory),
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_probe_and_fallback_in(
+        router: Arc<GroupRouter>,
+        replay_cfg: ReplayConfig,
+        sink: Arc<dyn TelemetrySink>,
+        global_store: Arc<dyn ScriptStore>,
+        group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
+        sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
+        probe_client: Option<Arc<dyn ProbeClient>>,
+        operation_directory: Arc<OperationDirectory>,
+        fallback_backend: Option<Arc<dyn LlmBackend>>,
+    ) -> Self {
+        Self::with_probe_and_directory(
+            router,
+            replay_cfg,
+            sink,
+            global_store,
+            group_stores,
+            sinks,
+            probe_client,
+            Some(operation_directory),
+            fallback_backend,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_fallback(
+        router: Arc<GroupRouter>,
+        replay_cfg: ReplayConfig,
+        sink: Arc<dyn TelemetrySink>,
+        global_store: Arc<dyn ScriptStore>,
+        group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
+        sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
+        probe_client: Option<Arc<dyn ProbeClient>>,
+        fallback_backend: Option<Arc<dyn LlmBackend>>,
+    ) -> Self {
+        Self::with_probe_and_directory(
+            router,
+            replay_cfg,
+            sink,
+            global_store,
+            group_stores,
+            sinks,
+            probe_client,
+            None,
+            fallback_backend,
         )
     }
 
@@ -108,6 +161,7 @@ impl GroupControl {
         sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
         probe_client: Option<Arc<dyn ProbeClient>>,
         operation_directory: Option<Arc<OperationDirectory>>,
+        fallback_backend: Option<Arc<dyn LlmBackend>>,
     ) -> Self {
         Self {
             router,
@@ -120,6 +174,7 @@ impl GroupControl {
             sinks,
             probe_client,
             operation_directory,
+            fallback_backend,
         }
     }
 
@@ -157,20 +212,22 @@ impl GroupControl {
         };
         let policy_handle = Arc::new(RwLock::new(policy));
         let replay = match self.operation_directory.as_deref() {
-            Some(directory) => create_replay_with_probe_in(
+            Some(directory) => create_replay_with_probe_and_fallback_in(
                 &self.replay_cfg,
                 store.clone(),
                 Arc::clone(&policy_handle),
                 self.sink.clone(),
                 self.probe_client.clone(),
+                self.fallback_backend.clone(),
                 directory,
             )?,
-            None => create_replay_with_probe(
+            None => create_replay_with_fallback(
                 &self.replay_cfg,
                 store.clone(),
                 Arc::clone(&policy_handle),
                 self.sink.clone(),
                 self.probe_client.clone(),
+                self.fallback_backend.clone(),
             )?,
         };
         let sink: Arc<dyn ScriptUpdateSink> = replay.clone();

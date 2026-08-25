@@ -32,9 +32,34 @@ export function pickBranch(schema) {
   return schema;
 }
 
-// 归一化：解析 $ref 并跳过 null 分支。
+// 归一化：递归展开 Option/$ref，并把 schemars 的 oneOf + const 枚举转成表单 enum。
 export function effective(schema, root) {
-  return pickBranch(deref(schema, root));
+  let current = schema;
+  const meta = {};
+  for (let depth = 0; depth < 16; depth += 1) {
+    if (!current || typeof current !== 'object') return current;
+    for (const key of ['default', 'description', 'title']) {
+      if (meta[key] === undefined && current[key] !== undefined) meta[key] = current[key];
+    }
+
+    const resolved = deref(current, root);
+    if (resolved !== current) {
+      current = resolved;
+      continue;
+    }
+
+    const branches = current.anyOf || current.oneOf;
+    if (!Array.isArray(branches)) return { ...current, ...meta };
+    const variants = branches
+      .filter((branch) => branch.type !== 'null')
+      .map((branch) => deref(branch, root));
+    if (variants.length > 0 && variants.every((variant) => variant.const !== undefined)) {
+      const values = variants.map((variant) => variant.const);
+      return { ...current, ...meta, type: typeof values[0], enum: values };
+    }
+    current = variants[0] || current;
+  }
+  return { ...current, ...meta };
 }
 
 // snake_case → 可读标签。

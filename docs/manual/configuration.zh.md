@@ -67,6 +67,7 @@
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
+| `replay.fallback.on_miss` | `object` | `"error"` | 无匹配，或选中候选后二次加载失败时的处理策略；仓库枚举、索引构建和批量加载错误不回退。 |
 | `replay.fault.enabled` | `boolean` | `false` |  |
 | `replay.fault.error_code` | `object` | `-` |  |
 | `replay.fault.heavy_tail_ms` | `integer` | `0` |  |
@@ -76,6 +77,7 @@
 | `replay.hook.execution.cli.allowed_programs` | `array` | `[]` |  |
 | `replay.hook.execution.cli.enabled` | `boolean` | `true` |  |
 | `replay.hook.execution.cli.timeout_ms` | `integer` | `30000` |  |
+| `replay.matcher.select` | `object` | `"latest"` | 同 key 多候选时的选择策略（候选已按录制时间稳定排序，选择可复现）。 |
 | `replay.probe.enabled` | `boolean` | `false` |  |
 | `replay.probe.max_concurrency` | `integer` | `64` | 探针并发上限（启动期资源限制，不做热调）。 |
 | `replay.probe.max_tokens` | `integer` | `1` |  |
@@ -123,4 +125,3 @@
 | `telemetry.buffer_capacity` | `integer` | `1024` |  |
 | `telemetry.export_path` | `string` | `"data/telemetry.ndjson"` |  |
 | `telemetry.flush_interval_ms` | `integer` | `50` |  |
-

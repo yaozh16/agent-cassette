@@ -1,14 +1,16 @@
-// Web API 封装：/api/connection 为本地发现信息，其余 /api/internal/* 代理到核心服务。
-export const api = async (path, opts = {}) => {
+// 控制面 API 同源代理封装：/api/* → 核心服务 /internal/* 与 /v1/*。
+export const apiResponse = async (path, opts = {}) => {
   const resp = await fetch(`/api${path}`, {
-    headers: { 'content-type': 'application/json' },
     ...opts,
+    headers: { 'content-type': 'application/json', ...(opts.headers || {}) },
   });
-  if (resp.status === 204) return null;
-  const text = await resp.text();
+  const text = resp.status === 204 ? '' : await resp.text();
   if (!resp.ok) throw new Error(`${resp.status}: ${text}`);
-  return text ? JSON.parse(text) : null;
+  return { value: text ? JSON.parse(text) : null, response: resp };
 };
+
+export const api = async (path, opts = {}) =>
+  (await apiResponse(path, opts)).value;
 
 // 下载 JSON 为本地文件。
 export const downloadJson = (filename, value) => {

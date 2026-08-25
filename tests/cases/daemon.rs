@@ -27,6 +27,12 @@ mod unix_daemon {
             "direct",
             state.to_str().unwrap(),
         );
+        let raw = format!(
+            "[operation_directory]\nroot = {:?}\n{raw}",
+            dir.to_str().unwrap()
+        );
+        let parsed = parse_config(&raw);
+        write_test_upstream_catalog(dir, &parsed);
         let cfg = dir.join("config.toml");
         std::fs::write(&cfg, raw).unwrap();
         cfg

@@ -192,12 +192,14 @@ src/
 │       └── emitter.rs        # 打点发射（复用 common 传输）
 ├── replay/                   # 回放引擎
 │   ├── mod.rs                # ReplayEngine 导出
-│   ├── engine.rs             # 编排：匹配→加载→HookExecution→整形→注入→回放
+│   ├── engine.rs             # 编排：匹配→候选选择→加载→HookExecution→整形→注入→回放；miss 可转发
 │   ├── config.rs             # ReplayConfig，仅组合子模块 Config
-│   ├── matcher/              # 请求匹配
-│   │   ├── mod.rs            # 索引模块导出
-│   │   ├── index.rs          # 统一索引：exact → 最长 prefix → structured
-│   │   └── trie.rs           # Prefix Trie
+│   ├── matcher/              # 请求匹配（节点语义 → key 等价类 → select 选择）
+│   │   ├── mod.rs            # 声明与导出
+│   │   ├── config.rs         # MatcherConfig（select）
+│   │   ├── index.rs          # GlobalIndex：exact → 最长 prefix → structured，key → 跨剧本候选列表
+│   │   ├── select.rs         # 候选选择策略（latest/first/weighted/seed）
+│   │   └── trie.rs           # 前缀 Trie（节点 value 为候选列表）
 │   ├── hook/                 # 回放期可选 HookOperation 执行门
 │   │   ├── mod.rs            # ReplayHookGate 接口与工厂导出
 │   │   ├── config.rs         # ReplayHookConfig，嵌入 HookExecutionConfig
@@ -231,6 +233,10 @@ src/
 │   │   ├── mod.rs            # ScriptLoader trait, ScriptLoaderFactory
 │   │   ├── config.rs         # ScriptLoaderConfig
 │   │   └── loader.rs         # 加载并反序列化 request → (response, optional HookOperation)
+│   ├── fallback/             # 剧本缺失回退转发（miss → 真实转发链路）
+│   │   ├── mod.rs            # 声明与导出（FallbackConfig / 决策入口）
+│   │   ├── config.rs         # FallbackOnMiss（error/forward）与 FallbackConfig
+│   │   └── decision.rs       # miss 决策 + 转发委托 + replay.fallback 打点
 │   └── telemetry/            # 回放打点
 │       ├── mod.rs            # ReplayTelemetry trait
 │       ├── config.rs         # ReplayTelemetryConfig
@@ -238,7 +244,9 @@ src/
 ├── script_store/             # 剧本仓库（版本化文件存储/元数据）
 │   ├── mod.rs                # ScriptStore trait, ScriptStoreFactory 导出
 │   ├── config.rs             # ScriptStoreConfig
-│   ├── file_store.rs         # 文件系统实现（版本化目录）
+│   ├── edit.rs               # 条件编辑快照、录制节点 merge 与健康状态辅助
+│   ├── health.rs             # 最新磁盘版本严格健康检查
+│   ├── file_store.rs         # 文件系统实现（版本化目录，per-id 原子录制 merge + 条件编辑 + 持久 revision）
 │   ├── grouped.rs            # 多根仓库（全局 master + 各组目录，组创建复制、录制同步回全局）
 │   └── meta.rs               # 元数据与版本索引
 ├── control/                  # 运行/剧本/账号/状态四个管理面
@@ -272,7 +280,7 @@ src/
 │   │   ├── api/              # 剧本管理 API
 │   │   │   ├── mod.rs        # MgmtApi trait, MgmtApiFactory
 │   │   │   ├── config.rs     # ApiConfig
-│   │   │   └── api.rs        # 剧本管理 API
+│   │   │   └── api.rs        # 剧本管理 API（查看/编辑/导入导出）
 │   │   ├── job/              # 录制任务编排
 │   │   │   ├── mod.rs        # RecordJob trait, RecordJobFactory
 │   │   │   ├── config.rs     # JobConfig
@@ -285,6 +293,7 @@ src/
 │   │   │   ├── mod.rs        # VersionManager trait, VersionManagerFactory
 │   │   │   ├── config.rs     # VersionConfig
 │   │   │   └── manager.rs    # 剧本版本/元数据/发布
+│   │   ├── validate.rs       # 剧本严格格式一致性校验（编辑后保证可加载）
 │   │   └── store/            # 仓库访问
 │   │       ├── mod.rs        # StoreAccess trait, StoreAccessFactory
 │   │       ├── config.rs     # StoreAccessConfig
@@ -370,6 +379,7 @@ web/
 - `upstream` → Provider 模型目录（注册/修改/测试时真实探测）；凭据与 catalog 由自身 storage 私有持久化
 - `control/state` → `control/group` / `control/runtime` / `proxy/governance`（复用配置契约类型，持久化运行期配置快照）
 - `proxy` → `replay`（实现 `ProbeClient` 探针端口；运行时调用方向为 replay → proxy，依赖倒置）
+- `replay` → `proxy`（剧本缺失回退端口：复用 `gateway::router::LlmBackend`，组合根注入 `ForwardBackend`；依赖倒置，replay 不感知 proxy 实现）
 - 各容器 → `common/telemetry`（复用打点传输）→ `telemetry`（汇聚导出）
 
 > M4 服务组说明：组是配置 / 剧本隔离单元；端点形态为 `/mode/<mode>/<protocol-suffix>`（默认组）与 `/groups/<group>/<mode>/<protocol-suffix>`（服务组），协议后缀由协议层决定（当前 `v1/chat/completions`）。
@@ -378,6 +388,7 @@ web/
 
 - 前端位于 `web/` 独立 crate，构建产物独立（`agent-cassette-web`），**不进入 `src/` 核心树**，核心进程不依赖前端；
 - 前端只通过网关控制面 API（`/internal/*`）与后端交互（接口契约见 docs/manual/api.zh.md），部署时前后端可分离（同机或异机）；
+- 剧本管理支持查看/编辑：web 提供 JSON 视图与编辑框，服务端做严格格式一致性校验（缺失/损毁状态禁止修改）；
 - 技术形态：Rust BFF 托管 React/Vite 构建产物，`/api` 同源代理到控制面（免 CORS，未来可叠加鉴权）；
 - 边界：前端不含数据面逻辑（录制/回放/匹配/整形均在核心进程），也不直连剧本仓库或遥测文件，一律经控制面 API。
 

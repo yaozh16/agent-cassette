@@ -12,5 +12,5 @@ pub use config::*;
 pub use group::{GroupControl, ServiceGroupConfig};
 pub use runtime::policy::*;
 pub use runtime::{create_runtime_control, RuntimeControl};
-pub use script::{create_script_control, ScriptControl};
+pub use script::{create_script_control, create_script_control_with_updates, ScriptControl};
 pub use state::{create_state_handle, ControlState, ControlStateHandle, StateStore};

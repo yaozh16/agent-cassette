@@ -87,6 +87,36 @@
   4. [并行] 路由/策略：`replay-proxy` 模式、`probe` 策略段、main 接线——Team A/D
 - **出口条件（e2e）**：真实 Provider 下 sync 首包 ≥ 真实 TTFT；async 不门控；`replay.probe` 四时间点有序。
 
+#### Iteration 4c（M3 增强）：剧本缺失回退转发（UC-17）
+
+- **目标**：replay 阶段剧本加载器拿不到剧本数据时按策略回退真实转发，默认保持 502。
+- **入口**：Iteration 2 回放链路 + Iteration 1 转发通路。
+- **步骤与并行性**：
+  1. [串行] `replay/fallback`：`FallbackConfig`（on_miss）+ 决策 helper（telemetry + 转发委托）——Team C
+  2. [依赖 1] `ReplayEngine` 收口 miss 路径；组合根注入 `ForwardBackend`（含服务组）——Team C/A
+  3. [并行] 策略热调：`RuntimePolicy.fallback` 接入运行控制面——Team D
+- **出口条件（e2e）**：空剧本 + `on_miss=forward` + 真实 Provider 返回真实内容；默认配置 miss 仍 502；`replay.fallback` 打点可按 `request_id` 关联。
+
+#### Iteration 4d（M3 增强）：剧本同 key 多候选与选择策略（UC-18）
+
+- **目标**：匹配索引由 `match_key → 单值` 演进为 `match_key → 跨剧本候选列表`，新增 select 策略（`latest` 默认 / `first` / `weighted` / `seed`）确定性选择。
+- **入口**：Iteration 2 回放链路。
+- **步骤与并行性**：
+  1. [串行] matcher 索引多值化：`GlobalIndex` key → 候选列表（exact/prefix/structured）+ 稳定排序——Team C
+  2. [依赖 1] select 策略与引擎接线（种子 RNG、telemetry `candidates`/`select`）——Team C
+  3. [并行] 配置与热调：`replay.matcher.select` + `RuntimePolicy.matcher_select`——Team C/D
+- **出口条件（e2e）**：同 key 多剧本按策略确定性选择；默认 `latest` 行为稳定；`replay.match` 打点含 candidates/select；同种子可复现。
+
+#### Iteration 4e（M3 增强）：剧本查看与编辑（UC-19）
+
+- **目标**：web 前端支持剧本查看/编辑，服务端严格一致性校验，缺失/损毁禁止修改。
+- **入口**：Iteration 1 剧本仓库 + Iteration 4 控制面。
+- **步骤与并行性**：
+  1. [串行] `control/script/validate.rs` 一致性校验 + `ScriptStore` 严格读取/健康检查与 per-id 写锁——Team B
+  2. [依赖 1] 控制面 API：`GET/PUT /internal/scripts/{id}` + `GET /internal/scripts/health` + `script_updated` 打点——Team B/D
+  3. [并行] web 剧本管理视图：查看 / JSON 编辑 / 状态展示——Team B/前端
+- **出口条件（e2e）**：正常剧本可编辑生效且回放加载新内容；非法修改 422 拒绝；缺失 404 / 损毁 409 禁止修改且健康扫描可见；编辑与录制并发不丢节点；修改无需重启。
+
 ### Iteration 5（M4）：服务组与多组隔离
 
 - **目标**：模式以路径共存、服务组提供配置 / 剧本隔离，支撑同进程多 cohort 并行对照（UC-14/15）。
@@ -117,6 +147,9 @@
 | I3 | M3 | UC-08/09 | control/runtime、gateway、proxy、replay | 中 |
 | I4 | M3 | UC-10~13 | proxy、recorder、control/account、telemetry | 高（独立并行） |
 | I4b | M3 | UC-16 | replay（probe/shaping）、proxy、gateway | 中（C/A 两队在接口冻结后并行） |
+| I4c | M3 | UC-17 | replay（fallback）、proxy、gateway | 中（C/A 两队在接口冻结后并行） |
+| I4d | M3 | UC-18 | replay（matcher/select） | 中（Team C 内串行，D 并行） |
+| I4e | M3 | UC-19 | control/script、gateway、web | 中（B/D 串行 + 前端并行） |
 | I5 | M4 | UC-14/15 | control/group、gateway、script_store、recorder、telemetry | 中 |
 
 ## 6. 风险与对策

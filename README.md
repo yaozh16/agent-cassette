@@ -72,7 +72,7 @@ AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web -d 
 ./target/release/agent-cassette-web stop      # 停止后台实例
 ```
 
-浏览器打开 `http://127.0.0.1:8081` 即可管理服务组、策略、治理与遥测。前端只经控制面 API 交互，不含数据面逻辑；
+浏览器打开 `http://127.0.0.1:8081` 即可管理服务组、策略、治理与遥测；监听地址默认仅本机，可用 `AGENT_CASSETTE_WEB_ADDR=0.0.0.0:8081` 覆盖供其它机器访问。前端只经控制面 API 交互，不含数据面逻辑；
 web 仅反代 `/internal/*` 控制面路径（白名单），数据面保持仅本机直连，避免把 web 暴露为开放代理。
 后台模式的 PID / 日志默认在 `data/agent-cassette.pid`、`data/agent-cassette.log`（web 为 `data/agent-cassette-web.pid`、`data/agent-cassette-web.log`），可通过 `--pid-file` / `--log-file` 覆盖。
 

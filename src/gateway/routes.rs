@@ -83,9 +83,12 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
             "/internal/scripts",
             get(control::get_scripts).post(control::post_script_import),
         )
+        .route("/internal/scripts/health", get(control::get_scripts_health))
         .route(
             "/internal/scripts/{id}",
-            get(control::get_script_detail).delete(control::delete_script),
+            get(control::get_script_detail)
+                .put(control::put_script)
+                .delete(control::delete_script),
         )
         .route(
             "/internal/scripts/{id}/export",

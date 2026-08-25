@@ -7,7 +7,6 @@ use crate::config::AppConfig;
 use crate::control::group::GroupControl;
 use crate::gateway::router::{GroupEntry, GroupRouter, LlmBackend};
 use crate::proxy::{create_proxy, Governance};
-use crate::replay::create_replay_with_probe_in;
 use crate::script_store::ScriptUpdateSink;
 use crate::upstream::{
     create_upstream_service, CredentialInput, UpstreamInput, UpstreamKind, UpstreamService,
@@ -42,12 +41,16 @@ impl RoutingRuntime {
             sink.clone(),
         )?;
         let probe = proxy.probe_client();
-        let replay = create_replay_with_probe_in(
+        let forward: Arc<dyn LlmBackend> = Arc::new(ForwardBackend {
+            proxy: proxy.clone(),
+        });
+        let replay = crate::replay::create_replay_with_probe_and_fallback_in(
             &config.replay,
             recording.store.clone(),
             policy_state.policy.clone(),
             sink.clone(),
             Some(probe.clone()),
+            Some(forward.clone()),
             &directory,
         )?;
         let update_sink: Arc<dyn ScriptUpdateSink> = replay.clone();
@@ -61,7 +64,6 @@ impl RoutingRuntime {
         if let Some(config) = policy_state.snapshot.governance.clone() {
             governance.update(config)?;
         }
-        let forward: Arc<dyn LlmBackend> = Arc::new(ForwardBackend { proxy });
         let default_group = Arc::new(GroupEntry {
             id: "default".to_string(),
             policy: policy_state.policy.clone(),
@@ -69,8 +71,8 @@ impl RoutingRuntime {
             enabled_modes: RwLock::new(config.gateway.router.mode_enable.clone()),
             mixed: std::sync::OnceLock::new(),
         });
-        let router = Arc::new(GroupRouter::new(default_group, forward));
-        let groups = Arc::new(GroupControl::with_probe_in(
+        let router = Arc::new(GroupRouter::new(default_group, forward.clone()));
+        let groups = Arc::new(GroupControl::with_probe_and_fallback_in(
             router.clone(),
             config.replay.clone(),
             sink,
@@ -79,6 +81,7 @@ impl RoutingRuntime {
             recording.update_sinks.clone(),
             Some(probe),
             directory,
+            Some(forward.clone()),
         ));
         for (id, group_config) in &policy_state.snapshot.groups {
             groups.create(Some(id.clone()), group_config)?;

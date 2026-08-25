@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 use crate::common::contracts::script::{Script, ScriptMeta};
 use crate::common::helpers::error::Result;
 
-use super::ScriptStore;
+use super::{ScriptHealth, ScriptSnapshot, ScriptStore};
 
 /// 把源仓库的全部最新剧本复制到目标仓库（组创建时从全局集初始化）。
 pub fn copy_scripts(from: &dyn ScriptStore, to: &dyn ScriptStore) -> Result<()> {
@@ -41,6 +41,10 @@ impl ScriptStore for CandidateStore {
         self.inner.put_script_live(script)
     }
 
+    fn merge_script_live(&self, incoming: &Script) -> Result<Script> {
+        self.inner.merge_script_live(incoming)
+    }
+
     fn get_script(&self, id: &str, version: Option<u32>) -> Result<Script> {
         self.inner.get_script(id, version)
     }
@@ -73,5 +77,30 @@ impl ScriptStore for CandidateStore {
 
     fn bump_revision(&self) {
         self.inner.bump_revision();
+    }
+
+    fn get_script_strict(&self, id: &str, version: Option<u32>) -> Result<Script> {
+        self.inner.get_script_strict(id, version)
+    }
+
+    fn get_script_snapshot(&self, id: &str) -> Result<ScriptSnapshot> {
+        self.inner.get_script_snapshot(id)
+    }
+
+    fn replace_script(
+        &self,
+        id: &str,
+        expected_revision: u64,
+        script: &Script,
+    ) -> Result<ScriptSnapshot> {
+        self.inner.replace_script(id, expected_revision, script)
+    }
+
+    fn script_health(&self, id: &str) -> Result<ScriptHealth> {
+        self.inner.script_health(id)
+    }
+
+    fn health_scan(&self) -> Result<Vec<ScriptHealth>> {
+        self.inner.health_scan()
     }
 }

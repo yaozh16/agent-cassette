@@ -2,15 +2,15 @@ use std::collections::HashMap;
 
 struct TrieNode<V> {
     children: HashMap<u8, TrieNode<V>>,
-    /// 以当前节点结尾的最长前缀对应的值。
-    value: Option<V>,
+    /// 以当前节点结尾的前缀对应的值列表（同一前缀可多候选）。
+    values: Vec<V>,
 }
 
 impl<V> Default for TrieNode<V> {
     fn default() -> Self {
         Self {
             children: HashMap::new(),
-            value: None,
+            values: Vec::new(),
         }
     }
 }
@@ -42,19 +42,28 @@ impl<V: Clone> PrefixTrie<V> {
         for &b in prefix.as_bytes() {
             node = node.children.entry(b).or_default();
         }
-        node.value = Some(value);
+        node.values.push(value);
     }
 
-    /// 返回内容匹配到的最长前缀对应的值。
-    pub fn longest_match(&self, content: &str) -> Option<V> {
+    /// 返回恰好挂在指定前缀上的可变值列表，不执行最长前缀回退。
+    pub fn values_mut(&mut self, prefix: &str) -> Option<&mut Vec<V>> {
+        let mut node = &mut self.root;
+        for &byte in prefix.as_bytes() {
+            node = node.children.get_mut(&byte)?;
+        }
+        (!node.values.is_empty()).then_some(&mut node.values)
+    }
+
+    /// 返回内容匹配到的最长前缀对应的值列表（同一前缀可多值）。
+    pub fn longest_match(&self, content: &str) -> Option<&[V]> {
         let mut node = &self.root;
         let mut best = None;
         for &b in content.as_bytes() {
             match node.children.get(&b) {
                 Some(next) => {
                     node = next;
-                    if let Some(v) = &node.value {
-                        best = Some(v.clone());
+                    if !node.values.is_empty() {
+                        best = Some(node.values.as_slice());
                     }
                 }
                 None => break,

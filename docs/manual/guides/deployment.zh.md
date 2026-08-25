@@ -13,6 +13,8 @@ cargo build --release
 配置文件路径缺省为 `config.toml`。后台模式（`-d`）下，进程脱离终端常驻（setsid），
 PID 与日志默认写入 `data/agent-cassette.pid` / `data/agent-cassette.log`，
 可用 `--pid-file` / `--log-file` 覆盖；`stop` / `status` 读取同一 PID 文件。
+显式传入 `--pid-file` 时，`stop` / `status` 直接使用该路径，不读取或校验业务配置；
+未传入时才加载配置，以便通过 `operation_directory` 解析默认 PID 文件。
 
 管理前端 `agent-cassette-web` 支持相同的前台 / 后台用法（默认
 `data/agent-cassette-web.pid` / `data/agent-cassette-web.log`）。

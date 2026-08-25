@@ -21,6 +21,10 @@ pub enum Error {
     NotFound(String),
     #[error("invalid: {0}")]
     Invalid(String),
+    #[error("conflict: {0}")]
+    Conflict(String),
+    #[error("precondition failed: {0}")]
+    Precondition(String),
     #[error("unsupported: {0}")]
     Unsupported(String),
     #[error("provider: {0}")]

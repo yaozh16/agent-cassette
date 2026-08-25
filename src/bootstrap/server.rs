@@ -6,7 +6,9 @@ use crate::common::operation_directory::OperationDirectory;
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::config::AppConfig;
 use crate::control::account::vault::create_vault;
-use crate::control::{create_account_control, create_runtime_control, create_script_control};
+use crate::control::{
+    create_account_control, create_runtime_control, create_script_control_with_updates,
+};
 use crate::gateway::auth::create_auth;
 use crate::gateway::telemetry::EdgeTelemetry;
 use crate::gateway::Gateway;
@@ -49,11 +51,21 @@ impl<'a> ServerBootstrap<'a> {
 
         let _runtime_control =
             create_runtime_control(&self.config.control.runtime, policy_state.policy.clone());
-        let script_control = create_script_control(
+        let update_sink = recording
+            .update_sinks
+            .read()
+            .map_err(|_| {
+                crate::common::helpers::error::Error::Internal("update sinks lock poisoned".into())
+            })?
+            .get("default")
+            .cloned();
+        let script_control = create_script_control_with_updates(
             &self.config.control.script,
             recording.store.clone(),
             recording.group_stores.clone(),
             recording.recorder.hook_plan_admin(),
+            Some(telemetry_sink.clone()),
+            update_sink,
         );
         let account_control = create_account_control(
             &self.config.control.account,

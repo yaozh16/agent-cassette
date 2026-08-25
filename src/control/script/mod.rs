@@ -5,6 +5,7 @@ pub mod config;
 pub mod hook_plan;
 pub mod job;
 pub mod store;
+pub mod validate;
 pub mod version;
 
 pub use api::*;

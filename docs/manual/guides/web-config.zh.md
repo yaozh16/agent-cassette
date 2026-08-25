@@ -41,7 +41,9 @@ Web 进程会自动发现本机正在运行的核心服务，不需要配置核�
 
 ## 剧本 / Sessions 标签
 
-只读列表，展示剧本 id（即录制 session）、版本、节点数、创建时间、model 与 provider。录制后刷新页面即可看到新剧本。
+列表展示剧本 id（即录制 session）、版本、节点数、创建时间、model、provider 与最新磁盘版本健康状态。页面会合并常规剧本列表和 `/internal/scripts/health` 扫描结果，因此 meta 或节点文件损坏、无法出现在常规列表中的目录仍会以“损坏”状态展示并给出原因。
+
+健康剧本可以查看、导出和编辑 JSON；保存携带 ETag 做并发条件写。缺失或损坏剧本禁用查看/导出与编辑入口，但仍可删除后重新录制或导入。
 
 ## 默认组策略标签
 
@@ -97,6 +99,9 @@ Web 进程会自动发现本机正在运行的核心服务，不需要配置核�
 | PUT | `/internal/policy` | 全量更新默认组策略 | 默认组策略 → 保存策略 |
 | GET | `/internal/groups` | 服务组列表 | 服务组总览表格 |
 | POST | `/internal/groups` | 创建服务组 | 服务组总览 → 创建服务组 |
+| GET | `/internal/scripts` | 健康剧本元数据列表 | 剧本 / Sessions → 列表元数据 |
+| GET | `/internal/scripts/health` | 全目录健康扫描 | 剧本 / Sessions → 健康状态与损坏项 |
+| GET/PUT | `/internal/scripts/{id}` | 查看 / 条件编辑健康剧本 | 剧本 / Sessions → 查看 / 编辑 JSON |
 | GET/PUT | `/internal/groups/{group}/policy` | 组级策略查看 / 热更新 | 服务组配置 → 保存策略 |
 | PUT | `/internal/groups/{group}/modes` | 更新组启用模式 | 服务组配置 → 保存模式 |
 | GET/PUT | `/internal/groups/{group}/scripts` | 候选剧本查看 / 设置 | 服务组配置 → 保存候选集 |

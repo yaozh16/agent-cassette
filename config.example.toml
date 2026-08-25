@@ -112,6 +112,11 @@ allow_tools = []
 # default: 42
 seed = 42
 
+[replay.fallback]
+# 无匹配，或选中候选后二次加载失败时的处理策略（仓库/索引错误不回退）。
+# default: "error"
+on_miss = "error"
+
 [replay.fault]
 # default: false
 enabled = false
@@ -134,6 +139,11 @@ allowed_programs = []
 enabled = true
 # default: 30000
 timeout_ms = 30000
+
+[replay.matcher]
+# 同 key 多候选选择策略。
+# default: "latest"
+select = "latest"
 
 [replay.probe]
 # default: false
@@ -217,4 +227,3 @@ buffer_capacity = 1024
 export_path = "data/telemetry.ndjson"
 # default: 50
 flush_interval_ms = 50
-

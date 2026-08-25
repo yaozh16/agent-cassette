@@ -114,6 +114,21 @@ async fn run() -> Result<()> {
         }
         _ => {}
     }
+
+    // 显式 pid-file 是完整的生命周期定位信息；stop/status 不应被业务配置
+    // 缺失、过期或损坏阻断。未显式指定时仍需读取 operation_directory，
+    // 以解析实例默认的 data/agent-cassette.pid。
+    if let Some(pid_file) = cli.pid_file.as_deref() {
+        match &cli.command {
+            Some(Command::Stop) => return agent_cassette::common::daemon::stop(pid_file),
+            Some(Command::Status) => {
+                agent_cassette::common::daemon::status(pid_file)?;
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+
     let config_path = cli
         .config
         .clone()

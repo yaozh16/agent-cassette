@@ -21,6 +21,9 @@
 | UC-14 服务组生命周期与隔离 | M4 | S1/S2/S3 | FR-15 | control/group、gateway、script_store | 依赖 M1~M3 全部链路，路由层改造 |
 | UC-15 多组并行对照实验 | M4 | S1/S2 | FR-02/06/15 | gateway、control/group、replay | 依赖 UC-14 |
 | UC-16 探针同步回放（replay-proxy） | M3 | S1/S2 | FR-02/05/13 | replay（probe/shaping）、proxy | 依赖 UC-05 回放链路 + UC-01 Provider 通路 |
+| UC-17 剧本缺失回退转发 | M3 | S1/S2 | FR-01/02/09 | replay（fallback）、gateway、proxy | 依赖 UC-05 回放链路 + UC-01 转发链路 |
+| UC-18 剧本同 key 多候选与选择策略 | M3 | S1 | FR-03/04 | replay（matcher） | 依赖 UC-05 回放链路 |
+| UC-19 剧本查看与编辑（一致性校验） | M3 | S3 | FR-12 | control/script、gateway、web | 依赖 UC-03 剧本入库 |
 
 ## 里程碑说明
 
@@ -52,6 +55,28 @@
 - **前置**：剧本仓库已有可匹配剧本；`proxy.provider` 可用（真实 MaaS 通路）。
 - **主流程**：Agent 请求 `/mode/replay-proxy/...`（或组策略 `probe.enabled` 开启的 replay 路径）→ 匹配剧本 → 整形层产出探针计划（`ProbePlan`，plan 阶段不知 TTFT）→ 引擎裁剪请求（max_tokens=1、剥 tools）经 proxy 透明转发（t1）→ 真实首包（t2）→ sync：chunk_0 与真实 TTFT 对齐，流尾（t2_end）后按 `sync_tail`（默认 burst）发完剩余剧本；async：按原整形节奏输出、探针仅测量。
 - **验收**：sync 首包延迟 ≥ 真实 TTFT（遥测 t2-t1 可核对）；响应内容为剧本内容；`replay.probe` 打点含 t0/t1/t2/t2_end 且有序；探针永不落库、不计费；探针失败按 `on_error` 回退或失败。
+
+## UC-17 剧本缺失回退转发
+
+- **场景**：S1/S2（replay 增强）
+- **目标**：回放阶段无匹配节点，或索引已命中并选定候选后该剧本二次加载失败时，按策略把请求原样转交真实转发服务，由真实 MaaS 响应；默认保持 502 语义。索引构建、仓库枚举或批量加载失败不属于 miss，直接返回仓库错误。
+- **前置**：proxy 转发链路可用（真实 Provider 通路，UC-01）；回放引擎已注入转发后端（组合根接线）。
+- **主流程**：Agent 请求 replay / replay-proxy 路径 → `ensure_global()` 成功 → 匹配无候选，或选中候选后的单剧本二次加载失败 → 按 `replay.fallback.on_miss` 决策：`forward` 时打点 `replay.fallback` 并调用转发后端原样转发（不裁剪 / 不探针 / 不强制录制）→ 真实响应流回传 SUT；`error` 时保持错误响应。
+- **验收**：默认配置下 miss 仍 502（现状回归）；`on_miss=forward` 时 `no_match` 请求经真实转发返回且请求体原样；狭义二次加载失败打点 reason=`load_error`；索引/仓库级加载错误不回退；转发事件可按 `request_id` 关联；运行期可热切 `forward` ↔ `error`；默认组与服务组行为一致。
+
+## UC-18 剧本同 key 多候选与选择策略
+
+- **场景**：S1（回放增强）
+- **目标**：同一 match_key 存在多个跨剧本候选时，按可配置策略（`latest` / `first` / `weighted` / `seed`）确定性选择剧本响应，替代现状"id 序覆盖"的隐式行为；单候选行为与现状一致。
+- **主流程**：Agent 请求 replay 路径 → 匹配器定位 key 等价类并返回候选列表（同 key 跨剧本，按 `(created_at_us, id)` 稳定排序）→ 按 `replay.matcher.select` 策略选择剧本节点（`weighted` / `seed` 由种子控制）→ 正常回放；`replay.match` 打点记录 `candidates` 与 `select`。
+- **验收**：同 key 多剧本按策略选择且同种子可复现；默认 `latest` 语义明确；单候选与现状一致；运行期可热切 select 策略；打点含 candidates/select；空候选仍走 miss 回退（UC-17）。
+
+## UC-19 剧本查看与编辑（一致性校验）
+
+- **场景**：S3（管理面 + Web UI）
+- **目标**：剧本工程师在 web 前端直接查看 / 修改剧本内容；修改经严格格式一致性校验，保证修改后仍可加载回放；缺失或损毁状态的剧本禁止修改。
+- **主流程**：web 剧本列表（含 `GET /internal/scripts/health` 暴露缺失/损毁状态）→ 点击"查看/编辑" → `GET /internal/scripts/{id}` 返回健康状态与完整剧本 JSON → 修改内容 → 携带 GET ETag 执行 `PUT /internal/scripts/{id}` → 服务端校验 revision 与（body id 与路径一致 / version / node_count / match_key / weight 等）→ per-id 写锁下原子写入 + 重读确认 → 回放索引自动重建（无需重启）。
+- **验收**：正常剧本可查看并编辑生效；非法修改（缺字段 / node_count 不一致 / 空 match_key / 改版本 / body id 与路径不一致）被 422 拒绝且仓库不变；缺失（404）与损毁（409）状态禁止修改；损坏剧本经健康扫描在 UI 可见；编辑与录制并发时陈旧编辑返回 412，先提交的编辑也不会被基于旧快照的录制覆盖（原子 merge + 持久 revision）；修改后回放能加载新内容；`script_updated` 打点可关联。
 
 ## UC-01 统一端点与透明转发
 

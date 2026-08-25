@@ -22,11 +22,13 @@
 | GET | `/internal/billing` | 计费累计 token 与治理配置 |
 | GET | `/internal/scripts` | 全局剧本 / session 元数据列表 |
 | POST | `/internal/scripts` | 导入剧本（导出格式 `{provider, script}` 或裸 Script；新 id 为 v1，已存在则追加新版本） |
-| GET | `/internal/scripts/{id}` | 剧本详情（meta + nodes，可选 `?version=N`） |
+| GET | `/internal/scripts/{id}` | 剧本详情（最新健康版本响应含 ETag；可选 `?version=N`；缺失 404，损毁返回只读状态） |
 | GET | `/internal/scripts/{id}/export?provider=openai` | 跨 Provider 标准格式导出 |
 | DELETE | `/internal/scripts/{id}` | 删除剧本：移除全局仓库全部版本，并级联删除所有服务组中的同名副本 |
 | GET | `/internal/telemetry?limit=N` | 最近 N 条遥测事件（默认 100，上限 1024） |
 | GET | `/internal/calibration` | 定时精度自校准报告 |
+| GET | `/internal/scripts/health` | 剧本健康扫描（ok / missing / corrupted，暴露列表不可见的坏剧本） |
+| PUT | `/internal/scripts/{id}` | 编辑剧本（须携带 GET 返回的 `If-Match`；陈旧 revision 412 / 缺少条件 428 / 缺失 404 / 损毁 409 / 校验失败 422 / 成功 204） |
 | GET | `/internal/schema` | 配置 root schema（`AppConfig::schema()`，web 动态表单按 `#/$defs/<Type>` 取子 schema） |
 | GET | `/internal/upstreams` | 查看全部 Upstream 脱敏记录、模型目录与默认连接 |
 | POST | `/internal/upstreams` | 真实探测模型目录并注册 Upstream |
@@ -204,7 +206,7 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 {"type": "structured", "value": {"model": "model-id", "first_role": "user", "prefix": "可选前缀"}}
 ```
 
-内容签名为所有消息 `content` 的拼接。多个节点可共存（如不同分支），节点自身的 match_key 决定匹配语义；同时命中时依次选择 exact、最长 prefix、structured 最高分。`weight` 字段为预留扩展，当前版本不参与选择。
+内容签名为所有消息 `content` 的拼接。多个节点可共存（如不同分支），节点自身的 match_key 决定匹配语义；同时命中时依次选择 exact、最长 prefix、structured 最高分。structured 得分相同时保持稳定首胜 key，不把不同 key 混为候选。同一优先命中的 key 等价类存在多个跨剧本候选时，再按 `latest`、`first`、`weighted` 或 `seed` 选择；`weight` 仅用于 `weighted`。
 
 `output_tokens` 优先取自 Provider 流末尾的 usage，`output_duration_us` 是首个到末个有效输出的到达时间。`tpot_ms = output_duration_us / (output_tokens - 1) / 1000`。Provider 未返回可靠 token 数或输出不足两个 token 时，三者中的不可用指标会省略，不再用 chunk 数估算 TPOT。
 
@@ -213,6 +215,7 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 - 同 session 录制**就地追加节点，版本不变**；版本号由手动导入 / 管理路径递增
 - 手工放置剧本：把 `v1.meta.json` 与 `v1.nodes.jsonl` 放入 `<root>/<id>/` 后重启服务（启动时重建索引）
 - 跨 Provider 导入导出（openai / anthropic / custom 格式）为库级控制接口，当前版本未暴露 HTTP，属预留能力
+- web 编辑剧本走 `GET/PUT /internal/scripts/{id}`：GET 返回持久 revision 的 ETag，PUT 通过 `If-Match` 条件写防止覆盖并发录制；**就地更新不换版本**，服务端校验 id / version / node_count / match_key / weight 等一致性，写入后重读确认可加载；修改自动 bump revision，回放索引下次请求重建，**无需重启**；缺失（404）与损毁（409）状态禁止修改
 
 ## 遥测事件
 

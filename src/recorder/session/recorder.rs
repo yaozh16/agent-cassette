@@ -14,7 +14,6 @@ use super::super::config::RecorderConfig;
 use super::super::format::ProviderFormatter;
 use super::super::telemetry::RecorderTelemetry;
 use super::super::trim::ToolTrim;
-use super::super::version::VersionManager;
 use super::super::SessionRecording;
 
 /// per-session 锁条目上限：超出后逐出一条（仅影响并发录制窗口，无正确性影响）。
@@ -48,12 +47,11 @@ pub struct SessionRecorder {
     builder: ScriptBuilder,
     trimmer: Arc<dyn ToolTrim>,
     formatter: Arc<dyn ProviderFormatter>,
-    version: VersionManager,
     store: Arc<dyn ScriptStore>,
     telemetry: RecorderTelemetry,
     group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
     sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
-    /// per-session 互斥：串行化"读旧剧本 -> 合并 -> 写回"，防止并发录制丢节点。
+    /// per-session 互斥：稳定同 session 录制顺序；仓库 merge 事务负责防止并发写丢节点。
     session_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
 }
 
@@ -69,7 +67,6 @@ impl SessionRecorder {
             builder: ScriptBuilder::new(),
             trimmer: super::super::trim::create_trim(&cfg.trim),
             formatter: super::super::format::create_formatter(&cfg.format),
-            version: VersionManager::new(),
             store,
             telemetry: RecorderTelemetry::new(sink),
             group_stores,
@@ -103,26 +100,7 @@ impl SessionRecorder {
         let _guard = session_guard
             .lock()
             .map_err(|_| Error::Internal("session lock poisoned".into()))?;
-        let existing = self.store.get_script(&id, None).ok();
-        match existing.clone() {
-            Some(mut old) => {
-                // 就地更新：同键替换节点、新键追加节点，版本保持不变；
-                // 回放侧通过 ScriptUpdateSink 实时插入内存索引，无需重建。
-                for node in &script.nodes {
-                    if let Some(slot) = old.nodes.iter_mut().find(|n| n.match_key == node.match_key)
-                    {
-                        *slot = node.clone();
-                    } else {
-                        old.nodes.push(node.clone());
-                    }
-                }
-                script = old;
-            }
-            None => {
-                script.meta.version = self.version.next_version(&id, self.store.as_ref())?;
-            }
-        }
-        self.store.put_script_live(&script)?;
+        script = self.store.merge_script_live(&script)?;
         self.telemetry.emit(
             "script_produced",
             &group,
@@ -136,7 +114,7 @@ impl SessionRecorder {
         );
         if let Ok(sinks) = self.sinks.read() {
             if let Some(s) = sinks.get("default") {
-                s.on_script_updated(existing.map(Arc::new), Arc::new(script.clone()));
+                s.on_script_updated(None, Arc::new(script.clone()));
             }
         }
         if !group.is_empty() {
@@ -147,27 +125,7 @@ impl SessionRecorder {
                 .get(&group)
                 .cloned();
             if let Some(store) = group_store {
-                let mut synced = script.clone();
-                let g_existing = store.get_script(&synced.meta.id, None).ok();
-                match g_existing.clone() {
-                    Some(mut old) => {
-                        for node in &synced.nodes {
-                            if let Some(slot) =
-                                old.nodes.iter_mut().find(|n| n.match_key == node.match_key)
-                            {
-                                *slot = node.clone();
-                            } else {
-                                old.nodes.push(node.clone());
-                            }
-                        }
-                        synced = old;
-                    }
-                    None => {
-                        synced.meta.version =
-                            self.version.next_version(&synced.meta.id, store.as_ref())?;
-                    }
-                }
-                store.put_script_live(&synced)?;
+                let synced = store.merge_script_live(&script)?;
                 self.telemetry.emit(
                     "group_script_synced",
                     &group,
@@ -181,7 +139,7 @@ impl SessionRecorder {
                 );
                 if let Ok(sinks) = self.sinks.read() {
                     if let Some(s) = sinks.get(&group) {
-                        s.on_script_updated(g_existing.map(Arc::new), Arc::new(synced.clone()));
+                        s.on_script_updated(None, Arc::new(synced.clone()));
                     }
                 }
             }
