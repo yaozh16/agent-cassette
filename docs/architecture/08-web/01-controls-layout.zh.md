@@ -1,0 +1,207 @@
+# Web UI 控件依赖布局
+
+本文规定 AgentCassette 管理控制台的可视控件层级。控件依赖只能自上而下，页面负责组合和数据编排，领域组件负责完整操作流程，基础控件只负责稳定的交互语义与视觉呈现。
+
+- `Application`
+  - `AppShell`
+    - `Brand`
+      - 产品标记
+      - 产品名称
+      - 控制面说明
+    - `PrimaryNavigation`
+      - `NavigationItem`
+        - `Icon`
+        - 导航名称
+        - 当前页状态
+    - `SystemStatus`
+      - `StatusDot`
+      - 本地控制面状态
+    - `Workspace`
+      - `WorkspaceHeader`
+        - 页面眉题
+        - 页面说明
+        - 页面级操作
+      - `ErrorBanner`
+        - 状态图标
+        - 错误摘要
+      - 当前页面
+  - `OverviewPage`
+    - `PageHeader`
+      - 页面标题
+      - 页面用途说明
+    - `MetricGrid`
+      - `MetricCard`
+        - 指标名称
+        - 指标值
+        - 辅助说明
+    - `Panel`：服务组总览
+      - `PanelHeader`
+      - `DataTable`
+        - `TableHeader`
+        - `TableRow`
+        - `StatusBadge`
+        - `EmptyState`
+      - `InlineForm`：创建服务组
+        - `TextInput`
+        - `Button`
+    - `Panel`：默认组策略
+      - `AgentRunGuide`
+        - `FormGrid`
+          - `Select`
+          - `TextInput`
+        - `EndpointPreview`
+        - `CommandCard`
+          - Agent 名称
+          - `Button`：复制
+          - `CodeBlock`
+      - `SchemaForm`
+        - `SchemaObjectGroup`
+          - `Disclosure`
+          - `FormField`
+            - `FieldLabel`
+            - `FieldDescription`
+            - `TextInput`、`NumberInput`、`Select`、`Checkbox` 或 `Textarea`
+      - `Button`：保存策略
+    - `Panel`：服务组配置
+      - `Select`：服务组
+      - `AgentRunGuide`
+      - `SchemaForm`
+      - `ModeSelector`
+        - `Checkbox`
+        - `Button`：保存模式
+      - `FormField`：候选剧本
+      - `DataTable`：组内剧本
+      - `Button`：删除服务组
+  - `UpstreamsPage`
+    - `PageHeader`
+    - `Panel`：连接目录
+      - `UpstreamCard`
+        - `ResourceIdentity`
+          - 连接名称
+          - 技术标识
+          - `StatusBadge`
+        - 连接摘要
+        - `ActionGroup`
+          - `Button`：测试
+          - `Button`：编辑
+          - `Button`：设为默认
+          - `Button`：删除
+        - `Disclosure`：模型目录
+        - `InlineNotice`：测试结果
+      - `EmptyState`
+    - `Panel`：注册或编辑连接
+      - `UpstreamForm`
+        - `FormField`
+          - `TextInput`、`Select`、`PasswordInput` 或 `Checkbox`
+        - `Button`：校验并保存
+  - `ScriptsPage`
+    - `PageHeader`
+    - `Panel`：剧本目录
+      - `InlineNotice`：操作反馈
+      - `HookPlanLauncher`
+        - `TextInput`
+        - `Button`
+      - `ImportForm`
+        - `Select`
+        - `Textarea`
+        - `Button`
+      - `DataTable`
+        - `TechnicalText`
+        - `ActionGroup`
+          - `Button`：查看
+          - `Button`：Hook 计划
+          - `Button`：导出
+          - `Button`：删除
+    - `ScriptDetail`
+      - `DetailHeader`
+        - 返回操作
+        - 剧本标识
+      - `AgentRunGuide`
+      - `MetadataGrid`
+      - `ExpandableJson`
+      - `HookPlanEditor`
+        - `EditorHeader`
+        - `HookEntry`
+          - `NumberInput`
+          - `Select`：编译期支持的 HookOperation kind
+          - `Select`：所选 kind 支持的协议版本
+          - `Textarea`
+          - `Button`：移除
+        - `ActionGroup`
+      - `NodeSequence`
+        - `NodeCard`
+          - 匹配摘要
+          - `MetricStrip`
+          - `ChunkSequence`
+            - `ChunkFragment`
+              - `ChunkToken`：同一网络 Chunk 的文本子块
+              - `ChunkLineBreak`：与所属 Chunk 同色的换行子块
+          - `ToolCallSequence`
+          - `ExpandableJson`
+  - `TelemetryPage`
+    - `PageHeader`
+    - `MetricGrid`
+      - 事件数
+      - 会话数
+      - 事件类型数
+    - `Panel`：遥测事件
+      - `FilterBar`
+        - `Select`：类型
+        - `Select`：服务组
+        - `SearchInput`
+        - `Checkbox`：轨迹视图
+        - `Button`：刷新
+      - `TelemetryTable`
+        - `ExpandableRow`
+          - 事件摘要
+          - `CodeBlock`
+      - `SessionTimeline`
+        - `SessionGroup`
+          - 会话摘要
+          - `TelemetryTable`
+    - `Panel`：定时精度自校准
+      - `Button`
+      - `CodeBlock`
+  - `GovernancePage`
+    - `PageHeader`
+    - `MetricCard`：累计计费 token
+    - `Panel`：治理策略
+      - `SchemaForm`
+      - `Button`：保存治理
+  - `SharedPrimitives`
+    - `Button`
+      - `primary`、`secondary`、`ghost`、`danger` 视觉变体
+      - `disabled` 与 `busy` 状态
+    - `Panel`
+      - `PanelHeader`
+      - 内容区
+      - 可选操作区
+    - `FormField`
+      - 标签
+      - 可选说明
+      - 表单控件
+    - `DataTable`
+      - 响应式滚动容器
+      - 表头与内容
+      - 空状态
+    - `CodeBlock`
+      - 等宽文本
+      - 溢出滚动
+    - `StatusBadge`
+      - `neutral`、`info`、`success`、`warning`、`danger`
+    - `MetricCard`
+      - 指标名称
+      - 指标值
+      - 可选辅助说明
+    - `Icon`
+      - 统一的 SVG 尺寸、线宽和无障碍属性
+
+## 依赖约束
+
+- `Application` 只选择页面并管理跨页面错误，不实现领域控件。
+- 页面只依赖领域组件和基础控件，不依赖其他页面。
+- 领域组件可以依赖基础控件和 API 层，不依赖应用壳层。
+- 基础控件不依赖页面、领域组件或 API；主题只通过 CSS 设计令牌注入。
+- API 层与 schema 工具层不感知 React 控件和主题。
+- 颜色不能成为状态的唯一载体；状态必须同时具备文字或图标语义。
+- 表格必须由响应式容器承载；页面禁止直接设置固定宽度破坏视口。

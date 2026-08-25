@@ -1,9 +1,14 @@
 // 剧本管理页：列表 / 结构化详情 / 导入 / 导出 / 删除。
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { api, downloadJson, fmtTs } from '../api';
 import AgentRunGuide from '../components/AgentRunGuide';
 import HookPlanEditor from '../components/HookPlanEditor';
-import { Btn, ExpandableJson, Field, Section } from '../ui';
+import Button from '../components/primitives/Button';
+import { ExpandableJson } from '../components/primitives/CodeBlock';
+import DataTable, { EmptyRow } from '../components/primitives/DataTable';
+import FormField from '../components/primitives/FormField';
+import Panel, { PageHeader } from '../components/primitives/Panel';
+import { InlineNotice, StatusBadge } from '../components/primitives/Status';
 
 const trunc = (s, n = 120) => (s && s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -35,6 +40,36 @@ const CHUNK_COLORS = [
   '#f1f5f9', // slate-100
 ];
 
+const NEWLINE_PATTERN = /(\r\n|\r|\n)/;
+
+// 换行只是一个网络 chunk 内的显示边界：拆成同色子块，但保留原 chunk 的编号与时间。
+function ChunkFragment({ value, color, title }) {
+  return String(value).split(NEWLINE_PATTERN).map((part, index) => {
+    const key = `${index}-${part.length}`;
+    if (part === '\n' || part === '\r' || part === '\r\n') {
+      return (
+        <Fragment key={key}>
+          <span
+            className="chunk-token chunk-token--line-break"
+            style={{ background: color }}
+            title={`${title} · 换行`}
+            aria-label="换行"
+          >
+            ↵
+          </span>
+          <span className="chunk-line-break" aria-hidden="true" />
+        </Fragment>
+      );
+    }
+    if (!part) return null;
+    return (
+      <span key={key} className="chunk-token" style={{ background: color }} title={title}>
+        {part}
+      </span>
+    );
+  });
+}
+
 // 把按流式片段记录的 tool_call 合并成完整调用：
 // 首个片段通常带 id/name，后续片段仅带 arguments 碎片。
 const toolCallsOf = (resp) => {
@@ -60,27 +95,15 @@ const toolCallsOf = (resp) => {
 // 将每个返回 chunk 渲染为带背景色的小块，像 token 一样拼起来展示。
 function ChunkBlocks({ chunks }) {
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+    <div className="chunk-list">
       {chunks.map((c, i) => {
         if (!c.delta) return null;
-        return (
-          <span
-            key={i}
-            title={`#${i + 1} · ${c.ts_ms} ms`}
-            style={{
-              background: CHUNK_COLORS[i % CHUNK_COLORS.length],
-              border: '1px solid #cbd5e1',
-              borderRadius: 4,
-              padding: '1px 4px',
-              fontFamily: 'monospace',
-              fontSize: 12,
-              whiteSpace: 'pre-wrap',
-              lineHeight: 1.5,
-            }}
-          >
-            {c.delta}
-          </span>
-        );
+        return <ChunkFragment
+          key={i}
+          value={c.delta}
+          color={CHUNK_COLORS[i % CHUNK_COLORS.length]}
+          title={`#${i + 1} · ${c.ts_ms} ms`}
+        />;
       })}
     </div>
   );
@@ -95,9 +118,16 @@ function ScriptDetail({ script, onBack, onError }) {
     .find((message) => message.role === 'user' && typeof message.content === 'string')
     ?.content;
   return (
-    <Section
-      title={`剧本详情：${meta.id}`}
-      actions={<Btn onClick={onBack}>← 返回列表</Btn>}
+    <>
+    <PageHeader
+      eyebrow="Script inspector"
+      title={meta.id || '剧本详情'}
+      description="从运行命令到节点响应，逐层检查剧本的可回放内容。"
+      actions={<Button onClick={onBack} variant="ghost">← 返回剧本目录</Button>}
+    />
+    <Panel
+      title="剧本检查器"
+      description="检查录制元数据、Hook 计划以及逐节点的流式响应。"
     >
       <AgentRunGuide
         screenplayId={meta.id}
@@ -105,36 +135,19 @@ function ScriptDetail({ script, onBack, onError }) {
         initialPrompt={recordedPrompt || ''}
         onError={onError}
       />
-      <table cellPadding="4">
-        <tbody>
-          <tr>
-            <td><b>版本</b></td>
-            <td>v{meta.version}</td>
-            <td><b>节点数</b></td>
-            <td>{meta.node_count ?? script.nodes.length}</td>
-          </tr>
-          <tr>
-            <td><b>创建时间</b></td>
-            <td>{fmtTs(meta.created_at_us)}</td>
-            <td><b>来源 session</b></td>
-            <td>{meta.source_session || '-'}</td>
-          </tr>
-          <tr>
-            <td><b>provider</b></td>
-            <td>{meta.provider || '-'}</td>
-            <td><b>model</b></td>
-            <td>{meta.model || '-'}</td>
-          </tr>
-          {meta.tags?.length > 0 && (
-            <tr>
-              <td><b>tags</b></td>
-              <td colSpan="3">{meta.tags.join(', ')}</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+      <div className="metadata-grid">
+        <MetadataItem label="版本" value={`v${meta.version}`} />
+        <MetadataItem label="节点数" value={meta.node_count ?? script.nodes.length} />
+        <MetadataItem label="创建时间" value={fmtTs(meta.created_at_us)} />
+        <MetadataItem label="来源 session" value={meta.source_session || '-'} />
+      </div>
+      <div className="action-group">
+        <StatusBadge tone="info">{meta.provider || 'unknown provider'}</StatusBadge>
+        <StatusBadge>{meta.model || 'unknown model'}</StatusBadge>
+        {meta.tags?.map((tag) => <StatusBadge key={tag}>{tag}</StatusBadge>)}
+      </div>
       {script.request_raw && (
-        <div style={{ marginTop: 8 }}>
+        <div className="command-card">
           <ExpandableJson label="原始请求模板 (request_raw)" value={script.request_raw} />
         </div>
       )}
@@ -143,87 +156,59 @@ function ScriptDetail({ script, onBack, onError }) {
       {script.nodes.map((node, i) => (
         <NodeCard key={i} index={i} node={node} />
       ))}
-    </Section>
+    </Panel>
+    </>
   );
+}
+
+function MetadataItem({ label, value }) {
+  return <div className="metadata-item"><div className="metadata-item__label">{label}</div><div className="metadata-item__value">{value}</div></div>;
 }
 
 function NodeCard({ index, node }) {
   const resp = node.response || {};
   const tools = toolCallsOf(resp);
   return (
-    <div
-      style={{
-        border: '1px solid #e2e8f0',
-        borderRadius: 8,
-        padding: 10,
-        margin: '8px 0',
-        background: '#fafbfc',
-      }}
-    >
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>
+    <div className="node-card">
+      <div className="node-card__header">
         节点 #{index + 1} · {matchKeySummary(node.match_key)}
-        {node.weight !== 1 && <span style={{ color: '#64748B' }}> · 权重 {node.weight}</span>}
+        {node.weight !== 1 && <span className="muted"> · 权重 {node.weight}</span>}
       </div>
-      <table cellPadding="2" style={{ fontSize: 13 }}>
-        <tbody>
-          <tr>
-            <td style={{ color: '#64748B', paddingRight: 8 }}>TTFT</td>
-            <td>{resp.ttft_ms} ms</td>
-            <td style={{ color: '#64748B', paddingLeft: 16, paddingRight: 8 }}>TPOT</td>
-            <td>{resp.tpot_ms ?? '-'} ms</td>
-            <td style={{ color: '#64748B', paddingLeft: 16, paddingRight: 8 }}>finish</td>
-            <td>{resp.finish_reason || '-'}</td>
-            <td style={{ color: '#64748B', paddingLeft: 16, paddingRight: 8 }}>chunks</td>
-            <td>{resp.chunks?.length ?? 0}</td>
-          </tr>
-        </tbody>
-      </table>
+      <div className="node-card__metrics">
+        <span>TTFT <strong>{resp.ttft_ms} ms</strong></span>
+        <span>TPOT <strong>{resp.tpot_ms ?? '-'} ms</strong></span>
+        <span>finish <strong>{resp.finish_reason || '-'}</strong></span>
+        <span>chunks <strong>{resp.chunks?.length ?? 0}</strong></span>
+      </div>
       {resp.chunks?.length > 0 && (
-        <div style={{ marginTop: 6 }}>
-          <div style={{ color: '#64748B', fontSize: 12 }}>
+        <div>
+          <div className="muted small">
             响应全文（{resp.chunks.length} 个 chunk 分片）：
           </div>
           <ChunkBlocks chunks={resp.chunks} />
         </div>
       )}
       {tools.length > 0 && (
-        <div style={{ marginTop: 6 }}>
-          <div style={{ color: '#64748B', fontSize: 12 }}>
+        <div className="command-card">
+          <div className="muted small">
             tool_calls（{tools.length}）：
           </div>
           {tools.map((t, j) => (
             <div
               key={j}
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: 4,
-                alignItems: 'flex-start',
-                marginTop: 4,
-                fontSize: 13,
-              }}
+              className="tool-call"
             >
-              <span style={{ fontWeight: 600 }}>{t.id || '-'}</span>
-              <span style={{ fontFamily: 'monospace' }}>{t.name || 'function'}(</span>
+              <strong>{t.id || '-'}</strong>
+              <span className="technical">{t.name || 'function'}(</span>
               {t.fragments.filter(Boolean).map((frag, k) => (
-                <span
+                <ChunkFragment
                   key={k}
-                  title={`#${k + 1}`}
-                  style={{
-                    background: CHUNK_COLORS[k % CHUNK_COLORS.length],
-                    border: '1px solid #cbd5e1',
-                    borderRadius: 4,
-                    padding: '1px 4px',
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    whiteSpace: 'pre-wrap',
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {frag}
-                </span>
+                  value={frag}
+                  color={CHUNK_COLORS[k % CHUNK_COLORS.length]}
+                  title={`参数分片 #${k + 1}`}
+                />
               ))}
-              <span style={{ fontFamily: 'monospace' }}>)</span>
+              <span className="technical">)</span>
             </div>
           ))}
         </div>
@@ -271,25 +256,24 @@ function ImportForm({ onImported, onError }) {
 
   return (
     <div>
-      <Field label="provider">
+      <FormField label="provider">
         <select value={provider} onChange={(e) => setProvider(e.target.value)}>
           <option value="openai">openai</option>
           <option value="anthropic">anthropic</option>
           <option value="custom">custom</option>
         </select>
-      </Field>
-      <Field label="剧本 JSON">
+      </FormField>
+      <FormField label="剧本 JSON">
         <textarea
           rows={6}
-          style={{ width: '100%', fontFamily: 'monospace', fontSize: 12 }}
           placeholder={'粘贴导出格式（{provider, script}）或裸剧本 JSON…'}
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-      </Field>
-      <Btn onClick={doImport} disabled={busy || !text.trim()}>
+      </FormField>
+      <Button onClick={doImport} disabled={busy || !text.trim()} variant="primary">
         {busy ? '导入中…' : '导入剧本（新 id 为 v1，已存在则追加新版本）'}
-      </Btn>
+      </Button>
     </div>
   );
 }
@@ -341,38 +325,42 @@ export default function Scripts({ onError }) {
   }
 
   return (
-    <Section
-      title="剧本 / Sessions"
-      actions={
-        <Btn onClick={() => setShowImport(!showImport)}>
+    <>
+      <PageHeader
+        eyebrow="Record & replay"
+        title="剧本管理"
+        description="管理录制会话、Hook 计划和可移植的确定性回放剧本。"
+        actions={
+          <Button onClick={() => setShowImport(!showImport)} variant="primary">
           {showImport ? '收起导入' : '导入剧本'}
-        </Btn>
-      }
-    >
-      <p style={{ marginTop: 0, color: '#64748B', fontSize: 13 }}>
+          </Button>
+        }
+      />
+      <Panel title="剧本 / Sessions" description="录制 session 与剧本 ID 保持一致；点击行操作进入结构化详情。">
+      <p className="small">
         录制时 session URL 中的 session 即剧本 id；同 session 再次录制会就地追加 / 更新节点（版本不变）。
         点击行「查看」可浏览剧本节点序列。
       </p>
-      <div style={{ border: '1px dashed #cbd5e1', borderRadius: 8, padding: 10, marginBottom: 12 }}>
+      <div className="subtle-box">
         <b>录制前配置 Hook 计划</b>
-        <p style={{ color: '#64748B', fontSize: 13, margin: '6px 0' }}>
+        <p className="small">
           可输入尚未产生剧本的未来 session id，提前安排完整 Hook 序列。
         </p>
         <input
           value={futureId}
           onChange={(event) => setFutureId(event.target.value)}
           placeholder="未来的剧本 / session id"
-          style={{ width: 280, marginRight: 6 }}
+          className="input-md"
         />
-        <Btn onClick={() => setHookPlanId(futureId.trim())} disabled={!futureId.trim()}>
+        <Button onClick={() => setHookPlanId(futureId.trim())} disabled={!futureId.trim()}>
           配置计划
-        </Btn>
+        </Button>
       </div>
       {hookPlanId && (
         <HookPlanEditor screenplayId={hookPlanId} onError={onError} />
       )}
       {showImport && (
-        <div style={{ border: '1px dashed #cbd5e1', borderRadius: 8, padding: 10, marginBottom: 12 }}>
+        <div className="subtle-box command-card">
           <ImportForm
             onImported={(meta) => {
               setNotice(`已导入 ${meta.id} v${meta.version}`);
@@ -382,8 +370,8 @@ export default function Scripts({ onError }) {
           />
         </div>
       )}
-      {notice && <p style={{ color: '#166534' }}>{notice}</p>}
-      <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse', width: '100%' }}>
+      {notice && <InlineNotice tone="success">{notice}</InlineNotice>}
+      <DataTable>
         <thead>
           <tr>
             <th>剧本 / session id</th>
@@ -398,31 +386,28 @@ export default function Scripts({ onError }) {
         <tbody>
           {scripts.map((s) => (
             <tr key={s.id}>
-              <td>{s.id}</td>
+              <td><code>{s.id}</code></td>
               <td>{s.version}</td>
               <td>{s.node_count ?? '-'}</td>
               <td>{fmtTs(s.created_at_us)}</td>
               <td>{s.model || '-'}</td>
               <td>{s.provider || '-'}</td>
               <td>
-                <Btn onClick={() => openDetail(s.id)}>查看</Btn>
-                <Btn onClick={() => setHookPlanId(s.id)}>Hook 计划</Btn>
-                <Btn onClick={() => doExport(s)}>导出</Btn>
-                <Btn onClick={() => doDelete(s)} danger>
+                <div className="action-group">
+                <Button onClick={() => openDetail(s.id)} variant="primary">查看</Button>
+                <Button onClick={() => setHookPlanId(s.id)} variant="ghost">Hook 计划</Button>
+                <Button onClick={() => doExport(s)} variant="ghost">导出</Button>
+                <Button onClick={() => doDelete(s)} variant="danger">
                   删除
-                </Btn>
+                </Button>
+                </div>
               </td>
             </tr>
           ))}
-          {!scripts.length && (
-            <tr>
-              <td colSpan="7" style={{ color: '#94A3B8' }}>
-                （暂无剧本，录制后自动出现）
-              </td>
-            </tr>
-          )}
+          {!scripts.length && <EmptyRow colSpan={7}>暂无剧本，录制后会自动出现</EmptyRow>}
         </tbody>
-      </table>
-    </Section>
+      </DataTable>
+      </Panel>
+    </>
   );
 }

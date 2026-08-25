@@ -11,7 +11,6 @@ pub trait HookExecution: Send + Sync {
 
 #[async_trait]
 pub(crate) trait HookExecutor: Send + Sync {
-    fn kind(&self) -> &'static str;
     fn validate(&self, operation: &HookOperation) -> Result<()>;
     async fn execute(&self, operation: &HookOperation) -> Result<()>;
 }

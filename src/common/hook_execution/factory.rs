@@ -1,34 +1,35 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use crate::common::contracts::hook::HookOperation;
+use crate::common::contracts::hook::{HookOperation, HookOperationKind};
 use crate::common::helpers::error::{Error, Result};
 
 use super::cli::CliExecuteExecutor;
 use super::{HookExecution, HookExecutionConfig, HookExecutor};
 
 struct DefaultHookExecution {
-    executors: HashMap<&'static str, Arc<dyn HookExecutor>>,
+    cli_execute: Arc<dyn HookExecutor>,
+}
+
+impl DefaultHookExecution {
+    fn executor(&self, kind: HookOperationKind) -> &dyn HookExecutor {
+        match kind {
+            HookOperationKind::CliExecute => self.cli_execute.as_ref(),
+        }
+    }
 }
 
 #[async_trait]
 impl HookExecution for DefaultHookExecution {
     fn validate(&self, operation: &HookOperation) -> Result<()> {
         operation.validate().map_err(Error::Invalid)?;
-        let executor = self.executors.get(operation.kind.as_str()).ok_or_else(|| {
-            Error::Unsupported(format!("hook operation kind '{}'", operation.kind))
-        })?;
-        executor.validate(operation)
+        self.executor(operation.kind).validate(operation)
     }
 
     async fn execute(&self, operation: &HookOperation) -> Result<()> {
         self.validate(operation)?;
-        let executor = self.executors.get(operation.kind.as_str()).ok_or_else(|| {
-            Error::Unsupported(format!("hook operation kind '{}'", operation.kind))
-        })?;
-        executor.execute(operation).await
+        self.executor(operation.kind).execute(operation).await
     }
 }
 
@@ -47,11 +48,9 @@ fn create(
     config: &HookExecutionConfig,
     current_dir: Option<std::path::PathBuf>,
 ) -> Arc<dyn HookExecution> {
-    let cli: Arc<dyn HookExecutor> = match current_dir {
+    let cli_execute: Arc<dyn HookExecutor> = match current_dir {
         Some(current_dir) => Arc::new(CliExecuteExecutor::new_in(config.cli.clone(), current_dir)),
         None => Arc::new(CliExecuteExecutor::new(config.cli.clone())),
     };
-    let mut executors: HashMap<&'static str, Arc<dyn HookExecutor>> = HashMap::new();
-    executors.insert(cli.kind(), cli);
-    Arc::new(DefaultHookExecution { executors })
+    Arc::new(DefaultHookExecution { cli_execute })
 }

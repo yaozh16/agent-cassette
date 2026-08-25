@@ -3,7 +3,11 @@ import { useEffect, useState } from 'react';
 import AgentRunGuide from '../components/AgentRunGuide';
 import SchemaForm from '../components/SchemaForm';
 import { api } from '../api';
-import { Btn, Field, Section } from '../ui';
+import Button from '../components/primitives/Button';
+import DataTable, { EmptyRow } from '../components/primitives/DataTable';
+import FormField from '../components/primitives/FormField';
+import Panel, { PageHeader } from '../components/primitives/Panel';
+import { MetricCard, StatusBadge } from '../components/primitives/Status';
 
 export default function Overview({ schemas, onError }) {
   const [groups, setGroups] = useState([]);
@@ -125,43 +129,63 @@ export default function Overview({ schemas, onError }) {
 
   return (
     <>
-      <Section title="服务组总览">
-        <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse', width: '100%' }}>
+      <PageHeader
+        eyebrow="Experiment workspace"
+        title="服务组总览"
+        description="以服务组隔离运行模式、策略和候选剧本，构建可重复的 Agent 负载实验。"
+      />
+      <div className="metric-grid">
+        <MetricCard label="服务组" value={groups.length} detail="包含 default 服务组" />
+        <MetricCard
+          label="启用模式"
+          value={new Set(groups.flatMap((group) => Object.entries(group.mode_enable || {}).filter(([, enabled]) => enabled).map(([mode]) => mode))).size}
+          detail="当前服务组启用的模式类型"
+        />
+        <MetricCard
+          label="组内剧本"
+          value={groups.reduce((total, group) => total + (group.script_count || 0), 0)}
+          detail="各服务组剧本计数合计"
+        />
+      </div>
+      <Panel title="服务组目录" description="查看当前隔离单元及其运行策略。">
+        <DataTable>
           <thead>
             <tr>
-              <th>id</th>
+              <th>服务组 ID</th>
               <th>启用模式</th>
-              <th>script_count</th>
-              <th>mode</th>
+              <th>剧本数</th>
+              <th>策略模式</th>
             </tr>
           </thead>
           <tbody>
             {groups.map((g) => (
               <tr key={g.id}>
-                <td>{g.id}</td>
+                <td><code>{g.id}</code></td>
                 <td>
-                  {Object.entries(g.mode_enable || {})
-                    .filter(([, on]) => on)
-                    .map(([m]) => m)
-                    .join(', ')}
+                  <div className="action-group">
+                    {Object.entries(g.mode_enable || {}).filter(([, on]) => on).map(([mode]) => (
+                      <StatusBadge key={mode} tone="info">{mode}</StatusBadge>
+                    ))}
+                  </div>
                 </td>
                 <td>{g.script_count}</td>
                 <td>{g.policy?.mode}</td>
               </tr>
             ))}
+            {!groups.length && <EmptyRow colSpan={4}>尚未加载服务组</EmptyRow>}
           </tbody>
-        </table>
-        <div style={{ marginTop: 10 }}>
+        </DataTable>
+        <div className="inline-form">
           <input
             placeholder="组 id（留空自动生成）"
             value={newGroupId}
             onChange={(e) => setNewGroupId(e.target.value)}
           />
-          <Btn onClick={createGroup}>创建服务组</Btn>
+          <Button onClick={createGroup} variant="primary">创建服务组</Button>
         </div>
-      </Section>
+      </Panel>
 
-      <Section title="默认组策略">
+      <Panel title="默认组策略" description="为未显式指定服务组的请求提供基线运行策略。">
         <AgentRunGuide
           groupId="default"
           initialModel={defaultPolicy?.model || ''}
@@ -176,14 +200,14 @@ export default function Overview({ schemas, onError }) {
               value={defaultPolicy}
               onChange={setDefaultPolicy}
             />
-            <Btn onClick={saveDefaultPolicy} disabled={!defaultPolicy}>
+            <Button onClick={saveDefaultPolicy} disabled={!defaultPolicy} variant="primary">
               保存策略
-            </Btn>
+            </Button>
           </div>
         )}
-      </Section>
+      </Panel>
 
-      <Section title="服务组配置">
+      <Panel title="服务组配置" description="选择非默认服务组后调整端点、策略、模式与候选剧本。">
         <select value={selected} onChange={(e) => setSelected(e.target.value)}>
           <option value="">选择服务组…</option>
           {groups
@@ -211,15 +235,15 @@ export default function Overview({ schemas, onError }) {
                   value={groupPolicy}
                   onChange={setGroupPolicy}
                 />
-                <Btn onClick={saveGroupPolicy} disabled={!groupPolicy}>
+                <Button onClick={saveGroupPolicy} disabled={!groupPolicy} variant="primary">
                   保存策略
-                </Btn>
+                </Button>
               </div>
             )}
             <h3>启用模式</h3>
             {groupModes &&
               Object.keys(groupModes).map((m) => (
-                <label key={m} style={{ display: 'inline-block', marginRight: 12 }}>
+                <label key={m} className="checkbox-label">
                   <input
                     type="checkbox"
                     checked={!!groupModes[m]}
@@ -230,37 +254,33 @@ export default function Overview({ schemas, onError }) {
                   {m}
                 </label>
               ))}
-            <Btn onClick={saveGroupModes}>保存模式</Btn>
+            <Button onClick={saveGroupModes}>保存模式</Button>
             <h3>候选剧本（逗号分隔，空 = 全部）</h3>
-            <Field label="candidates">
+            <FormField label="candidates">
               <input value={groupCandidates} onChange={(e) => setGroupCandidates(e.target.value)} />
-            </Field>
-            <Btn onClick={saveGroupCandidates}>保存候选集</Btn>
+            </FormField>
+            <Button onClick={saveGroupCandidates}>保存候选集</Button>
             <h3>组内剧本（{groupScripts.length}）</h3>
-            <table border="1" cellPadding="5" style={{ borderCollapse: 'collapse', width: '100%' }}>
+            <DataTable>
               <tbody>
                 {groupScripts.map((s) => (
                   <tr key={s.id}>
-                    <td>{s.id}</td>
+                    <td><code>{s.id}</code></td>
                     <td>v{s.version}</td>
                     <td>{s.node_count ?? '-'} 节点</td>
                   </tr>
                 ))}
-                {!groupScripts.length && (
-                  <tr>
-                    <td style={{ color: '#94A3B8' }}>（组内暂无剧本）</td>
-                  </tr>
-                )}
+                {!groupScripts.length && <EmptyRow colSpan={3}>组内暂无剧本</EmptyRow>}
               </tbody>
-            </table>
-            <div style={{ marginTop: 10 }}>
-              <Btn onClick={deleteGroup} danger>
+            </DataTable>
+            <div className="inline-form">
+              <Button onClick={deleteGroup} variant="danger">
                 删除服务组
-              </Btn>
+              </Button>
             </div>
           </div>
         )}
-      </Section>
+      </Panel>
     </>
   );
 }

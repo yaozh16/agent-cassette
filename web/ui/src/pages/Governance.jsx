@@ -2,7 +2,9 @@
 import { useEffect, useState } from 'react';
 import SchemaForm from '../components/SchemaForm';
 import { api } from '../api';
-import { Btn, Section } from '../ui';
+import Button from '../components/primitives/Button';
+import Panel, { PageHeader } from '../components/primitives/Panel';
+import { MetricCard } from '../components/primitives/Status';
 
 export default function Governance({ schemas, onError }) {
   const [governance, setGovernance] = useState(null);
@@ -30,7 +32,21 @@ export default function Governance({ schemas, onError }) {
   };
 
   return (
-    <Section title="治理与计费">
+    <>
+      <PageHeader
+        eyebrow="Governance"
+        title="治理与计费"
+        description="集中维护运行期治理策略，并跟踪当前进程的累计用量。"
+      />
+      <div className="metric-grid">
+        <MetricCard
+          label="累计计费 token"
+          value={(billing?.billed_tokens ?? 0).toLocaleString()}
+          detail="当前进程累计值"
+          tone="info"
+        />
+      </div>
+      <Panel title="治理策略" description="保存后由控制面下发到运行中的数据面。">
       {governance && (
         <div>
           {schemas && (
@@ -41,10 +57,10 @@ export default function Governance({ schemas, onError }) {
               onChange={setGovernance}
             />
           )}
-          <Btn onClick={save}>保存治理</Btn>
-          <p>累计计费 token：{billing?.billed_tokens ?? 0}</p>
+          <Button onClick={save} variant="primary">保存治理</Button>
         </div>
       )}
-    </Section>
+      </Panel>
+    </>
   );
 }

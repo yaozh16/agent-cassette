@@ -34,10 +34,6 @@ impl CliExecuteExecutor {
 
 #[async_trait]
 impl HookExecutor for CliExecuteExecutor {
-    fn kind(&self) -> &'static str {
-        "cli_execute"
-    }
-
     fn validate(&self, operation: &HookOperation) -> Result<()> {
         if !self.config.enabled {
             return Err(Error::Unsupported(

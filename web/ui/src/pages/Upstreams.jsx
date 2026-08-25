@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { Btn, Field, Section } from '../ui';
+import Button from '../components/primitives/Button';
+import FormField from '../components/primitives/FormField';
+import Panel, { PageHeader } from '../components/primitives/Panel';
+import { InlineNotice, StatusBadge } from '../components/primitives/Status';
 
 const emptyForm = () => ({
   id: '',
@@ -117,8 +120,13 @@ export default function Upstreams({ onError }) {
 
   return (
     <>
-      <Section title="Upstream 连接">
-        <p style={{ color: '#475569' }}>
+      <PageHeader
+        eyebrow="Connections"
+        title="Upstream 管理"
+        description="维护真实模型服务连接、凭据来源与默认模型目录。"
+      />
+      <Panel title="Upstream 连接" description="转发与探针共用经过真实校验的连接。">
+        <p>
           转发与探针共用这里的连接。连接测试会由后端携带凭据真实读取模型目录，API Key 不会返回到浏览器。
         </p>
         {items.length === 0 && <p>尚未注册 Upstream。</p>}
@@ -134,16 +142,17 @@ export default function Upstreams({ onError }) {
             onDelete={() => remove(item.id)}
           />
         ))}
-      </Section>
-      <Section
+      </Panel>
+      <Panel
         title={editing ? `编辑 Upstream：${editing}` : '注册 Upstream'}
-        actions={editing && <Btn onClick={beginCreate}>取消编辑</Btn>}
+        description="保存前会验证凭据并读取远端模型目录。"
+        actions={editing && <Button onClick={beginCreate} variant="ghost">取消编辑</Button>}
       >
         <UpstreamForm form={form} setForm={setForm} editing={editing} />
-        <Btn onClick={submit} disabled={Boolean(busy)}>
+        <Button onClick={submit} disabled={Boolean(busy)} variant="primary">
           {busy === 'save' ? '正在校验模型…' : editing ? '校验并保存' : '校验并注册'}
-        </Btn>
-      </Section>
+        </Button>
+      </Panel>
     </>
   );
 }
@@ -153,39 +162,42 @@ function UpstreamCard({ item, report, busy, onEdit, onTest, onDefault, onDelete 
     ? `环境变量 ${item.credential.name}（${item.credential.available ? '可用' : '未设置'}）`
     : '托管 API Key（已配置）';
   return (
-    <article style={{ borderTop: '1px solid #e2e8f0', padding: '12px 0' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+    <article className="resource-card">
+      <div className="resource-card__main">
         <div>
-          <strong>{item.name || item.id}</strong>{' '}
-          <code>{item.id}</code>{' '}
-          {item.is_default && <span style={{ color: '#166534' }}>默认</span>}
-          {!item.enabled && <span style={{ color: '#9a3412' }}>已禁用</span>}
-          <div style={{ marginTop: 5, color: '#475569', fontSize: 13 }}>
+          <div className="resource-card__title">
+            <strong>{item.name || item.id}</strong>
+            <code>{item.id}</code>
+            {item.is_default && <StatusBadge tone="success">默认</StatusBadge>}
+            {!item.enabled && <StatusBadge tone="warning">已禁用</StatusBadge>}
+            {item.enabled && !item.is_default && <StatusBadge tone="info">已启用</StatusBadge>}
+          </div>
+          <div className="resource-card__meta">
             {item.kind} · {item.base_url} · 默认模型 {item.default_model}
           </div>
-          <div style={{ color: '#475569', fontSize: 13 }}>{credential}</div>
+          <div className="resource-card__meta">{credential}</div>
         </div>
-        <div style={{ whiteSpace: 'nowrap' }}>
-          <Btn onClick={onTest} disabled={Boolean(busy)}>
+        <div className="resource-card__actions">
+          <Button onClick={onTest} disabled={Boolean(busy)}>
             {busy === `test:${item.id}` ? '测试中…' : '测试连接'}
-          </Btn>
-          <Btn onClick={onEdit} disabled={Boolean(busy)}>编辑</Btn>
+          </Button>
+          <Button onClick={onEdit} disabled={Boolean(busy)} variant="ghost">编辑</Button>
           {!item.is_default && (
-            <Btn onClick={onDefault} disabled={Boolean(busy) || !item.enabled}>设为默认</Btn>
+            <Button onClick={onDefault} disabled={Boolean(busy) || !item.enabled}>设为默认</Button>
           )}
-          <Btn onClick={onDelete} disabled={Boolean(busy)} danger>删除</Btn>
+          <Button onClick={onDelete} disabled={Boolean(busy)} variant="danger">删除</Button>
         </div>
       </div>
-      <details style={{ marginTop: 8 }}>
+      <details>
         <summary>模型目录（{item.models.length}）</summary>
-        <div style={{ marginTop: 6, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap' }}>
+        <div className="code-block">
           {item.models.join('\n')}
         </div>
       </details>
       {report && (
-        <p style={{ color: '#166534', marginBottom: 0 }}>
+        <InlineNotice tone="success">
           最近测试成功：{report.latency_ms} ms，发现 {report.models.length} 个模型
-        </p>
+        </InlineNotice>
       )}
     </article>
   );
@@ -198,45 +210,45 @@ function UpstreamForm({ form, setForm, editing }) {
     : editing ? '新 API Key' : 'API Key';
   return (
     <div>
-      <Field label="连接 ID">
+      <FormField label="连接 ID">
         <input value={form.id} disabled={Boolean(editing)} onChange={(e) => set('id', e.target.value)} />
-      </Field>
-      <Field label="显示名称">
+      </FormField>
+      <FormField label="显示名称">
         <input value={form.name} onChange={(e) => set('name', e.target.value)} />
-      </Field>
-      <Field label="协议类型">
+      </FormField>
+      <FormField label="协议类型">
         <select value={form.kind} onChange={(e) => set('kind', e.target.value)}>
           <option value="openai_compatible">OpenAI Compatible</option>
           <option value="anthropic">Anthropic</option>
         </select>
-      </Field>
-      <Field label="Base URL">
-        <input style={{ width: 420 }} value={form.base_url} onChange={(e) => set('base_url', e.target.value)} />
-      </Field>
-      <Field label="默认模型">
-        <input style={{ width: 300 }} value={form.default_model} onChange={(e) => set('default_model', e.target.value)} />
-      </Field>
-      <Field label="凭据来源">
+      </FormField>
+      <FormField label="Base URL">
+        <input className="input-wide" value={form.base_url} onChange={(e) => set('base_url', e.target.value)} />
+      </FormField>
+      <FormField label="默认模型">
+        <input className="input-md" value={form.default_model} onChange={(e) => set('default_model', e.target.value)} />
+      </FormField>
+      <FormField label="凭据来源">
         <select value={form.credential_source} onChange={(e) => set('credential_source', e.target.value)}>
           <option value="environment">环境变量</option>
           <option value="managed">托管 API Key</option>
         </select>
-      </Field>
-      <Field label={credentialLabel}>
+      </FormField>
+      <FormField label={credentialLabel}>
         <input
           type={form.credential_source === 'managed' ? 'password' : 'text'}
-          style={{ width: 300 }}
+          className="input-md"
           value={form.credential_value}
           placeholder={editing && form.credential_source === 'managed' ? '留空则保留现有 Key' : ''}
           onChange={(e) => set('credential_value', e.target.value)}
         />
-      </Field>
-      <Field label="启用">
+      </FormField>
+      <FormField label="启用">
         <input type="checkbox" checked={form.enabled} onChange={(e) => set('enabled', e.target.checked)} />
-      </Field>
-      <Field label="设为默认">
+      </FormField>
+      <FormField label="设为默认">
         <input type="checkbox" checked={form.make_default} onChange={(e) => set('make_default', e.target.checked)} />
-      </Field>
+      </FormField>
     </div>
   );
 }

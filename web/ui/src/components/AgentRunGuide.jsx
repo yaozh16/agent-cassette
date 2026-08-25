@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import { Btn } from '../ui';
+import Button from './primitives/Button';
+import CodeBlock from './primitives/CodeBlock';
+import { InlineNotice } from './primitives/Status';
 
 const shellQuote = (value) => `'${String(value).replaceAll("'", `'"'"'`)}'`;
 
@@ -17,12 +19,15 @@ const endpointPath = ({ endpoint, groupId, mode, screenplayId }) => {
 
 const commandFor = ({ agent, apiBase, model, prompt }) => {
   if (agent === 'xiaoo') {
+    // Xiaoo 会优先把 api-base 原值当作完整聊天端点请求；直接给出
+    // /chat/completions 可避免先请求 /v1 得到 404 后的连接回退问题。
+    const chatEndpoint = `${apiBase.replace(/\/$/, '')}/chat/completions`;
     return [
       'xiaoo --cli run',
       '--provider openai',
       `--model ${shellQuote(model)}`,
       '--api-key agent-cassette-local',
-      `--api-base ${shellQuote(apiBase)}`,
+      `--api-base ${shellQuote(chatEndpoint)}`,
       `--prompt ${shellQuote(prompt)}`,
     ].join(' ');
   }
@@ -67,26 +72,12 @@ function CommandCard({ agent, command }) {
   };
 
   return (
-    <div style={{ marginTop: 10 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+    <div className="command-card">
+      <div className="command-card__header">
         <b>{agent === 'xiaoo' ? 'Xiaoo' : 'OpenCode'}</b>
-        <Btn onClick={copy}>{copied ? '已复制' : '复制命令'}</Btn>
+        <Button onClick={copy} variant="ghost">{copied ? '已复制' : '复制命令'}</Button>
       </div>
-      <pre
-        style={{
-          background: '#0f172a',
-          color: '#e2e8f0',
-          borderRadius: 6,
-          padding: 10,
-          overflowX: 'auto',
-          whiteSpace: 'pre-wrap',
-          overflowWrap: 'anywhere',
-          fontSize: 12,
-          margin: '6px 0 0',
-        }}
-      >
-        {command}
-      </pre>
+      <CodeBlock value={command} dark />
     </div>
   );
 }
@@ -133,53 +124,44 @@ export default function AgentRunGuide({
   const modeDisabled = modeEnable[mode] === false;
 
   return (
-    <div
-      style={{
-        border: '1px solid #93c5fd',
-        borderRadius: 8,
-        padding: 12,
-        marginBottom: 14,
-        background: '#eff6ff',
-      }}
-    >
-      <div style={{ fontWeight: 700, fontSize: 16 }}>连接当前端点</div>
-      <p style={{ color: '#475569', fontSize: 13, margin: '4px 0 10px' }}>
+    <div className="run-guide">
+      <div className="run-guide__title">连接当前端点</div>
+      <p className="run-guide__description">
         在运行 AgentCassette 的主机上复制执行。命令只对当前进程生效，不会修改 Agent 配置文件。
       </p>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-        <label>
-          模式&nbsp;
+      <div className="form-grid">
+        <label className="filter-control">
+          模式
           <select value={mode} onChange={(event) => setMode(event.target.value)}>
             <option value="record">录制</option>
             <option value="replay">回放</option>
           </select>
         </label>
         {mode === 'record' && (
-          <label>
-            剧本 / session&nbsp;
+          <label className="filter-control">
+            剧本 / session
             <input value={session} onChange={(event) => setSession(event.target.value)} />
           </label>
         )}
-        <label>
-          model&nbsp;
+        <label className="filter-control">
+          model
           <input value={model} onChange={(event) => setModel(event.target.value)} />
         </label>
       </div>
-      <label style={{ display: 'block', marginTop: 8 }}>
+      <label className="filter-control command-card">
         prompt
         <input
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
-          style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 4 }}
         />
       </label>
-      <div style={{ color: '#475569', fontSize: 12, marginTop: 8 }}>
+      <div className="run-guide__endpoint">
         OpenAI-compatible base URL：<code>{apiBase || '正在发现核心服务…'}</code>
       </div>
       {modeDisabled && (
-        <div style={{ color: '#b45309', fontSize: 13, marginTop: 8 }}>
+        <InlineNotice tone="warning">
           当前 Group 尚未启用 {mode} 模式，请先在下方启用并保存。
-        </div>
+        </InlineNotice>
       )}
       {commands && (
         <>

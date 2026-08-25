@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { Btn, Code } from '../ui';
+import Button from './primitives/Button';
+import CodeBlock from './primitives/CodeBlock';
+
+const HOOK_OPERATION_KINDS = [
+  { value: 'cli_execute', label: 'CLI 命令执行' },
+];
 
 const newEntry = () => ({
   next_n_steps: '1',
@@ -108,33 +113,30 @@ export default function HookPlanEditor({ screenplayId, onError }) {
   };
 
   return (
-    <div style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: 12, marginTop: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <div className="hook-editor">
+      <div className="hook-editor__header">
         <div>
           <b>Hook 计划：{screenplayId}</b>
-          <span style={{ color: '#64748B', marginLeft: 10 }}>
+          <span className="muted small">
             当前录制 step：{published?.current_step ?? '加载中…'}
           </span>
         </div>
-        <div>
-          <Btn onClick={() => setEntries((current) => [...current, newEntry()])} disabled={busy}>
+        <div className="action-group">
+          <Button onClick={() => setEntries((current) => [...current, newEntry()])} disabled={busy}>
             添加操作
-          </Btn>
-          <Btn onClick={publish} disabled={busy || entries.length === 0}>
+          </Button>
+          <Button onClick={publish} disabled={busy || entries.length === 0} variant="primary">
             {busy ? '处理中…' : 'Ready：发布完整计划'}
-          </Btn>
-          <Btn onClick={clear} disabled={busy} danger>清空计划</Btn>
+          </Button>
+          <Button onClick={clear} disabled={busy} variant="danger">清空计划</Button>
         </div>
       </div>
-      <p style={{ color: '#64748B', fontSize: 13 }}>
+      <p className="small">
         Next n step 以点击 Ready 时的当前 step 为基准；目标请求到达前先执行 Hook，完成后才转发并开始录制上游耗时。
       </p>
       {entries.map((entry, index) => (
-        <div
-          key={index}
-          style={{ background: '#f8fafc', borderRadius: 6, padding: 10, marginBottom: 8 }}
-        >
-          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div key={index} className="hook-editor__entry">
+          <div className="hook-editor__row">
             <b>#{index + 1}</b>
             <label>
               Next n step{' '}
@@ -143,52 +145,55 @@ export default function HookPlanEditor({ screenplayId, onError }) {
                 min="1"
                 value={entry.next_n_steps}
                 onChange={(event) => updateEntry(index, 'next_n_steps', event.target.value)}
-                style={{ width: 80 }}
+                className="input-xs"
               />
             </label>
             <label>
               kind{' '}
-              <input
+              <select
                 value={entry.kind}
                 onChange={(event) => updateEntry(index, 'kind', event.target.value)}
-                style={{ width: 150 }}
-              />
+                className="input-sm"
+              >
+                {HOOK_OPERATION_KINDS.map((kind) => (
+                  <option key={kind.value} value={kind.value}>{kind.label}</option>
+                ))}
+              </select>
             </label>
             <label>
               version{' '}
-              <input
-                type="number"
-                min="1"
+              <select
                 value={entry.version}
                 onChange={(event) => updateEntry(index, 'version', event.target.value)}
-                style={{ width: 60 }}
-              />
+                className="input-xs"
+              >
+                <option value="1">v1</option>
+              </select>
             </label>
-            <Btn
+            <Button
               onClick={() => setEntries((current) => current.filter((_, i) => i !== index))}
               disabled={busy}
-              danger
+              variant="danger"
             >
               移除
-            </Btn>
+            </Button>
           </div>
-          <label style={{ display: 'block', marginTop: 8 }}>
+          <label className="filter-control command-card">
             payload JSON
             <textarea
               rows={4}
               value={entry.payload}
               onChange={(event) => updateEntry(index, 'payload', event.target.value)}
-              style={{ display: 'block', width: '100%', fontFamily: 'monospace', fontSize: 12 }}
             />
           </label>
         </div>
       ))}
       {published && (
-        <details>
-          <summary style={{ cursor: 'pointer' }}>
+        <details className="schema-group">
+          <summary>
             已发布计划（绝对 target step，共 {published.entries.length} 项）
           </summary>
-          <Code value={published} maxHeight={240} />
+          <CodeBlock value={published} maxHeight={240} />
         </details>
       )}
     </div>

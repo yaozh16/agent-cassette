@@ -1,36 +1,5 @@
 import { effective, humanize } from '../schema';
-
-const inputStyle = {
-  padding: '4px 8px',
-  borderRadius: 6,
-  border: '1px solid #cbd5e1',
-  minWidth: 220,
-};
-
-const nestedStyle = {
-  border: '1px solid #e2e8f0',
-  borderRadius: 8,
-  padding: '10px 12px',
-  margin: '8px 0',
-  background: '#f8fafc',
-};
-
-function Field({ label, desc, required, children }) {
-  return (
-    <label style={{ display: 'block', margin: '6px 0' }}>
-      <span style={{ display: 'inline-block', width: 180, verticalAlign: 'top' }} title={desc}>
-        {label}
-        {required ? ' *' : ''}
-      </span>
-      {children}
-      {desc && (
-        <span style={{ color: '#64748B', fontSize: 12, display: 'block', marginLeft: 184 }}>
-          {desc}
-        </span>
-      )}
-    </label>
-  );
-}
+import FormField from './primitives/FormField';
 
 function ArrayEditor({ schema, root, value, onChange }) {
   const items = effective(schema.items, root);
@@ -38,7 +7,7 @@ function ArrayEditor({ schema, root, value, onChange }) {
   if (items.enum || items.type === 'string') {
     return (
       <input
-        style={inputStyle}
+        className="schema-input"
         value={vals.join(', ')}
         onChange={(e) =>
           onChange(
@@ -53,7 +22,7 @@ function ArrayEditor({ schema, root, value, onChange }) {
   }
   return (
     <textarea
-      style={{ ...inputStyle, minHeight: 60 }}
+      className="schema-input"
       value={JSON.stringify(vals, null, 2)}
       onChange={(e) => {
         try {
@@ -71,7 +40,7 @@ function ScalarField({ schema, value, onChange, required }) {
     const v = value ?? schema.default ?? '';
     return (
       <select
-        style={inputStyle}
+        className="schema-input"
         value={v}
         onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
       >
@@ -94,7 +63,7 @@ function ScalarField({ schema, value, onChange, required }) {
       return (
         <input
           type="number"
-          style={inputStyle}
+          className="schema-input"
           value={value ?? schema.default ?? 0}
           onChange={(e) => onChange(Number(e.target.value))}
         />
@@ -102,7 +71,7 @@ function ScalarField({ schema, value, onChange, required }) {
     default:
       return (
         <input
-          style={inputStyle}
+          className="schema-input"
           value={value ?? ''}
           placeholder={schema.default != null ? String(schema.default) : ''}
           onChange={(e) => {
@@ -133,8 +102,8 @@ function ObjectFields({ schema, root, value, onChange }) {
         };
         if (eff.properties) {
           return (
-            <details key={key} style={nestedStyle}>
-              <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+            <details key={key} className="schema-group">
+              <summary>
                 {label}
                 {isRequired ? ' *' : ''}
               </summary>
@@ -144,15 +113,15 @@ function ObjectFields({ schema, root, value, onChange }) {
         }
         if (eff.type === 'array') {
           return (
-            <Field key={key} label={label} desc={desc} required={isRequired}>
+            <FormField key={key} label={label} description={desc} required={isRequired}>
               <ArrayEditor schema={eff} root={root} value={obj[key]} onChange={set} />
-            </Field>
+            </FormField>
           );
         }
         return (
-          <Field key={key} label={label} desc={desc} required={isRequired}>
+          <FormField key={key} label={label} description={desc} required={isRequired}>
             <ScalarField schema={eff} value={obj[key]} onChange={set} required={isRequired} />
-          </Field>
+          </FormField>
         );
       })}
     </div>
