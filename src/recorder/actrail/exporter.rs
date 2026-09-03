@@ -19,7 +19,7 @@ impl ActrailExporter {
         }
     }
 
-    pub fn export(&self, request_raw: Option<&LlmRequest>) {
+    pub fn export(&self, request_raw: Option<&LlmRequest>, session_id: &str) {
         if !self.config.enabled {
             return;
         }
@@ -32,6 +32,9 @@ impl ActrailExporter {
         let endpoint_key = self.config.endpoint_key.clone();
         let agent_key = self.config.agent_key.clone();
         let model_deployment_key = self.config.model_deployment_key.clone();
+        let session_header = (self.config.session_source == "recorder"
+            && !session_id.trim().is_empty())
+        .then(|| session_id.to_owned());
         let source = self.config.source.clone();
         let body = match serde_json::to_vec(payload) {
             Ok(body) => body,
@@ -51,6 +54,9 @@ impl ActrailExporter {
             }
             if let Some(model) = model_deployment_key {
                 request = request.header("x-actrail-model-deployment-key", model);
+            }
+            if let Some(session) = session_header {
+                request = request.header("x-actrail-session-key", session);
             }
             match request.body(body).send().await {
                 Ok(response) => {

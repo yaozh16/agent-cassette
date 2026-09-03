@@ -1,5 +1,8 @@
 use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::sync::{Arc, RwLock};
+use std::thread;
 
 use agent_cassette::common::contracts::protocol::{
     ChatMessage, LlmRequest, ToolCall, ToolFunction,
@@ -8,6 +11,7 @@ use agent_cassette::common::contracts::request::NormalizedRequest;
 use agent_cassette::control::runtime::policy::{Mode, RuntimePolicy};
 use agent_cassette::control::script::{create_script_control, ScriptControlConfig};
 use agent_cassette::gateway::router::{BackendContext, LlmBackend, ShapeOverrides};
+use agent_cassette::recorder::actrail::ActrailConfig;
 use agent_cassette::recorder::create_recorder;
 use agent_cassette::recorder::session::config::SessionConfig;
 use agent_cassette::recorder::session::{ChunkRecord, Trajectory};
@@ -620,4 +624,105 @@ async fn request_raw_retention_is_opt_in() {
 
     assert!(record_once(false).await.is_none());
     assert!(record_once(true).await.is_some());
+}
+
+/// recorder.actrail.session_source=recorder 时，直推请求应携带 X-Actrail-Session-Key。
+#[tokio::test]
+async fn actrail_export_forwards_recorder_session_header() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub receiver");
+    let addr = listener.local_addr().expect("stub address");
+    let handle = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept export request");
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 1024];
+        while !buf.windows(4).any(|window| window == b"\r\n\r\n") {
+            let read = stream.read(&mut chunk).expect("read request headers");
+            if read == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..read]);
+        }
+        let headers = String::from_utf8_lossy(&buf).into_owned();
+        let _ = stream.write_all(b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n");
+        headers
+    });
+
+    let work = temp_dir("actrail-session");
+    let scripts = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let cfg = parse_config(&base_toml(
+        free_port(),
+        scripts.to_str().unwrap(),
+        telemetry_path.to_str().unwrap(),
+        "direct",
+        work.join("control-state.json").to_str().unwrap(),
+    ));
+    let recorder_cfg = RecorderConfig {
+        session: SessionConfig {
+            retain_request_raw: true,
+        },
+        actrail: ActrailConfig {
+            enabled: true,
+            receiver_url: format!("http://{addr}"),
+            endpoint_key: "primary".to_string(),
+            session_source: "recorder".to_string(),
+            ..Default::default()
+        },
+        ..cfg.recorder.clone()
+    };
+    let telemetry = start_telemetry(&cfg.telemetry).unwrap();
+    let sink = telemetry.sink();
+    let store = create_store(&cfg.script_store).unwrap();
+    let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
+        Arc::new(RwLock::new(HashMap::new()));
+    let recorder = create_recorder(&recorder_cfg, store.clone(), sink, group_stores, sinks)
+        .unwrap()
+        .recording();
+    let raw = LlmRequest {
+        model: "GLM-5.2".to_string(),
+        messages: vec![ChatMessage {
+            role: "user".to_string(),
+            content: Some("hello".to_string()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    recorder
+        .record_trajectory(Trajectory {
+            session_id: "client-session-9".to_string(),
+            group: String::new(),
+            provider: "dashscope".to_string(),
+            model: "GLM-5.2".to_string(),
+            request: NormalizedRequest {
+                model: "GLM-5.2".to_string(),
+                role_seq: vec!["user".to_string()],
+                content_sig: "hello".to_string(),
+                has_tools: false,
+            },
+            chunks: vec![ChunkRecord {
+                delta: "hi".to_string(),
+                ts_ms: 10,
+                tool_calls: vec![],
+            }],
+            ttft_ms: 10,
+            tpot_ms: None,
+            output_tokens: Some(1),
+            output_duration_us: Some(0),
+            finish_reason: Some("stop".to_string()),
+            hook_operation: None,
+            request_raw: Some(raw),
+        })
+        .await
+        .unwrap();
+
+    // 让导出的异步 POST 有机会发出，再回收接收线程。
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let headers = handle.join().expect("stub receiver finished");
+    let lower = headers.to_lowercase();
+    assert!(
+        lower.contains("x-actrail-session-key: client-session-9"),
+        "headers={headers}"
+    );
 }

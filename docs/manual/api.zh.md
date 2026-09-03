@@ -193,6 +193,7 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 默认服务不持久化完整请求快照；旧版 `meta.json` 中遗留的 `request_raw` 字段会在读取时忽略，并在下一次写入元数据时移除。
 开启 `recorder.session.retain_request_raw` 后，每次录制会把触发剧本的原始 LLM 请求写入 meta 的 `request_raw` 字段（同 session 多次录制保留首个请求）。
 开启 `recorder.actrail.enabled` 后，每次录制成功会把原始请求以 `X-Actrail-*` 元数据 POST 到配置的 actrail-kv receiver（`POST /requests`），用于 actrail-kv 的 KV 结构诊断。
+当 `recorder.actrail.session_source = "recorder"` 时，直推请求额外携带 `X-Actrail-Session-Key`，其值为本次录制 session id（客户端发送 `x-session-id` 时即客户端会话；否则为 agent-cassette 生成的 UUID）。
 
 `v1.nodes.jsonl` 每行一个节点（追加录制时直接 append 一行）：
 

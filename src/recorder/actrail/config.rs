@@ -23,9 +23,14 @@ pub struct ActrailConfig {
     pub agent_key: Option<String>,
     #[serde(default)]
     pub model_deployment_key: Option<String>,
+    /// 会话来源：none=不发；recorder=发送当前录制 session id（客户端 x-session-id 优先）。
+    #[serde(default = "default_session_source")]
+    pub session_source: String,
     #[serde(default = "default_source")]
     pub source: String,
 }
+
+const DEFAULT_SESSION_SOURCE: &str = "none";
 
 impl Default for ActrailConfig {
     fn default() -> Self {
@@ -35,6 +40,7 @@ impl Default for ActrailConfig {
             endpoint_key: default_endpoint_key(),
             agent_key: None,
             model_deployment_key: None,
+            session_source: default_session_source(),
             source: default_source(),
         }
     }
@@ -50,6 +56,11 @@ impl ActrailConfig {
                 "recorder.actrail.enabled requires receiver_url and endpoint_key".into(),
             ));
         }
+        if !matches!(self.session_source.as_str(), "none" | "recorder") {
+            return Err(Error::Invalid(
+                "recorder.actrail.session_source must be none or recorder".into(),
+            ));
+        }
         Ok(())
     }
 }
@@ -60,4 +71,8 @@ fn default_endpoint_key() -> String {
 
 fn default_source() -> String {
     DEFAULT_SOURCE.to_owned()
+}
+
+fn default_session_source() -> String {
+    DEFAULT_SESSION_SOURCE.to_owned()
 }

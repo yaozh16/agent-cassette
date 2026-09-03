@@ -62,6 +62,7 @@
 | `recorder.actrail.endpoint_key` | `string` | `"llm-primary"` | 写入 `X-Actrail-Endpoint-Key` 的逻辑路由标识。 |
 | `recorder.actrail.agent_key` | `string` | `-` | 可选 `X-Actrail-Agent-Key`。 |
 | `recorder.actrail.model_deployment_key` | `string` | `-` | 可选 `X-Actrail-Model-Deployment-Key`。 |
+| `recorder.actrail.session_source` | `string` | `"none"` | 会话来源：`none`=不发；`recorder`=发送录制 session id（客户端 `x-session-id` 优先）为 `X-Actrail-Session-Key`。 |
 | `recorder.actrail.source` | `string` | `"agent-cassette"` | 写入 `X-Actrail-Source` 的采集来源标识。 |
 | `recorder.telemetry` | `object` | `{}` | 录制打点参数（当前无配置项）。 |
 | `recorder.trim.allow_tools` | `array` | `[]` |  |

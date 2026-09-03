@@ -85,6 +85,9 @@ endpoint_key = "llm-primary"
 # actrail-kv-receiver 的 base URL，例如 http://127.0.0.1:8089。
 # default: ""
 receiver_url = ""
+# 会话来源：none=不发；recorder=发送当前录制 session id（客户端 x-session-id 优先）。
+# default: "none"
+session_source = "none"
 # default: "agent-cassette"
 source = "agent-cassette"
 

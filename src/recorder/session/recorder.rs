@@ -154,7 +154,8 @@ impl SessionRecorder {
                 }
             }
         }
-        self.actrail.export(traj.request_raw.as_ref());
+        self.actrail
+            .export(traj.request_raw.as_ref(), &traj.session_id);
         Ok(script)
     }
 }
