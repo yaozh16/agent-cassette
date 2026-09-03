@@ -172,6 +172,7 @@ pub fn sample_script() -> Script {
             hook: None,
             weight: 1.0,
         }],
+        request_raw: None,
     }
 }
 

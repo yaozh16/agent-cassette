@@ -56,7 +56,13 @@
 | `recorder.hook.execution.cli.enabled` | `boolean` | `true` |  |
 | `recorder.hook.execution.cli.timeout_ms` | `integer` | `30000` |  |
 | `recorder.hook.store.path` | `string` | `"data/hook-plans.json"` |  |
-| `recorder.session` | `object` | `{}` | 会话录制参数（当前无配置项）。 |
+| `recorder.session.retain_request_raw` | `boolean` | `false` | 是否在剧本 meta 中保留原始 LLM 请求；默认关闭（与新版一致），开启后供 actrail-kv 等外部链路消费。 |
+| `recorder.actrail.enabled` | `boolean` | `false` | 录制成功后是否把原始请求直推 actrail-kv receiver。 |
+| `recorder.actrail.receiver_url` | `string` | `""` | actrail-kv-receiver base URL；启用时必须填写。 |
+| `recorder.actrail.endpoint_key` | `string` | `"llm-primary"` | 写入 `X-Actrail-Endpoint-Key` 的逻辑路由标识。 |
+| `recorder.actrail.agent_key` | `string` | `-` | 可选 `X-Actrail-Agent-Key`。 |
+| `recorder.actrail.model_deployment_key` | `string` | `-` | 可选 `X-Actrail-Model-Deployment-Key`。 |
+| `recorder.actrail.source` | `string` | `"agent-cassette"` | 写入 `X-Actrail-Source` 的采集来源标识。 |
 | `recorder.telemetry` | `object` | `{}` | 录制打点参数（当前无配置项）。 |
 | `recorder.trim.allow_tools` | `array` | `[]` |  |
 | `recorder.version` | `object` | `{}` | 剧本版本管理参数（当前无配置项）。 |

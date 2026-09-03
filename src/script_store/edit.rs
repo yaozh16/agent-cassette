@@ -37,6 +37,9 @@ pub(crate) fn merge_recording(mut current: Script, incoming: &Script) -> Script 
             current.nodes.push(node.clone());
         }
     }
+    if current.request_raw.is_none() {
+        current.request_raw = incoming.request_raw.clone();
+    }
     current
 }
 

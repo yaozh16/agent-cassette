@@ -2,13 +2,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::common::contracts::hook::HookOperation;
-use crate::common::contracts::protocol::ToolCall;
+use crate::common::contracts::protocol::{LlmRequest, ToolCall};
 use crate::common::contracts::request::NormalizedRequest;
 use crate::common::contracts::script::Script;
 use crate::common::helpers::error::{Error, Result};
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::script_store::{ScriptStore, ScriptUpdateSink};
 
+use super::super::actrail::ActrailExporter;
 use super::super::builder::ScriptBuilder;
 use super::super::config::RecorderConfig;
 use super::super::format::ProviderFormatter;
@@ -34,6 +35,8 @@ pub struct Trajectory {
     pub provider: String,
     pub model: String,
     pub request: NormalizedRequest,
+    /// 原始 LLM 请求（该轨迹对应的客户端请求），供 actrail-kv 采集。
+    pub request_raw: Option<LlmRequest>,
     pub chunks: Vec<ChunkRecord>,
     pub ttft_ms: u32,
     pub tpot_ms: Option<f64>,
@@ -51,6 +54,8 @@ pub struct SessionRecorder {
     telemetry: RecorderTelemetry,
     group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>>,
     sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
+    actrail: ActrailExporter,
+    retain_request_raw: bool,
     /// per-session 互斥：稳定同 session 录制顺序；仓库 merge 事务负责防止并发写丢节点。
     session_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
 }
@@ -71,6 +76,8 @@ impl SessionRecorder {
             telemetry: RecorderTelemetry::new(sink),
             group_stores,
             sinks,
+            actrail: ActrailExporter::new(cfg.actrail.clone()),
+            retain_request_raw: cfg.session.retain_request_raw,
             session_locks: Arc::new(Mutex::new(HashMap::new())),
         }))
     }
@@ -78,6 +85,9 @@ impl SessionRecorder {
     async fn record(&self, traj: Trajectory) -> Result<Script> {
         let group = traj.group.clone();
         let mut script = self.builder.build(&traj)?;
+        if !self.retain_request_raw {
+            script.request_raw = None;
+        }
         script = self.trimmer.trim(script)?;
         script = self.formatter.format(script)?;
         let id = script.meta.id.clone();
@@ -144,6 +154,7 @@ impl SessionRecorder {
                 }
             }
         }
+        self.actrail.export(traj.request_raw.as_ref());
         Ok(script)
     }
 }

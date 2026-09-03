@@ -36,6 +36,7 @@ fn prefix_script(id: &str, created_at_us: u64, delta: &str, weight: f32) -> Scri
             hook: None,
             weight,
         }],
+        request_raw: None,
     }
 }
 

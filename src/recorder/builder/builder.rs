@@ -69,6 +69,7 @@ impl ScriptBuilder {
                 hook: traj.hook_operation.clone().map(RequestHookMapping),
                 weight: 1.0,
             }],
+            request_raw: traj.request_raw.clone(),
         })
     }
 }

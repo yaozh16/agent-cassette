@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::common::contracts::protocol::LlmRequest;
+
 use super::node::ScriptNode;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,4 +27,7 @@ pub struct ScriptMeta {
 pub struct Script {
     pub meta: ScriptMeta,
     pub nodes: Vec<ScriptNode>,
+    /// 触发该剧本录制的首个原始 LLM 请求；旧版字段在读取时保留，供外部采集链路消费。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_raw: Option<LlmRequest>,
 }

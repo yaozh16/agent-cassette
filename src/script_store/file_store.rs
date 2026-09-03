@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use serde::{Deserialize, Serialize};
 
+use crate::common::contracts::protocol::LlmRequest;
 use crate::common::contracts::script::{Script, ScriptMeta, ScriptNode};
 use crate::common::helpers::error::{Error, Result};
 
@@ -20,6 +21,9 @@ struct MetaEnvelope {
     meta: ScriptMeta,
     #[serde(default)]
     revision: u64,
+    /// 保留触发录制的原始 LLM 请求，供 actrail-kv 等外部采集链路消费。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    request_raw: Option<LlmRequest>,
 }
 
 pub struct FileScriptStore {
@@ -80,7 +84,12 @@ impl FileScriptStore {
             .unwrap_or(1)
     }
 
-    fn write_meta(&self, meta: &ScriptMeta, revision: u64) -> Result<()> {
+    fn write_meta(
+        &self,
+        meta: &ScriptMeta,
+        revision: u64,
+        request_raw: Option<&LlmRequest>,
+    ) -> Result<()> {
         let path = self.meta_path(&meta.id, meta.version);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -88,6 +97,7 @@ impl FileScriptStore {
         let envelope = MetaEnvelope {
             meta: meta.clone(),
             revision,
+            request_raw: request_raw.cloned(),
         };
         let data = serde_json::to_vec_pretty(&envelope)?;
         let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
@@ -231,7 +241,7 @@ impl FileScriptStore {
         script.meta.node_count = script.nodes.len();
         let storage_revision = self.next_storage_revision(&script.meta.id, script.meta.version);
         self.write_nodes(&script.meta.id, script.meta.version, &script.nodes)?;
-        self.write_meta(&script.meta, storage_revision)?;
+        self.write_meta(&script.meta, storage_revision, script.request_raw.as_ref())?;
         if bump {
             self.revision.fetch_add(1, Ordering::Relaxed);
         }
@@ -272,6 +282,7 @@ impl ScriptStore for FileScriptStore {
                     Script {
                         meta: envelope.meta,
                         nodes,
+                        request_raw: envelope.request_raw.clone(),
                     },
                     incoming,
                 )
@@ -313,7 +324,7 @@ impl ScriptStore for FileScriptStore {
         } else {
             self.append_nodes(id, script.meta.version, &fresh)?;
             let storage_revision = self.next_storage_revision(id, script.meta.version);
-            self.write_meta(&script.meta, storage_revision)?;
+            self.write_meta(&script.meta, storage_revision, script.request_raw.as_ref())?;
             self.index
                 .write()
                 .map_err(lock_err)?
@@ -342,6 +353,7 @@ impl ScriptStore for FileScriptStore {
         Ok(Script {
             meta: envelope.meta,
             nodes,
+            request_raw: envelope.request_raw.clone(),
         })
     }
 
@@ -365,6 +377,7 @@ impl ScriptStore for FileScriptStore {
         Ok(Script {
             meta: envelope.meta,
             nodes,
+            request_raw: envelope.request_raw.clone(),
         })
     }
 
@@ -380,6 +393,7 @@ impl ScriptStore for FileScriptStore {
             script: Script {
                 meta: envelope.meta,
                 nodes,
+                request_raw: envelope.request_raw.clone(),
             },
             revision: envelope.revision,
         })
@@ -422,6 +436,7 @@ impl ScriptStore for FileScriptStore {
             script: Script {
                 meta: envelope.meta,
                 nodes,
+                request_raw: envelope.request_raw.clone(),
             },
             revision: envelope.revision,
         })

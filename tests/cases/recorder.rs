@@ -9,6 +9,7 @@ use agent_cassette::control::runtime::policy::{Mode, RuntimePolicy};
 use agent_cassette::control::script::{create_script_control, ScriptControlConfig};
 use agent_cassette::gateway::router::{BackendContext, LlmBackend, ShapeOverrides};
 use agent_cassette::recorder::create_recorder;
+use agent_cassette::recorder::session::config::SessionConfig;
 use agent_cassette::recorder::session::{ChunkRecord, Trajectory};
 use agent_cassette::recorder::trim::config::TrimConfig;
 use agent_cassette::recorder::{RecorderConfig, SessionRecording};
@@ -99,6 +100,7 @@ async fn recorder_produces_versioned_script() {
         output_duration_us: Some(20_000),
         finish_reason: Some("stop".to_string()),
         hook_operation: None,
+        request_raw: None,
     };
 
     let first = recorder.record_trajectory(traj.clone()).await.unwrap();
@@ -218,6 +220,7 @@ async fn group_recording_syncs_to_global() {
         output_duration_us: Some(0),
         finish_reason: Some("stop".to_string()),
         hook_operation: None,
+        request_raw: None,
     };
 
     recorder.record_trajectory(traj.clone()).await.unwrap();
@@ -305,6 +308,7 @@ async fn session_script_appends_nodes_live() {
         output_duration_us: Some(0),
         finish_reason: Some("stop".to_string()),
         hook_operation: None,
+        request_raw: None,
     };
 
     let replay_backend: Arc<dyn LlmBackend> = replay;
@@ -404,6 +408,7 @@ async fn concurrent_same_session_record_keeps_all_nodes() {
                 output_duration_us: Some(0),
                 finish_reason: Some("stop".to_string()),
                 hook_operation: None,
+                request_raw: None,
             };
             tokio::spawn(async move {
                 recorder.record_trajectory(traj).await.unwrap();
@@ -524,6 +529,7 @@ async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
         output_duration_us: Some(20_000),
         finish_reason: Some("tool_calls".to_string()),
         hook_operation: None,
+        request_raw: None,
     };
 
     recorder.record_trajectory(traj).await.unwrap();
@@ -538,4 +544,80 @@ async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
     assert_eq!(chunks[1].tool_calls[0].function.arguments, "ls -la");
     assert_eq!(chunks[2].tool_calls.len(), 1);
     assert_eq!(chunks[2].tool_calls[0].function.arguments, " && pwd");
+}
+
+/// request_raw 默认不保留；开启 `recorder.session.retain_request_raw` 后才写入 meta。
+#[tokio::test]
+async fn request_raw_retention_is_opt_in() {
+    async fn record_once(retain: bool) -> Option<LlmRequest> {
+        let work = temp_dir(if retain { "retain-on" } else { "retain-off" });
+        let scripts = work.join("scripts");
+        let telemetry_path = work.join("telemetry.ndjson");
+        let cfg = parse_config(&base_toml(
+            free_port(),
+            scripts.to_str().unwrap(),
+            telemetry_path.to_str().unwrap(),
+            "direct",
+            work.join("control-state.json").to_str().unwrap(),
+        ));
+        let recorder_cfg = RecorderConfig {
+            session: SessionConfig {
+                retain_request_raw: retain,
+            },
+            ..cfg.recorder.clone()
+        };
+        let telemetry = start_telemetry(&cfg.telemetry).unwrap();
+        let sink = telemetry.sink();
+        let store = create_store(&cfg.script_store).unwrap();
+        let group_stores: Arc<RwLock<HashMap<String, Arc<dyn ScriptStore>>>> =
+            Arc::new(RwLock::new(HashMap::new()));
+        let sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>> =
+            Arc::new(RwLock::new(HashMap::new()));
+        let recorder = create_recorder(&recorder_cfg, store.clone(), sink, group_stores, sinks)
+            .unwrap()
+            .recording();
+        let raw = LlmRequest {
+            model: "GLM-5.2".to_string(),
+            messages: vec![ChatMessage {
+                role: "user".to_string(),
+                content: Some("hello".to_string()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        recorder
+            .record_trajectory(Trajectory {
+                session_id: "retain-session".to_string(),
+                group: String::new(),
+                provider: "dashscope".to_string(),
+                model: "GLM-5.2".to_string(),
+                request: NormalizedRequest {
+                    model: "GLM-5.2".to_string(),
+                    role_seq: vec!["user".to_string()],
+                    content_sig: "hello".to_string(),
+                    has_tools: false,
+                },
+                chunks: vec![ChunkRecord {
+                    delta: "hi".to_string(),
+                    ts_ms: 10,
+                    tool_calls: vec![],
+                }],
+                ttft_ms: 10,
+                tpot_ms: None,
+                output_tokens: Some(1),
+                output_duration_us: Some(0),
+                finish_reason: Some("stop".to_string()),
+                hook_operation: None,
+                request_raw: Some(raw.clone()),
+            })
+            .await
+            .unwrap();
+        store
+            .get_script("retain-session", None)
+            .unwrap()
+            .request_raw
+    }
+
+    assert!(record_once(false).await.is_none());
+    assert!(record_once(true).await.is_some());
 }

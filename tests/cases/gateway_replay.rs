@@ -87,6 +87,7 @@ async fn recorded_shaping_drift_is_small() {
             hook: None,
             weight: 1.0,
         }],
+        request_raw: None,
     };
     let base = start_gateway(&scripts, &telemetry_path, port, "recorded", vec![script]).await;
     let client = reqwest::Client::new();
@@ -314,6 +315,7 @@ async fn large_prefix_match_uses_index() {
             hook: None,
             weight: 1.0,
         }],
+        request_raw: None,
     };
     let base = start_gateway(&scripts, &telemetry_path, port, "direct", vec![script]).await;
     let client = reqwest::Client::new();
@@ -523,6 +525,7 @@ async fn tool_call_fragments_replay_with_null_id_name() {
             hook: None,
             weight: 1.0,
         }],
+        request_raw: None,
     };
     let base = start_gateway(&scripts, &telemetry_path, port, "direct", vec![script]).await;
     let client = reqwest::Client::new();

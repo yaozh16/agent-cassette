@@ -1,3 +1,4 @@
+pub mod actrail;
 pub mod builder;
 pub mod config;
 mod factory;

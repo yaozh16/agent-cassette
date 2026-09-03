@@ -75,6 +75,19 @@ provider = "CHANGE_ME"
 #   provider = "openai"
 [recorder]
 
+[recorder.actrail]
+# agent_key: optional
+# default: false
+enabled = false
+# default: "llm-primary"
+endpoint_key = "llm-primary"
+# model_deployment_key: optional
+# actrail-kv-receiver 的 base URL，例如 http://127.0.0.1:8089。
+# default: ""
+receiver_url = ""
+# default: "agent-cassette"
+source = "agent-cassette"
+
 # [recorder.builder] 剧本构建参数（当前无配置项）。
 [recorder.format]
 # default: "openai"
@@ -96,7 +109,11 @@ timeout_ms = 30000
 # default: "data/hook-plans.json"
 path = "data/hook-plans.json"
 
-# [recorder.session] 会话录制参数（当前无配置项）。
+[recorder.session]
+# 是否在剧本 meta 中保留原始 LLM 请求；默认关闭，与新版行为一致。
+# default: false
+retain_request_raw = false
+
 # [recorder.telemetry] 录制打点参数（当前无配置项）。
 [recorder.trim]
 # default: []
@@ -227,3 +244,4 @@ buffer_capacity = 1024
 export_path = "data/telemetry.ndjson"
 # default: 50
 flush_interval_ms = 50
+

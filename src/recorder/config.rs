@@ -1,6 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::actrail::config::ActrailConfig;
 use super::builder::config::BuilderConfig;
 use super::format::config::FormatterConfig;
 use super::hook::RecorderHookConfig;
@@ -21,6 +22,8 @@ pub struct RecorderConfig {
     #[serde(default)]
     pub hook: RecorderHookConfig,
     #[serde(default)]
+    pub actrail: ActrailConfig,
+    #[serde(default)]
     pub version: VersionConfig,
     #[serde(default)]
     pub telemetry: RecorderTelemetryConfig,
@@ -36,7 +39,8 @@ impl crate::common::config::Config for RecorderConfig {
     }
 
     fn validate(&self) -> crate::common::helpers::error::Result<()> {
-        self.hook.validate()
+        self.hook.validate()?;
+        self.actrail.validate()
     }
 }
 
@@ -48,6 +52,7 @@ impl Default for RecorderConfig {
             trim: Default::default(),
             format: Default::default(),
             hook: Default::default(),
+            actrail: Default::default(),
             version: Default::default(),
             telemetry: Default::default(),
         }
