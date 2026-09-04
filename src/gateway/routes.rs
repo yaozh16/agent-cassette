@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
@@ -5,6 +6,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
+use futures::{Stream, StreamExt};
 
 use crate::common::contracts::protocol::LlmRequest;
 use crate::common::helpers::time::{Clock, SystemClock};
@@ -13,10 +15,12 @@ use super::router::{BackendContext, GroupEntry, ShapeOverrides};
 use super::{control, protocol, Gateway};
 
 const CHAT_COMPLETIONS_PATH: &str = "/v1/chat/completions";
+const MESSAGES_PATH: &str = "/v1/messages";
 
 pub(super) fn build(gateway: Arc<Gateway>) -> Router {
     Router::new()
         .route(CHAT_COMPLETIONS_PATH, post(chat_bare))
+        .route(MESSAGES_PATH, post(messages_bare))
         .route(
             &format!("/mode/{{mode}}{CHAT_COMPLETIONS_PATH}"),
             post(chat_mode),
@@ -118,6 +122,20 @@ async fn chat_bare(
     handle_chat(&gateway, &group, &mode, "", None, headers, body).await
 }
 
+async fn messages_bare(
+    State(gateway): State<Arc<Gateway>>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let group = gateway.router.default_entry();
+    let mode = group
+        .policy
+        .read()
+        .map(|policy| policy.mode.as_str().to_string())
+        .unwrap_or_else(|_| "replay".to_string());
+    handle_anthropic_messages(&gateway, &group, &mode, "", None, headers, body).await
+}
+
 async fn chat_mode(
     State(gateway): State<Arc<Gateway>>,
     Path(mode): Path<String>,
@@ -217,6 +235,146 @@ async fn handle_chat(
         Ok(stream) => protocol::sse::to_sse_response(stream.events).into_response(),
         Err(error) => stream_error(gateway, &prepared.group_label, &prepared.context, error),
     }
+}
+
+async fn handle_anthropic_messages(
+    gateway: &Arc<Gateway>,
+    group: &Arc<GroupEntry>,
+    mode: &str,
+    group_id: &str,
+    session: Option<String>,
+    headers: HeaderMap,
+    body: serde_json::Value,
+) -> Response {
+    if !group.mode_enabled(mode) {
+        return (
+            StatusCode::NOT_FOUND,
+            format!("mode {mode} disabled for group {}", group.id),
+        )
+            .into_response();
+    }
+    let stream_requested = body["stream"].as_bool().unwrap_or(false);
+    let openai_body = match protocol::anthropic::request_to_openai(&body) {
+        Ok(value) => value,
+        Err(error) => return anthropic_error(StatusCode::BAD_REQUEST, error.to_string()),
+    };
+    let prepared = match prepare_request(gateway, mode, group_id, session, &headers, &openai_body) {
+        Ok(prepared) => prepared,
+        Err(response) => return response,
+    };
+    gateway.telemetry.emit(
+        "edge.request",
+        &prepared.group_label,
+        &prepared.context.session_id,
+        &prepared.context.request_id,
+        serde_json::json!({ "mode": mode, "protocol": "anthropic-messages" }),
+    );
+    let backend = match gateway.router.backend(group, mode) {
+        Ok(backend) => backend,
+        Err(error) => return anthropic_error(StatusCode::NOT_FOUND, error.to_string()),
+    };
+    match backend
+        .stream(prepared.context.clone(), prepared.request, openai_body)
+        .await
+    {
+        Ok(stream) => anthropic_response(stream.events, stream_requested).await,
+        Err(error) => anthropic_error(StatusCode::BAD_GATEWAY, format!("upstream error: {error}")),
+    }
+}
+
+async fn anthropic_response(
+    events: futures::stream::BoxStream<
+        'static,
+        crate::common::helpers::error::Result<crate::common::contracts::protocol::SseEvent>,
+    >,
+    stream_requested: bool,
+) -> Response {
+    if stream_requested {
+        let events = anthropic_sse_from_openai(events);
+        return protocol::sse::to_sse_response(events).into_response();
+    }
+    // 非流式：收集 OpenAI SSE 后组装 Anthropic JSON message。
+    let mut builder = protocol::anthropic::AnthropicSseBuilder::new();
+    let mut stream = events;
+    let mut first_error: Option<String> = None;
+    while let Some(item) = futures::StreamExt::next(&mut stream).await {
+        match item {
+            Ok(event) => {
+                if event.data.trim() == "[DONE]" {
+                    builder.finish_events();
+                } else {
+                    builder.on_openai_data(&event.data);
+                }
+            }
+            Err(error) => {
+                first_error = Some(error.to_string());
+                break;
+            }
+        }
+    }
+    if let Some(message) = first_error {
+        return anthropic_error(StatusCode::BAD_GATEWAY, message);
+    }
+    if !builder.is_finished() {
+        builder.finish_events();
+    }
+    Json(builder.to_json_message()).into_response()
+}
+
+fn anthropic_sse_from_openai(
+    stream: futures::stream::BoxStream<
+        'static,
+        crate::common::helpers::error::Result<crate::common::contracts::protocol::SseEvent>,
+    >,
+) -> impl Stream<
+    Item = crate::common::helpers::error::Result<crate::common::contracts::protocol::SseEvent>,
+> + Send
+       + 'static {
+    futures::stream::unfold(
+        (
+            stream,
+            protocol::anthropic::AnthropicSseBuilder::new(),
+            VecDeque::<crate::common::contracts::protocol::SseEvent>::new(),
+        ),
+        |(mut stream, mut builder, mut queue)| async move {
+            loop {
+                if let Some(event) = queue.pop_front() {
+                    return Some((Ok(event), (stream, builder, queue)));
+                }
+                match stream.next().await {
+                    Some(Ok(event)) => {
+                        let produced = if event.data.trim() == "[DONE]" {
+                            builder.finish_events()
+                        } else {
+                            builder.on_openai_data(&event.data)
+                        };
+                        queue.extend(produced);
+                    }
+                    Some(Err(error)) => return Some((Err(error), (stream, builder, queue))),
+                    None => {
+                        if !builder.is_finished() {
+                            queue.extend(builder.finish_events());
+                            if !queue.is_empty() {
+                                continue;
+                            }
+                        }
+                        return None;
+                    }
+                }
+            }
+        },
+    )
+}
+
+fn anthropic_error(status: StatusCode, message: String) -> Response {
+    (
+        status,
+        Json(serde_json::json!({
+            "type": "error",
+            "error": { "type": "api_error", "message": message },
+        })),
+    )
+        .into_response()
 }
 
 fn prepare_request(

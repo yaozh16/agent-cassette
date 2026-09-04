@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
@@ -9,6 +11,8 @@ use super::config::ProviderConfig;
 use super::{ProviderAdapter, ProviderStream};
 
 /// Anthropic Messages API 适配：请求转换为 Anthropic 格式，响应事件转换为 OpenAI 兼容 SSE chunk。
+///
+/// 覆盖 system、工具声明、tool_use / tool_result、流式文本与工具参数增量。
 pub struct AnthropicAdapter {
     name: String,
     base_url: String,
@@ -64,17 +68,21 @@ impl ProviderAdapter for AnthropicAdapter {
     }
 }
 
+/// OpenAI chat -> Anthropic Messages 请求体。
 fn to_anthropic_body(body: &serde_json::Value, default_model: &str) -> serde_json::Value {
-    let mut messages = Vec::new();
-    let mut system = String::new();
+    let mut system_parts: Vec<String> = Vec::new();
+    let mut messages: Vec<serde_json::Value> = Vec::new();
     if let Some(arr) = body["messages"].as_array() {
         for m in arr {
             let role = m["role"].as_str().unwrap_or("user");
-            let content = m["content"].as_str().unwrap_or("");
             if role == "system" {
-                system.push_str(content);
-            } else {
-                messages.push(serde_json::json!({ "role": role, "content": content }));
+                push_text_content(&m["content"], &mut system_parts);
+                continue;
+            }
+            match role {
+                "assistant" => messages.push(assistant_to_anthropic(m)),
+                "tool" => messages.push(tool_to_anthropic(m)),
+                _ => messages.push(user_to_anthropic(m)),
             }
         }
     }
@@ -84,12 +92,146 @@ fn to_anthropic_body(body: &serde_json::Value, default_model: &str) -> serde_jso
         "model": model,
         "max_tokens": max_tokens,
         "stream": true,
-        "messages": messages
+        "messages": messages,
     });
-    if !system.is_empty() {
-        out["system"] = serde_json::Value::String(system);
+    if !system_parts.is_empty() {
+        out["system"] = serde_json::Value::String(system_parts.join("\n\n"));
+    }
+    if let Some(temperature) = body["temperature"].as_f64() {
+        out["temperature"] = serde_json::json!(temperature);
+    }
+    if let Some(stop) = body.get("stop") {
+        out["stop_sequences"] = match stop {
+            serde_json::Value::String(text) => serde_json::json!([text]),
+            other => other.clone(),
+        };
+    }
+    if let Some(tools) = body["tools"].as_array() {
+        let converted: Vec<serde_json::Value> = tools
+            .iter()
+            .filter(|tool| tool["type"].as_str() == Some("function"))
+            .filter_map(|tool| {
+                let function = &tool["function"];
+                let name = function["name"].as_str()?;
+                let mut converted = serde_json::json!({ "name": name });
+                if let Some(description) = function["description"].as_str() {
+                    converted["description"] = serde_json::Value::String(description.to_string());
+                }
+                if let Some(parameters) = function.get("parameters") {
+                    converted["input_schema"] = parameters.clone();
+                }
+                Some(converted)
+            })
+            .collect();
+        if !converted.is_empty() {
+            out["tools"] = serde_json::Value::Array(converted);
+        }
     }
     out
+}
+
+fn push_text_content(content: &serde_json::Value, parts: &mut Vec<String>) {
+    if let Some(text) = content.as_str() {
+        parts.push(text.to_string());
+        return;
+    }
+    if let Some(blocks) = content.as_array() {
+        for block in blocks {
+            if block["type"] == "text" {
+                if let Some(text) = block["text"].as_str() {
+                    parts.push(text.to_string());
+                }
+            }
+        }
+    }
+}
+
+fn user_to_anthropic(message: &serde_json::Value) -> serde_json::Value {
+    let mut content: Vec<serde_json::Value> = Vec::new();
+    let mut text_parts = Vec::new();
+    if let Some(text) = message["content"].as_str() {
+        text_parts.push(text.to_string());
+    } else if let Some(blocks) = message["content"].as_array() {
+        for block in blocks {
+            match block["type"].as_str() {
+                Some("text") => {
+                    if let Some(text) = block["text"].as_str() {
+                        text_parts.push(text.to_string());
+                    }
+                }
+                _ => content.push(block.clone()),
+            }
+        }
+    }
+    if !text_parts.is_empty() {
+        content.push(serde_json::json!({ "type": "text", "text": text_parts.join("\n\n") }));
+    }
+    if content.is_empty() {
+        serde_json::json!({ "role": "user", "content": "" })
+    } else {
+        serde_json::json!({ "role": "user", "content": content })
+    }
+}
+
+fn assistant_to_anthropic(message: &serde_json::Value) -> serde_json::Value {
+    let mut content: Vec<serde_json::Value> = Vec::new();
+    let mut text_parts = Vec::new();
+    if let Some(text) = message["content"].as_str() {
+        text_parts.push(text.to_string());
+    }
+    if let Some(blocks) = message["content"].as_array() {
+        for block in blocks {
+            if block["type"] == "text" {
+                if let Some(text) = block["text"].as_str() {
+                    text_parts.push(text.to_string());
+                }
+            }
+        }
+    }
+    if !text_parts.is_empty() {
+        content.push(serde_json::json!({ "type": "text", "text": text_parts.join("\n\n") }));
+    }
+    if let Some(tool_calls) = message["tool_calls"].as_array() {
+        for call in tool_calls {
+            let id = call["id"].as_str().unwrap_or("toolu_unknown");
+            let name = call["function"]["name"].as_str().unwrap_or("unknown");
+            let arguments =
+                serde_json::from_str(call["function"]["arguments"].as_str().unwrap_or("{}"))
+                    .unwrap_or_else(|_| serde_json::json!({}));
+            content.push(serde_json::json!({
+                "type": "tool_use",
+                "id": id,
+                "name": name,
+                "input": arguments,
+            }));
+        }
+    }
+    serde_json::json!({ "role": "assistant", "content": content })
+}
+
+fn tool_to_anthropic(message: &serde_json::Value) -> serde_json::Value {
+    let tool_use_id = message["tool_call_id"].as_str().unwrap_or("");
+    let content = match message["content"].as_str() {
+        Some(text) => text.to_string(),
+        None => serde_json::to_string(&message["content"]).unwrap_or_default(),
+    };
+    serde_json::json!({
+        "role": "user",
+        "content": [
+            {
+                "type": "tool_result",
+                "tool_use_id": tool_use_id,
+                "content": content,
+            }
+        ],
+    })
+}
+
+#[derive(Debug, Default)]
+struct ConversionState {
+    tool_block_to_index: HashMap<u32, u32>,
+    next_tool_index: u32,
+    input_tokens: u32,
 }
 
 fn anthropic_sse_to_openai<S>(
@@ -100,22 +242,41 @@ fn anthropic_sse_to_openai<S>(
 where
     S: Stream<Item = std::result::Result<Bytes, reqwest::Error>> + Send + 'static,
 {
-    super::sse::decode_frames(stream).filter_map(move |frame| {
-        let id = id.clone();
-        let model = model.clone();
-        async move {
-            match frame {
-                Ok(frame) => {
-                    let observed_at_us = frame.observed_at_us;
-                    let event = frame.event?;
-                    let payload = frame.data.join("\n");
-                    convert_anthropic_event(&event, &payload, &id, &model)
-                        .map(|event| Ok(event.observed_at(observed_at_us)))
+    let frames: futures::stream::BoxStream<'static, Result<super::sse::SseFrame>> =
+        Box::pin(super::sse::decode_frames(stream));
+    futures::stream::unfold(
+        (frames, id, model, ConversionState::default()),
+        |(mut frames, id, model, mut state)| async move {
+            loop {
+                match frames.next().await {
+                    Some(Ok(frame)) => {
+                        let Some(event_name) = frame.event else {
+                            continue;
+                        };
+                        let payload = frame.data.join("\n");
+                        let observed_at_us = frame.observed_at_us;
+                        match convert_anthropic_event(
+                            &event_name,
+                            &payload,
+                            &id,
+                            &model,
+                            &mut state,
+                        ) {
+                            Some(event) => {
+                                return Some((
+                                    Ok(event.observed_at(observed_at_us)),
+                                    (frames, id, model, state),
+                                ));
+                            }
+                            None => continue,
+                        }
+                    }
+                    Some(Err(error)) => return Some((Err(error), (frames, id, model, state))),
+                    None => return None,
                 }
-                Err(error) => Some(Err(error)),
             }
-        }
-    })
+        },
+    )
 }
 
 fn convert_anthropic_event(
@@ -123,61 +284,123 @@ fn convert_anthropic_event(
     payload: &str,
     id: &str,
     model: &str,
+    state: &mut ConversionState,
 ) -> Option<SseEvent> {
+    let value: serde_json::Value = serde_json::from_str(payload).ok()?;
     match ev_name {
-        "content_block_delta" => {
-            let v: serde_json::Value = serde_json::from_str(payload).ok()?;
-            let text = v["delta"]["text"].as_str()?;
-            Some(SseEvent::data(openai_chunk_json(
-                id,
-                model,
-                Some(text.to_string()),
-                None,
-                None,
-            )))
-        }
-        "message_delta" => {
-            let v: serde_json::Value = serde_json::from_str(payload).ok()?;
-            let stop = v["delta"]["stop_reason"].as_str();
-            let output_tokens = v["usage"]["output_tokens"]
-                .as_u64()
-                .and_then(|value| u32::try_from(value).ok());
-            match stop {
-                Some("end_turn") | Some("stop_sequence") | Some("max_tokens") => {
-                    Some(SseEvent::data(openai_chunk_json(
-                        id,
-                        model,
-                        None,
-                        Some("stop"),
-                        output_tokens,
-                    )))
-                }
-                _ => None,
+        "message_start" => {
+            if let Some(tokens) = value["message"]["usage"]["input_tokens"].as_u64() {
+                state.input_tokens = tokens as u32;
             }
+            None
+        }
+        "content_block_start" => {
+            let block_index = value["index"].as_u64()? as u32;
+            if value["content_block"]["type"].as_str() == Some("tool_use") {
+                let tool_index = state.next_tool_index;
+                state.next_tool_index += 1;
+                state.tool_block_to_index.insert(block_index, tool_index);
+                let tool_id = value["content_block"]["id"]
+                    .as_str()
+                    .unwrap_or("toolu_unknown");
+                let name = value["content_block"]["name"].as_str().unwrap_or("unknown");
+                Some(SseEvent::data(openai_chunk_json(
+                    id,
+                    model,
+                    None,
+                    Some(serde_json::json!([{
+                        "index": tool_index,
+                        "id": tool_id,
+                        "type": "function",
+                        "function": { "name": name, "arguments": "" },
+                    }])),
+                    None,
+                    None,
+                )))
+            } else {
+                None
+            }
+        }
+        "content_block_delta" => match value["delta"]["type"].as_str() {
+            Some("text_delta") => {
+                let text = value["delta"]["text"].as_str()?;
+                Some(SseEvent::data(openai_chunk_json(
+                    id,
+                    model,
+                    Some(text.to_string()),
+                    None,
+                    None,
+                    None,
+                )))
+            }
+            Some("input_json_delta") => {
+                let block_index = value["index"].as_u64()? as u32;
+                let tool_index = state.tool_block_to_index.get(&block_index).copied()?;
+                let partial = value["delta"]["partial_json"].as_str()?;
+                Some(SseEvent::data(openai_chunk_json(
+                    id,
+                    model,
+                    None,
+                    Some(serde_json::json!([{
+                        "index": tool_index,
+                        "function": { "arguments": partial },
+                    }])),
+                    None,
+                    None,
+                )))
+            }
+            _ => None,
+        },
+        "message_delta" => {
+            let stop_reason = value["delta"]["stop_reason"].as_str();
+            let output_tokens = value["usage"]["output_tokens"]
+                .as_u64()
+                .and_then(|v| u32::try_from(v).ok());
+            let finish = match stop_reason {
+                Some("tool_use") => Some("tool_calls"),
+                Some("end_turn") | Some("stop_sequence") => Some("stop"),
+                Some("max_tokens") => Some("length"),
+                _ => None,
+            };
+            finish.map(|finish| {
+                SseEvent::data(openai_chunk_json(
+                    id,
+                    model,
+                    None,
+                    None,
+                    Some(finish),
+                    output_tokens,
+                ))
+            })
         }
         "message_stop" => Some(SseEvent::data("[DONE]")),
         _ => None,
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn openai_chunk_json(
     id: &str,
     model: &str,
     content: Option<String>,
+    tool_calls: Option<serde_json::Value>,
     finish: Option<&str>,
     output_tokens: Option<u32>,
 ) -> String {
     let mut delta = serde_json::Map::new();
-    if let Some(c) = content {
-        delta.insert("content".to_string(), serde_json::Value::String(c));
+    if let Some(content) = content {
+        delta.insert("content".to_string(), serde_json::Value::String(content));
+    }
+    if let Some(tool_calls) = tool_calls {
+        delta.insert("tool_calls".to_string(), tool_calls);
     }
     let mut choice = serde_json::Map::new();
     choice.insert("index".to_string(), serde_json::Value::from(0));
     choice.insert("delta".to_string(), serde_json::Value::Object(delta));
-    if let Some(f) = finish {
+    if let Some(finish) = finish {
         choice.insert(
             "finish_reason".to_string(),
-            serde_json::Value::String(f.to_string()),
+            serde_json::Value::String(finish.to_string()),
         );
     }
     let mut obj = serde_json::json!({
@@ -185,11 +408,11 @@ fn openai_chunk_json(
         "object": "chat.completion.chunk",
         "created": now_secs(),
         "model": model,
-        "choices": [serde_json::Value::Object(choice)]
+        "choices": [serde_json::Value::Object(choice)],
     });
     if let Some(output_tokens) = output_tokens {
         obj["usage"] = serde_json::json!({
-            "completion_tokens": output_tokens
+            "completion_tokens": output_tokens,
         });
     }
     serde_json::to_string(&obj).unwrap_or_default()
@@ -198,6 +421,77 @@ fn openai_chunk_json(
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
+        .map(|duration| duration.as_secs())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn converts_openai_request_with_tools() {
+        let body = serde_json::json!({
+            "model": "GLM-5.3",
+            "messages": [
+                {"role": "system", "content": "be careful"},
+                {"role": "user", "content": "read a.md"},
+                {"role": "assistant", "content": null, "tool_calls": [
+                    {"id": "call_1", "type": "function",
+                     "function": {"name": "read_file", "arguments": "{\"path\":\"a.md\"}"}}
+                ]},
+                {"role": "tool", "tool_call_id": "call_1", "content": "file contents"}
+            ],
+            "tools": [
+                {"type": "function", "function": {
+                    "name": "read_file",
+                    "description": "read",
+                    "parameters": {"type": "object"}
+                }}
+            ]
+        });
+        let anthropic = to_anthropic_body(&body, "GLM-5.3");
+        assert_eq!(anthropic["system"], "be careful");
+        assert_eq!(anthropic["messages"][0]["role"], "user");
+        let assistant = &anthropic["messages"][1];
+        assert_eq!(assistant["content"][0]["type"], "tool_use");
+        assert_eq!(assistant["content"][0]["name"], "read_file");
+        let tool_result = &anthropic["messages"][2]["content"][0];
+        assert_eq!(tool_result["type"], "tool_result");
+        assert_eq!(tool_result["tool_use_id"], "call_1");
+        assert_eq!(anthropic["tools"][0]["name"], "read_file");
+    }
+
+    #[test]
+    fn converts_tool_use_events_to_openai_chunks() {
+        let mut state = ConversionState::default();
+        let event = convert_anthropic_event(
+            "content_block_start",
+            r#"{"type":"content_block_start","index":0,
+                "content_block":{"type":"tool_use","id":"toolu_1","name":"read_file","input":{}}}"#,
+            "msg_1",
+            "GLM-5.3",
+            &mut state,
+        )
+        .expect("event");
+        let value: serde_json::Value = serde_json::from_str(&event.data).expect("json chunk");
+        assert_eq!(
+            value["choices"][0]["delta"]["tool_calls"][0]["function"]["name"],
+            "read_file"
+        );
+        let event = convert_anthropic_event(
+            "content_block_delta",
+            r#"{"type":"content_block_delta","index":0,
+                "delta":{"type":"input_json_delta","partial_json":"{\"path\":"}}"#,
+            "msg_1",
+            "GLM-5.3",
+            &mut state,
+        )
+        .expect("event");
+        let value: serde_json::Value = serde_json::from_str(&event.data).expect("json chunk");
+        assert_eq!(
+            value["choices"][0]["delta"]["tool_calls"][0]["function"]["arguments"],
+            "{\"path\":"
+        );
+    }
 }
