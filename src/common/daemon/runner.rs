@@ -6,12 +6,17 @@
 use std::io::Read;
 use std::net::SocketAddr;
 use std::path::Path;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use crate::common::helpers::error::{Error, Result};
 
+#[cfg(unix)]
 use super::lock::{acquire_launch_lock, instance_locked, launch_locked};
+#[cfg(unix)]
 use super::readiness::{clear_readiness, read_readiness};
 
 const START_TIMEOUT: Duration = Duration::from_secs(15);
@@ -197,6 +202,7 @@ fn ensure_parent_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn read_pid(pid_file: &Path) -> Result<Option<u32>> {
     let raw = match std::fs::read_to_string(pid_file) {
         Ok(raw) => raw,
@@ -220,6 +226,7 @@ fn read_pid(pid_file: &Path) -> Result<Option<u32>> {
     Ok(Some(pid))
 }
 
+#[cfg(unix)]
 fn managed_pidfile(pid_file: &Path) -> Result<bool> {
     match std::fs::read_to_string(pid_file) {
         Ok(raw) => Ok(raw.trim_start().starts_with('{')),
@@ -228,6 +235,7 @@ fn managed_pidfile(pid_file: &Path) -> Result<bool> {
     }
 }
 
+#[cfg(unix)]
 fn process_alive(pid: u32) -> bool {
     unsafe {
         if libc::kill(pid as libc::pid_t, 0) == 0 {
@@ -237,6 +245,7 @@ fn process_alive(pid: u32) -> bool {
     }
 }
 
+#[cfg(unix)]
 fn legacy_instance_running(pid_file: &Path) -> Result<bool> {
     if managed_pidfile(pid_file)? || read_readiness(pid_file)?.is_some() {
         return Ok(false);
