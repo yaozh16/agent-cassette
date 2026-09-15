@@ -62,6 +62,8 @@ impl ScriptBuilder {
                     chunks,
                     ttft_ms: traj.ttft_ms,
                     tpot_ms: traj.tpot_ms,
+                    prompt_tokens: traj.prompt_tokens,
+                    cached_tokens: traj.cached_tokens,
                     output_tokens: traj.output_tokens,
                     output_duration_us: traj.output_duration_us,
                     finish_reason: traj.finish_reason.clone(),

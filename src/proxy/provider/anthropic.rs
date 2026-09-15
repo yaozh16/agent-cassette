@@ -232,6 +232,8 @@ struct ConversionState {
     tool_block_to_index: HashMap<u32, u32>,
     next_tool_index: u32,
     input_tokens: u32,
+    cache_read_input_tokens: u32,
+    cache_creation_input_tokens: u32,
 }
 
 fn anthropic_sse_to_openai<S>(
@@ -289,10 +291,25 @@ fn convert_anthropic_event(
     let value: serde_json::Value = serde_json::from_str(payload).ok()?;
     match ev_name {
         "message_start" => {
-            if let Some(tokens) = value["message"]["usage"]["input_tokens"].as_u64() {
-                state.input_tokens = tokens as u32;
-            }
-            None
+            let usage = &value["message"]["usage"];
+            state.input_tokens = usage["input_tokens"].as_u64().unwrap_or(0) as u32;
+            state.cache_read_input_tokens =
+                usage["cache_read_input_tokens"].as_u64().unwrap_or(0) as u32;
+            state.cache_creation_input_tokens =
+                usage["cache_creation_input_tokens"].as_u64().unwrap_or(0) as u32;
+            // 上游在 message_start 已给出输入侧 usage：立即下发一次 usage chunk，
+            // 使下游 Anthropic 客户端能在 message_start 事件里读到真实 input_tokens。
+            Some(SseEvent::data(openai_usage_chunk_json(
+                id,
+                model,
+                None,
+                state
+                    .input_tokens
+                    .saturating_add(state.cache_read_input_tokens)
+                    .saturating_add(state.cache_creation_input_tokens),
+                state.cache_read_input_tokens,
+                usage["output_tokens"].as_u64().unwrap_or(0) as u32,
+            )))
         }
         "content_block_start" => {
             let block_index = value["index"].as_u64()? as u32;
@@ -362,16 +379,18 @@ fn convert_anthropic_event(
                 Some("max_tokens") => Some("length"),
                 _ => None,
             };
-            finish.map(|finish| {
-                SseEvent::data(openai_chunk_json(
-                    id,
-                    model,
-                    None,
-                    None,
-                    Some(finish),
-                    output_tokens,
-                ))
-            })
+            let prompt_tokens = state
+                .input_tokens
+                .saturating_add(state.cache_read_input_tokens)
+                .saturating_add(state.cache_creation_input_tokens);
+            Some(SseEvent::data(openai_usage_chunk_json(
+                id,
+                model,
+                finish,
+                prompt_tokens,
+                state.cache_read_input_tokens,
+                output_tokens.unwrap_or(0),
+            )))
         }
         "message_stop" => Some(SseEvent::data("[DONE]")),
         _ => None,
@@ -415,6 +434,43 @@ fn openai_chunk_json(
             "completion_tokens": output_tokens,
         });
     }
+    serde_json::to_string(&obj).unwrap_or_default()
+}
+
+/// 构造带完整 usage 的 OpenAI 兼容 chunk（prompt/cached/completion）。
+fn openai_usage_chunk_json(
+    id: &str,
+    model: &str,
+    finish: Option<&str>,
+    prompt_tokens: u32,
+    cached_tokens: u32,
+    completion_tokens: u32,
+) -> String {
+    let mut choice = serde_json::Map::new();
+    choice.insert("index".to_string(), serde_json::Value::from(0));
+    choice.insert(
+        "delta".to_string(),
+        serde_json::Value::Object(serde_json::Map::new()),
+    );
+    if let Some(finish) = finish {
+        choice.insert(
+            "finish_reason".to_string(),
+            serde_json::Value::String(finish.to_string()),
+        );
+    }
+    let obj = serde_json::json!({
+        "id": id,
+        "object": "chat.completion.chunk",
+        "created": now_secs(),
+        "model": model,
+        "choices": [serde_json::Value::Object(choice)],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens.saturating_add(completion_tokens),
+            "prompt_tokens_details": { "cached_tokens": cached_tokens },
+        },
+    });
     serde_json::to_string(&obj).unwrap_or_default()
 }
 
@@ -492,6 +548,45 @@ mod tests {
         assert_eq!(
             value["choices"][0]["delta"]["tool_calls"][0]["function"]["arguments"],
             "{\"path\":"
+        );
+    }
+
+    #[test]
+    fn emits_usage_with_cached_tokens_from_anthropic_messages() {
+        let mut state = ConversionState::default();
+        let start = convert_anthropic_event(
+            "message_start",
+            r#"{"type":"message_start","message":{"id":"msg_1","usage":{
+                "input_tokens":100,"cache_read_input_tokens":700,
+                "cache_creation_input_tokens":200,"output_tokens":0}}}"#,
+            "msg_1",
+            "GLM-5.3",
+            &mut state,
+        )
+        .expect("start usage chunk");
+        // message_start 立即下发输入侧 usage，客户端才能在首事件拿到 input_tokens。
+        let start_value: serde_json::Value = serde_json::from_str(&start.data).expect("json chunk");
+        assert_eq!(start_value["usage"]["prompt_tokens"], 1000);
+        assert_eq!(
+            start_value["usage"]["prompt_tokens_details"]["cached_tokens"],
+            700
+        );
+        let delta = convert_anthropic_event(
+            "message_delta",
+            r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},
+                "usage":{"output_tokens":42}}"#,
+            "msg_1",
+            "GLM-5.3",
+            &mut state,
+        )
+        .expect("usage chunk");
+        let value: serde_json::Value = serde_json::from_str(&delta.data).expect("json chunk");
+        assert_eq!(value["usage"]["prompt_tokens"], 1000);
+        assert_eq!(value["usage"]["completion_tokens"], 42);
+        assert_eq!(value["usage"]["total_tokens"], 1042);
+        assert_eq!(
+            value["usage"]["prompt_tokens_details"]["cached_tokens"],
+            700
         );
     }
 }

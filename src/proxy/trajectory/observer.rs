@@ -13,6 +13,8 @@ pub struct TrajectoryObserver {
     chunks: Vec<ChunkRecord>,
     first_output_us: Option<u64>,
     last_output_us: Option<u64>,
+    prompt_tokens: Option<u32>,
+    cached_tokens: Option<u32>,
     output_tokens: Option<u32>,
     finish_reason: Option<String>,
 }
@@ -36,6 +38,8 @@ impl TrajectoryObserver {
             chunks: Vec::new(),
             first_output_us: None,
             last_output_us: None,
+            prompt_tokens: None,
+            cached_tokens: None,
             output_tokens: None,
             finish_reason: None,
         }
@@ -54,8 +58,14 @@ impl TrajectoryObserver {
         self.last_output_us = Some(now_us);
     }
 
-    pub fn record_output_tokens(&mut self, output_tokens: u32) {
-        self.output_tokens = Some(output_tokens);
+    /// 记录上游响应的 usage：prompt/缓存命中/输出 token。
+    pub fn record_usage(&mut self, usage: &crate::common::contracts::protocol::LlmUsage) {
+        self.prompt_tokens = Some(usage.prompt_tokens);
+        self.cached_tokens = usage
+            .prompt_tokens_details
+            .as_ref()
+            .map(|details| details.cached_tokens);
+        self.output_tokens = Some(usage.completion_tokens);
     }
 
     pub fn finish(mut self) -> Trajectory {
@@ -86,6 +96,8 @@ impl TrajectoryObserver {
             chunks: self.chunks,
             ttft_ms,
             tpot_ms,
+            prompt_tokens: self.prompt_tokens,
+            cached_tokens: self.cached_tokens,
             output_tokens: self.output_tokens,
             output_duration_us,
             finish_reason: self.finish_reason,

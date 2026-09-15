@@ -165,6 +165,8 @@ pub fn sample_script() -> Script {
                 ],
                 ttft_ms: 5,
                 tpot_ms: Some(5.0),
+                prompt_tokens: None,
+                cached_tokens: None,
                 output_tokens: Some(2),
                 output_duration_us: Some(5_000),
                 finish_reason: Some("stop".to_string()),

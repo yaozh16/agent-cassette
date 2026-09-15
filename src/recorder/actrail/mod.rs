@@ -4,4 +4,4 @@ pub mod config;
 pub mod exporter;
 
 pub use config::ActrailConfig;
-pub use exporter::ActrailExporter;
+pub use exporter::{ActrailExporter, ResponseUsage, RESPONSE_USAGE_KEY};

@@ -282,7 +282,8 @@ pub struct AnthropicSseBuilder {
     tool_results: Vec<(u32, String, String, String)>,
     text_open_index: Option<u32>,
     stop_reason: Option<String>,
-    input_tokens: u32,
+    prompt_tokens: u32,
+    cached_tokens: u32,
     output_tokens: u32,
 }
 
@@ -301,13 +302,11 @@ impl AnthropicSseBuilder {
         let Ok(chunk) = serde_json::from_str::<serde_json::Value>(data) else {
             return events;
         };
+        self.observe_usage(&chunk);
         if !self.started {
             self.started = true;
             self.message_id = chunk["id"].as_str().unwrap_or("msg_unknown").to_string();
             self.model = chunk["model"].as_str().unwrap_or_default().to_string();
-            if let Some(tokens) = chunk["usage"]["prompt_tokens"].as_u64() {
-                self.input_tokens = tokens as u32;
-            }
             events.push(self.message_start_event());
         }
         for choice in chunk["choices"].as_array().cloned().unwrap_or_default() {
@@ -353,9 +352,6 @@ impl AnthropicSseBuilder {
                     }
                 }
             }
-            if let Some(tokens) = chunk["usage"]["completion_tokens"].as_u64() {
-                self.output_tokens = tokens as u32;
-            }
             if let Some(finish) = choice["finish_reason"].as_str() {
                 if !finish.is_empty() {
                     self.stop_reason = Some(finish.to_string());
@@ -366,6 +362,33 @@ impl AnthropicSseBuilder {
             }
         }
         events
+    }
+
+    /// 采集 usage：每个 chunk 都刷新，不依赖 usage 出现的位置。
+    ///
+    /// Anthropic 上游路径下 usage 出现在流末尾（message_delta），只按首个 chunk 采集会拿不到值；
+    /// prompt 与 cache_read 必须来自同一个 usage 对象，避免旧值残留。
+    fn observe_usage(&mut self, chunk: &serde_json::Value) {
+        let usage = &chunk["usage"];
+        if let Some(tokens) = usage["prompt_tokens"].as_u64() {
+            self.prompt_tokens = tokens as u32;
+            self.cached_tokens = usage["prompt_tokens_details"]["cached_tokens"]
+                .as_u64()
+                .unwrap_or(0) as u32;
+        }
+        if let Some(tokens) = usage["completion_tokens"].as_u64() {
+            self.output_tokens = tokens as u32;
+        }
+    }
+
+    /// Anthropic 语义的 usage：input_tokens 只含未命中缓存的输入，缓存命中单列。
+    fn usage_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "input_tokens": self.prompt_tokens.saturating_sub(self.cached_tokens),
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": self.cached_tokens,
+            "output_tokens": self.output_tokens,
+        })
     }
 
     /// 所有 chunk 消费完后调用（或输入为 [DONE] 时内部调用）。
@@ -389,7 +412,7 @@ impl AnthropicSseBuilder {
             Some("content_filter") => "refusal",
             _ => "end_turn",
         };
-        events.push(message_delta_event(stop_reason, self.output_tokens));
+        events.push(message_delta_event(stop_reason, self.usage_json()));
         events.push(message_stop_event());
         events
     }
@@ -443,10 +466,7 @@ impl AnthropicSseBuilder {
             "content": content,
             "stop_reason": stop_reason,
             "stop_sequence": null,
-            "usage": {
-                "input_tokens": self.input_tokens,
-                "output_tokens": self.output_tokens,
-            },
+            "usage": self.usage_json(),
         })
     }
 
@@ -463,7 +483,7 @@ impl AnthropicSseBuilder {
                     "content": [],
                     "stop_reason": null,
                     "stop_sequence": null,
-                    "usage": { "input_tokens": 0, "output_tokens": 0 },
+                    "usage": self.usage_json(),
                 },
             }),
         )
@@ -545,13 +565,13 @@ fn block_stop_event(index: u32) -> SseEvent {
     )
 }
 
-fn message_delta_event(stop_reason: &str, output_tokens: u32) -> SseEvent {
+fn message_delta_event(stop_reason: &str, usage: serde_json::Value) -> SseEvent {
     event(
         "message_delta",
         serde_json::json!({
             "type": "message_delta",
             "delta": { "stop_reason": stop_reason, "stop_sequence": null },
-            "usage": { "output_tokens": output_tokens },
+            "usage": usage,
         }),
     )
 }
@@ -673,5 +693,65 @@ mod tests {
         assert_eq!(message["content"][0]["type"], "tool_use");
         assert_eq!(message["content"][0]["name"], "read_file");
         assert_eq!(message["stop_reason"], "tool_use");
+    }
+
+    #[test]
+    fn reports_usage_from_trailing_chunk() {
+        let mut builder = AnthropicSseBuilder::new();
+        builder.on_openai_data(
+            r#"{"id":"chatcmpl-3","object":"chat.completion.chunk","model":"GLM-5.3",
+                "choices":[{"index":0,"delta":{"content":"hi"}}]}"#,
+        );
+        // usage 在流末尾才到达；prompt 含缓存部分，cache_read 需要单独列给 Anthropic 客户端。
+        let usage_chunk = serde_json::json!({
+            "id": "chatcmpl-3",
+            "object": "chat.completion.chunk",
+            "model": "GLM-5.3",
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            "usage": {
+                "prompt_tokens": 1440,
+                "completion_tokens": 26,
+                "total_tokens": 1466,
+                "prompt_tokens_details": {"cached_tokens": 1280},
+            },
+        })
+        .to_string();
+        let events = builder.on_openai_data(&usage_chunk);
+        let delta = events
+            .iter()
+            .find(|event| event.event.as_deref() == Some("message_delta"))
+            .expect("message_delta");
+        let delta_value: serde_json::Value = serde_json::from_str(&delta.data).expect("json delta");
+        assert_eq!(delta_value["usage"]["input_tokens"], 160);
+        assert_eq!(delta_value["usage"]["cache_read_input_tokens"], 1280);
+        assert_eq!(delta_value["usage"]["cache_creation_input_tokens"], 0);
+        assert_eq!(delta_value["usage"]["output_tokens"], 26);
+
+        let message = builder.to_json_message();
+        assert_eq!(message["usage"]["input_tokens"], 160);
+        assert_eq!(message["usage"]["cache_read_input_tokens"], 1280);
+        assert_eq!(message["usage"]["output_tokens"], 26);
+    }
+
+    #[test]
+    fn reports_usage_from_chunk_without_choices() {
+        let mut builder = AnthropicSseBuilder::new();
+        builder.on_openai_data(
+            r#"{"id":"chatcmpl-4","object":"chat.completion.chunk","model":"GLM-5.3","choices":[]}"#,
+        );
+        builder.on_openai_data(
+            r#"{"id":"chatcmpl-4","object":"chat.completion.chunk","model":"GLM-5.3","choices":[],
+                "usage":{"prompt_tokens":100,"completion_tokens":7,
+                         "prompt_tokens_details":{"cached_tokens":40}}}"#,
+        );
+        let events = builder.finish_events();
+        let delta = events
+            .iter()
+            .find(|event| event.event.as_deref() == Some("message_delta"))
+            .expect("message_delta");
+        let delta_value: serde_json::Value = serde_json::from_str(&delta.data).expect("json delta");
+        assert_eq!(delta_value["usage"]["input_tokens"], 60);
+        assert_eq!(delta_value["usage"]["cache_read_input_tokens"], 40);
+        assert_eq!(delta_value["usage"]["output_tokens"], 7);
     }
 }

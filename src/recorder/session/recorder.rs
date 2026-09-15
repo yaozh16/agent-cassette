@@ -9,7 +9,7 @@ use crate::common::helpers::error::{Error, Result};
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::script_store::{ScriptStore, ScriptUpdateSink};
 
-use super::super::actrail::ActrailExporter;
+use super::super::actrail::{ActrailExporter, ResponseUsage};
 use super::super::builder::ScriptBuilder;
 use super::super::config::RecorderConfig;
 use super::super::format::ProviderFormatter;
@@ -40,6 +40,10 @@ pub struct Trajectory {
     pub chunks: Vec<ChunkRecord>,
     pub ttft_ms: u32,
     pub tpot_ms: Option<f64>,
+    /// 上游返回的 prompt token 数（可用时）。
+    pub prompt_tokens: Option<u32>,
+    /// 上游返回的 KV 命中 token 数（OpenAI cached_tokens / Anthropic cache_read）。
+    pub cached_tokens: Option<u32>,
     pub output_tokens: Option<u32>,
     pub output_duration_us: Option<u64>,
     pub finish_reason: Option<String>,
@@ -154,8 +158,13 @@ impl SessionRecorder {
                 }
             }
         }
+        let response_usage = traj.prompt_tokens.map(|prompt_tokens| ResponseUsage {
+            prompt_tokens,
+            cached_tokens: traj.cached_tokens.unwrap_or(0),
+            completion_tokens: traj.output_tokens.unwrap_or(0),
+        });
         self.actrail
-            .export(traj.request_raw.as_ref(), &traj.session_id);
+            .export(traj.request_raw.as_ref(), &traj.session_id, response_usage);
         Ok(script)
     }
 }

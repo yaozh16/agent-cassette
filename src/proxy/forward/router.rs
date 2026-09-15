@@ -127,7 +127,7 @@ impl ForwardRouter {
                                 observer.observe_output(observed_at_us);
                             }
                             if let Some(usage) = &provider_chunk.usage {
-                                observer.record_output_tokens(usage.completion_tokens);
+                                observer.record_usage(usage);
                             }
                             if let Some(chunk) = parse_chunk(&provider_chunk) {
                                 total_chars += chunk.delta.chars().count();

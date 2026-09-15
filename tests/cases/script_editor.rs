@@ -295,6 +295,8 @@ async fn recording_built_before_edit_merges_with_committed_edit() {
             }],
             ttft_ms: 10,
             tpot_ms: None,
+            prompt_tokens: None,
+            cached_tokens: None,
             output_tokens: None,
             output_duration_us: None,
             hook_operation: None,

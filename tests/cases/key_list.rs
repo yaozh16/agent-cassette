@@ -29,6 +29,8 @@ fn prefix_script(id: &str, created_at_us: u64, delta: &str, weight: f32) -> Scri
                 }],
                 ttft_ms: 0,
                 tpot_ms: None,
+                prompt_tokens: None,
+                cached_tokens: None,
                 output_tokens: None,
                 output_duration_us: None,
                 finish_reason: Some("stop".to_string()),
