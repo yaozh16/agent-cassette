@@ -1,94 +1,101 @@
 # AgentCassette
 
-> 面向 Agent 集群负载测试的 MockLLM 测试基座：把 LLM 从不可控的外部依赖，变成精确可控、可编程的实验变量。
->
-> A controllable MockLLM test base for agent cluster load testing — a unified LLM endpoint that forwards, records, replays, shapes, and perturbs traffic.
+[English](README.md) | [Chinese](README.zh-CN.md)
 
-<img alt="AgentCassette 架构总览：SUT → 统一网关 → 核心能力 / 运行模式 / 数据与外部依赖" src="assets/images/agent-cassette-cover.svg" width="100%">
+> A controllable MockLLM test base for agent cluster load testing — a unified LLM endpoint that forwards, records, replays, shapes, and perturbs traffic. It turns the LLM from an uncontrollable external dependency into a precise, programmable experimental variable.
 
-## 核心能力
+<img alt="AgentCassette architecture overview: SUT → unified gateway → core capabilities / runtime modes / data and external dependencies" src="assets/images/agent-cassette-cover.svg" width="100%">
 
-- **统一端点 · 三档模式路由**：OpenAI / Anthropic 兼容接口，forward / record / replay 一键切换，可叠加整形后转发（混合模式）
-- **确定性回放**：录制 → 制作 → 版本管理全链路；全局 trie 索引匹配，匹配开销与剧本数量解耦
-- **流量整形**：direct / model / recorded 三档响应策略，逐流 header 覆盖，运行期动态热调参
-- **故障注入**：重尾延迟、中途停顿、连接重置、错误码注入，覆盖 Agent 的异常路径
-- **治理与计费**：令牌桶限流、计费、账号池与配额管理
-- **观测与校准**：全量 NDJSON 打点（chunk 级）、会话轨迹还原、自校准 API 与漂移报告
-- **工程化**：TLS 传输、跨 Provider 转发、剧本导入 / 导出 / 删除
+## Why AgentCassette
 
-## 性能指标（release 构建实测）
+When building or load-testing agent clusters, the LLM is often the hardest part to control: responses are not reproducible, failure paths are hard to cover, and cost or rate-limit issues are hard to trace. AgentCassette turns these into programmable, observable test variables.
 
-数据由 [scripts/overhead_bench.py](scripts/overhead_bench.py) 本地实测，可一键复现（`python3 scripts/overhead_bench.py`）：
-
-| 指标 | 实测 |
+| What you care about | What AgentCassette gives you |
 |---|---|
-| 首 chunk 框架开销（HTTP + 匹配 + SSE 全链路，0 整形） | p50 **0.71ms** / p99 **1.03ms** |
-| 匹配 + 路由开销（telemetry 推断） | p99 ≈ **0.02ms** |
-| 定时精度（单流，目标间隔 5ms） | 误差 p99 **1.73ms** |
-| 并发定时精度（100 并发） | 误差 p99 **5.09ms** |
-| 100K token 前缀匹配 | 首 chunk p99 **47.3ms** |
-| 并发吞吐（50 并发） | **739 req/s** |
-| 千剧本并发回放（1000 个异构剧本） | **726 req/s** |
+| Keep your existing client and avoid changing agent code | An OpenAI / Anthropic-compatible endpoint with one-click switching across forward, record, and replay modes, plus mixed mode |
+| Get stable, reproducible runs | Record a real session once and replay the same responses repeatedly; matching stays stable and cheap as your script count grows |
+| See how agents behave when model services slow down, disconnect, or fail | Inject heavy-tailed latency, mid-stream pauses, connection resets, and error codes to cover failure paths |
+| Control replay timing and emulate inference-service load | Three shaping modes (direct / model / recorded): fixed latency, model-based load simulation, or recorded timestamp replay; supports per-request overrides and runtime hot tuning |
+| Trigger external actions or integrate with other systems when replaying a script entry | Run a Hook after a script entry matches (currently allowlisted CLI commands such as curl); hooks execute after matching and before shaping, can be scheduled during recording, and fire automatically on replay |
+| Protect upstreams and keep costs under control | Rate limiting, billing, account pools, and quota management |
+| Troubleshoot quickly when something goes wrong | Chunk-level NDJSON logs, session trajectory reconstruction, self-calibration, and drift reports |
+| Manage and move test data easily | Script import / export / deletion, TLS transport, and cross-provider forwarding |
 
-### 资源开销（release 实测，10K 回放请求）
+## Performance (Measured on Release Builds)
 
-数据由 [scripts/resource_bench.py](scripts/resource_bench.py) 实测：
+Data is measured locally by [scripts/overhead_bench.py](scripts/overhead_bench.py) and can be reproduced with one command (`python3 scripts/overhead_bench.py`):
 
-| 指标 | 实测 |
+| Metric | Measured |
 |---|---|
-| RSS 基线 / 峰值 | **8.4 / 14.8 MiB**（加压结束后稳定，无泄漏） |
-| CPU（加压期占用 / 每请求） | ≈ **31%** 单核 / **0.39ms** |
-| FD（基线 / 结束） | **10 / 10**（无增长） |
-| 吞吐 | ≈ **809 req/s** |
+| First-chunk framework overhead (HTTP + matching + SSE end-to-end, 0 shaping) | p50 **0.71 ms** / p99 **1.03 ms** |
+| Matching + routing overhead (inferred from telemetry) | p99 ≈ **0.02 ms** |
+| Timing accuracy (single stream, 5 ms target interval) | error p99 **1.73 ms** |
+| Concurrent timing accuracy (100 concurrent) | error p99 **5.09 ms** |
+| 100K-token prefix matching | first chunk p99 **47.3 ms** |
+| Concurrent throughput (50 concurrent) | **739 req/s** |
+| Concurrent replay of one thousand scripts (1,000 heterogeneous scripts) | **726 req/s** |
 
-复现：`python3 scripts/resource_bench.py`（前置 `cargo build --release`）。
+### Resource Overhead (Release Build, 10K Replay Requests)
 
-## 快速开始
+Data is measured by [scripts/resource_bench.py](scripts/resource_bench.py):
+
+| Metric | Measured |
+|---|---|
+| RSS baseline / peak | **8.4 / 14.8 MiB** (stable after load ends, no leaks) |
+| CPU (during load / per request) | ≈ **31%** of one core / **0.39 ms** |
+| FD (baseline / end) | **10 / 10** (no growth) |
+| Throughput | ≈ **809 req/s** |
+
+Reproduce: `python3 scripts/resource_bench.py` (requires `cargo build --release` first).
+
+## Quick Start
 
 ```bash
 cargo build --release
 cp config.example.toml config.toml
-export DASHSCOPE_API_KEY=your_key   # 自建推理后端，也可换用其它 OpenAI 兼容 provider
-./target/release/agent-cassette config.toml    # 前台运行（默认）
-./target/release/agent-cassette -d config.toml # 后台运行
-./target/release/agent-cassette status         # 查看后台实例状态
-./target/release/agent-cassette stop           # 停止后台实例
+export DASHSCOPE_API_KEY=your_key   # self-hosted inference backend; other OpenAI-compatible providers are also supported
+./target/release/agent-cassette config.toml    # run in foreground (default)
+./target/release/agent-cassette -d config.toml # run in background
+./target/release/agent-cassette status         # check background instance status
+./target/release/agent-cassette stop           # stop background instance
 ```
 
-默认配置 [config.example.toml](config.example.toml) 已内置 dashscope（自建推理后端）预设，切换 provider 只需修改 `proxy.provider` 段。
+The default [config.example.toml](config.example.toml) includes a dashscope (self-hosted inference backend) preset. To switch providers, only the `proxy.provider` section needs to be changed.
 
-## 管理前端（可选部署）
+## Management Frontend (Optional Deployment)
 
-独立二进制 `agent-cassette-web`（Rust BFF 托管 React 界面），与核心进程分离、可选择性部署；同样支持前台与后台运行：
+The standalone `agent-cassette-web` binary (a Rust BFF hosting a React UI) is decoupled from the core process and can be deployed optionally. It also supports foreground and background modes:
 
 ```bash
-# 构建 UI（首次）
+# Build the UI (first time)
 cd web/ui && npm install && npm run build && cd ..
-# 构建并启动（默认代理 http://127.0.0.1:8080，监听 127.0.0.1:8081）
+# Build and start (defaults to proxying http://127.0.0.1:8080, listening on 127.0.0.1:8081)
 cargo build --release -p agent-cassette-web
-AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web        # 前台
-AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web -d    # 后台
-./target/release/agent-cassette-web status    # 查看后台实例状态
-./target/release/agent-cassette-web stop      # 停止后台实例
+AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web        # foreground
+AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web -d    # background
+./target/release/agent-cassette-web status    # check background instance status
+./target/release/agent-cassette-web stop      # stop background instance
 ```
 
-浏览器打开 `http://127.0.0.1:8081` 即可管理服务组、策略、治理与遥测；监听地址默认仅本机，可用 `AGENT_CASSETTE_WEB_ADDR=0.0.0.0:8081` 覆盖供其它机器访问。前端只经控制面 API 交互，不含数据面逻辑；
-web 仅反代 `/internal/*` 控制面路径（白名单），数据面保持仅本机直连，避免把 web 暴露为开放代理。
-后台模式的 PID / 日志默认在 `data/agent-cassette.pid`、`data/agent-cassette.log`（web 为 `data/agent-cassette-web.pid`、`data/agent-cassette-web.log`），可通过 `--pid-file` / `--log-file` 覆盖。
+Open `http://127.0.0.1:8081` in a browser to manage service groups, policies, governance, and telemetry. The listen address defaults to localhost only; use `AGENT_CASSETTE_WEB_ADDR=0.0.0.0:8081` to allow access from other machines. The frontend interacts only through control-plane APIs and contains no data-plane logic; web reverse-proxies only allowlisted `/internal/*` control-plane paths, while data-plane traffic remains direct on localhost, avoiding exposing the web service as an open proxy.
 
-## 使用手册
+In background mode, PID / log files default to `data/agent-cassette.pid`, `data/agent-cassette.log` (web: `data/agent-cassette-web.pid`, `data/agent-cassette-web.log`) and can be overridden with `--pid-file` / `--log-file`.
 
-使用文档入口：[docs/manual/README.md](docs/manual/README.md)——快速开始 / 核心概念 / 配置参考 / API 参考 / 操作指南 / 故障排查。
+## User Manual
 
-## 文档入口
+Manual entry point: [docs/manual/README.md](docs/manual/README.md) — Quick Start / Core Concepts / Configuration Reference / API Reference / Guides / Troubleshooting.
 
-开发/合入前请先通读 [docs/architecture/06-coding-plan.zh.md](docs/architecture/06-coding-plan.zh.md)（编码计划：必读引导 + 已读确认清单），并按清单通读 `docs/architecture/` 下全部文档：
+## Documentation Index
 
-| 文档 | 内容 |
+Before development or merging, please read [docs/architecture/06-coding-plan.zh.md](docs/architecture/06-coding-plan.zh.md) (coding plan: required introduction + read confirmation checklist), then read all documents under `docs/architecture/` according to the checklist:
+
+| Document | Contents |
 |---|---|
-| [01-project_target.zh.md](docs/architecture/01-project_target.zh.md) | 项目目标、场景、需求与约束 |
-| [02-C4-graphs.zh.md](docs/architecture/02-C4-graphs.zh.md) | C4 架构图（含 02-c4-graphs/ 全部组件图） |
-| [03-code-layout-design.zh.md](docs/architecture/03-code-layout-design.zh.md) | 代码布局与编码约定 |
-| [04-usecases.zh.md](docs/architecture/04-usecases.zh.md) | 关键用例与里程碑 |
-| [05-roadmap.zh.md](docs/architecture/05-roadmap.zh.md) | 编码路线图与 Provider 配置 |
-| [07-runtime-state-persistence.zh.md](docs/architecture/07-runtime-state-persistence.zh.md) | 运行时配置持久化设计（ControlState） |
+| [01-project_target.zh.md](docs/architecture/01-project_target.zh.md) | Project goals, scenarios, requirements, and constraints |
+| [02-C4-graphs.zh.md](docs/architecture/02-C4-graphs.zh.md) | C4 architecture diagrams (including all component diagrams under 02-c4-graphs/) |
+| [03-code-layout-design.zh.md](docs/architecture/03-code-layout-design.zh.md) | Code layout and coding conventions |
+| [04-usecases.zh.md](docs/architecture/04-usecases.zh.md) | Key use cases and milestones |
+| [05-roadmap.zh.md](docs/architecture/05-roadmap.zh.md) | Implementation roadmap and provider configuration |
+| [07-runtime-state-persistence.zh.md](docs/architecture/07-runtime-state-persistence.zh.md) | Runtime configuration persistence design (ControlState) |
+
+> Linked architecture and manual documents are currently maintained in Chinese. English translations are welcome.
