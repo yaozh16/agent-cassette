@@ -7,12 +7,20 @@ use super::config::ActrailConfig;
 /// 直推 payload 中承载上游 usage 的保留字段名（与 actrail-kv 分析器约定）。
 pub const RESPONSE_USAGE_KEY: &str = "_actrail_response_usage";
 
-/// 上游响应 usage 摘要：prompt/缓存命中/输出 token。
+/// 上游响应观测摘要：prompt/缓存命中/输出 token，以及首 token 时延与总耗时。
+///
+/// 时延字段缺失时保持 `None`、不写 0，与 actrail-kv 侧"缺失不等于 0"的约定一致。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ResponseUsage {
     pub prompt_tokens: u32,
     pub cached_tokens: u32,
     pub completion_tokens: u32,
+    /// 首 token 时延（毫秒）：请求发出到首个内容或工具增量。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ttft_ms: Option<u64>,
+    /// 总耗时（毫秒，wall time）：请求发出到上游流结束。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_ms: Option<u64>,
 }
 
 /// 每个录制请求触发一次直推；失败只记录日志，不影响录制主流程。
@@ -122,12 +130,35 @@ mod tests {
             prompt_tokens: 1000,
             cached_tokens: 768,
             completion_tokens: 42,
+            ttft_ms: Some(320),
+            total_ms: Some(1850),
         };
         let body = build_export_body(&request, Some(&usage)).expect("body");
         assert_eq!(body["model"], "GLM-5.3");
         assert_eq!(body[RESPONSE_USAGE_KEY]["prompt_tokens"], 1000);
         assert_eq!(body[RESPONSE_USAGE_KEY]["cached_tokens"], 768);
         assert_eq!(body[RESPONSE_USAGE_KEY]["completion_tokens"], 42);
+        assert_eq!(body[RESPONSE_USAGE_KEY]["ttft_ms"], 320);
+        assert_eq!(body[RESPONSE_USAGE_KEY]["total_ms"], 1850);
+    }
+
+    #[test]
+    fn export_body_omits_latency_when_it_was_not_measured() {
+        let request = LlmRequest {
+            model: "GLM-5.3".to_string(),
+            ..LlmRequest::default()
+        };
+        let usage = ResponseUsage {
+            prompt_tokens: 10,
+            cached_tokens: 0,
+            completion_tokens: 2,
+            ttft_ms: None,
+            total_ms: None,
+        };
+        let body = build_export_body(&request, Some(&usage)).expect("body");
+        // 缺失时字段不出现，而不是写成 0。
+        assert!(body[RESPONSE_USAGE_KEY].get("ttft_ms").is_none());
+        assert!(body[RESPONSE_USAGE_KEY].get("total_ms").is_none());
     }
 
     #[test]

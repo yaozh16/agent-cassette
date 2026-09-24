@@ -46,6 +46,8 @@ pub struct Trajectory {
     pub cached_tokens: Option<u32>,
     pub output_tokens: Option<u32>,
     pub output_duration_us: Option<u64>,
+    /// 总耗时（请求发出到上游流结束）；未收到流结束信号时为 `None`。
+    pub total_duration_us: Option<u64>,
     pub finish_reason: Option<String>,
     pub hook_operation: Option<HookOperation>,
 }
@@ -162,6 +164,9 @@ impl SessionRecorder {
             prompt_tokens,
             cached_tokens: traj.cached_tokens.unwrap_or(0),
             completion_tokens: traj.output_tokens.unwrap_or(0),
+            // 没有输出 chunk 就没有首 token 时延可言，保持缺失而不是 0。
+            ttft_ms: (!traj.chunks.is_empty()).then(|| u64::from(traj.ttft_ms)),
+            total_ms: traj.total_duration_us.map(|duration| duration / 1000),
         });
         self.actrail
             .export(traj.request_raw.as_ref(), &traj.session_id, response_usage);

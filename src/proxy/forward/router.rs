@@ -152,6 +152,7 @@ impl ForwardRouter {
                 },
                 (total_chars / 4) as u64,
             );
+            observer.mark_stream_end(clock.now_us());
             if let Some(rec) = recorder {
                 let mut traj = observer.finish();
                 traj.group = group.clone();

@@ -10,6 +10,8 @@ pub struct TrajectoryObserver {
     request: NormalizedRequest,
     request_raw: Option<LlmRequest>,
     started_us: u64,
+    /// 上游流结束时刻（用于总耗时）；未收到流结束信号时为 `None`。
+    stream_end_us: Option<u64>,
     chunks: Vec<ChunkRecord>,
     first_output_us: Option<u64>,
     last_output_us: Option<u64>,
@@ -35,6 +37,7 @@ impl TrajectoryObserver {
             request: NormalizedRequest::from(&req),
             request_raw: Some(req),
             started_us,
+            stream_end_us: None,
             chunks: Vec::new(),
             first_output_us: None,
             last_output_us: None,
@@ -58,6 +61,11 @@ impl TrajectoryObserver {
         self.last_output_us = Some(now_us);
     }
 
+    /// 标记上游流结束时刻，用于计算总耗时（wall time）。
+    pub fn mark_stream_end(&mut self, now_us: u64) {
+        self.stream_end_us = Some(now_us);
+    }
+
     /// 记录上游响应的 usage：prompt/缓存命中/输出 token。
     pub fn record_usage(&mut self, usage: &crate::common::contracts::protocol::LlmUsage) {
         self.prompt_tokens = Some(usage.prompt_tokens);
@@ -74,6 +82,10 @@ impl TrajectoryObserver {
             .first_output_us
             .zip(self.last_output_us)
             .map(|(first, last)| last.saturating_sub(first));
+        // 总耗时按 wall time 计：请求发出到上游流结束。
+        let total_duration_us = self
+            .stream_end_us
+            .map(|end| end.saturating_sub(self.started_us));
         let tpot_ms = self.output_tokens.and_then(|tokens| {
             output_duration_us
                 .filter(|duration| tokens > 1 && *duration > 0)
@@ -100,6 +112,7 @@ impl TrajectoryObserver {
             cached_tokens: self.cached_tokens,
             output_tokens: self.output_tokens,
             output_duration_us,
+            total_duration_us,
             finish_reason: self.finish_reason,
             hook_operation: None,
         }
