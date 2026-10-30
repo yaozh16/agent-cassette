@@ -128,6 +128,11 @@ limit = 100
 [script_store]
 root = "data/scripts"
 
+[mcp]
+# MCP stdio 网关磁带根目录（shim 经 mcpServers 配置接入，见 tape-format 手册）。
+root = "data/mcp"
+replay_timing = "recorded"
+
 [control]
 
 [control.state]

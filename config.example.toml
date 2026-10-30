@@ -91,15 +91,14 @@ session_source = "none"
 # default: "agent-cassette"
 source = "agent-cassette"
 
-# 行为捕获（拉方向）：actrailweb REST API base URL，例如 http://127.0.0.1:18080。
-# 留空表示未部署，POST /internal/scripts/{id}/actrail-capture 返回 412。
 [recorder.actrail.capture]
+# actrailweb REST API base URL（例如 http://172.18.0.1:18080）；
+# 留空表示未部署，捕获端点返回不可用。
 # default: ""
 api_url = ""
 # 单请求超时（毫秒）。
 # default: 5000
 timeout_ms = 5000
-
 
 # [recorder.builder] 剧本构建参数（当前无配置项）。
 [recorder.format]
@@ -257,4 +256,16 @@ buffer_capacity = 1024
 export_path = "data/telemetry.ndjson"
 # default: 50
 flush_interval_ms = 50
+
+# mcp: MCP stdio 网关：录制直通观测 + 回放内容寻址
+#   [mcp]
+#   root = "data/mcp"
+#   replay_timing = "recorded"
+[mcp]
+# 回放时延：recorded = 按录制时长回放；instant = 立即返回。
+# default: "recorded"
+replay_timing = "recorded"
+# MCP 磁带根目录（root 相对运行目录）。
+# default: "data/mcp"
+root = "data/mcp"
 

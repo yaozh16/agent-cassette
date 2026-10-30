@@ -345,6 +345,7 @@ pub async fn start_gateway_with_api_base(
         scripts,
         api_base,
         None,
+        None,
     )
     .await
 }
@@ -365,6 +366,27 @@ pub async fn start_gateway_with_actrail(
         scripts,
         "http://127.0.0.1:9/v1",
         Some(actrail_api.to_string()),
+        None,
+    )
+    .await
+}
+
+/// MCP 网关变体：装配指定磁带根目录的 McpService。
+pub async fn start_gateway_with_mcp(
+    scripts_root: &std::path::Path,
+    telemetry_path: &std::path::Path,
+    port: u16,
+    mcp_root: &std::path::Path,
+) -> String {
+    start_gateway_inner(
+        scripts_root,
+        telemetry_path,
+        port,
+        "direct",
+        Vec::new(),
+        "http://127.0.0.1:9/v1",
+        None,
+        Some(mcp_root.to_path_buf()),
     )
     .await
 }
@@ -377,6 +399,7 @@ async fn start_gateway_inner(
     scripts: Vec<Script>,
     api_base: &str,
     actrail_api: Option<String>,
+    mcp_root: Option<std::path::PathBuf>,
 ) -> String {
     // 运行时状态文件与脚本仓库同目录（work 根），测试间隔离。
     let state_file = scripts_root.parent().unwrap().join("control-state.json");
@@ -480,6 +503,13 @@ async fn start_gateway_inner(
                     timeout_ms: 5000,
                 },
             ),
+        )),
+        None => gateway,
+    };
+    let gateway = match mcp_root {
+        Some(root) => gateway.with_mcp(agent_cassette::mcp::McpService::new(
+            agent_cassette::mcp::McpStore::new(root),
+            "recorded".to_string(),
         )),
         None => gateway,
     };

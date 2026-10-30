@@ -121,6 +121,18 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
                 .delete(control::delete_script_hook_plan),
         )
         .route("/internal/schema", get(control::get_schema))
+        .route(
+            "/internal/mcp/sessions/{session}/frames",
+            post(control::post_mcp_frames),
+        )
+        .route(
+            "/internal/mcp/sessions/{session}/call",
+            post(control::post_mcp_call),
+        )
+        .route(
+            "/internal/mcp/sessions/{session}",
+            get(control::get_mcp_tape),
+        )
         .with_state(gateway)
 }
 

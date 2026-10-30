@@ -69,6 +69,21 @@ enum Command {
     Stop,
     /// Show whether the background (-d) instance is running
     Status,
+    /// Run as an MCP stdio shim (record wraps the real server; replay serves from tape)
+    Mcp {
+        /// Shim mode: record | replay
+        #[arg(long)]
+        mode: String,
+        /// Tape / session id
+        #[arg(long)]
+        session: String,
+        /// Gateway base URL, e.g. http://127.0.0.1:8080
+        #[arg(long)]
+        api: String,
+        /// Real MCP server command after -- (record mode only)
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        server_cmd: Vec<String>,
+    },
 }
 
 #[tokio::main]
@@ -111,6 +126,30 @@ async fn run() -> Result<()> {
                 serde_json::to_string_pretty(&schema).unwrap_or_default()
             );
             return Ok(());
+        }
+        // MCP shim 不依赖网关配置文件（api/session/mode 全部来自参数）。
+        Some(Command::Mcp {
+            mode,
+            session,
+            api,
+            server_cmd,
+        }) => {
+            return match mode.as_str() {
+                "record" => {
+                    agent_cassette::mcp::run_record_shim(
+                        session.clone(),
+                        api.clone(),
+                        server_cmd.clone(),
+                    )
+                    .await
+                }
+                "replay" => {
+                    agent_cassette::mcp::run_replay_shim(session.clone(), api.clone()).await
+                }
+                other => Err(Error::Invalid(format!(
+                    "unknown mcp mode {other:?} (expected record|replay)"
+                ))),
+            };
         }
         _ => {}
     }

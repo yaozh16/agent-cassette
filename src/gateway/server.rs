@@ -18,6 +18,7 @@ use super::control::actrail::ActrailPreferenceHandle;
 use super::router::GroupRouter;
 use super::telemetry::EdgeTelemetry;
 use super::{routes, transport, GatewayConfig};
+use crate::mcp::McpService;
 use crate::recorder::actrail::ActrailWebClient;
 
 pub struct Gateway {
@@ -30,6 +31,7 @@ pub struct Gateway {
     script_control: Arc<ScriptControl>,
     actrail: Arc<ActrailPreferenceHandle>,
     actrail_capture: Arc<ActrailWebClient>,
+    mcp: Arc<McpService>,
     state: Arc<ControlStateHandle>,
     account_control: Arc<dyn AccountControl>,
     listen: String,
@@ -157,6 +159,12 @@ impl Gateway {
             actrail_capture: Arc::new(ActrailWebClient::new(
                 &crate::recorder::actrail::ActrailCaptureConfig::default(),
             )),
+            mcp: McpService::new(
+                crate::mcp::McpStore::new(std::path::PathBuf::from(
+                    crate::mcp::McpConfig::default().root,
+                )),
+                crate::mcp::McpConfig::default().replay_timing,
+            ),
             state,
             account_control,
             listen: config.transport.effective_listen_addr(),
@@ -182,6 +190,16 @@ impl Gateway {
 
     pub fn actrail_capture(&self) -> &Arc<ActrailWebClient> {
         &self.actrail_capture
+    }
+
+    /// bootstrap 装配配置驱动的 MCP 网关服务（root 按运行目录解析）。
+    pub fn with_mcp(mut self, service: Arc<McpService>) -> Self {
+        self.mcp = service;
+        self
+    }
+
+    pub fn mcp(&self) -> &Arc<McpService> {
+        &self.mcp
     }
 
     pub fn with_actrail(mut self, handle: Arc<ActrailPreferenceHandle>) -> Self {

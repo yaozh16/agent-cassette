@@ -34,12 +34,13 @@ pub(crate) fn load(raw: &str) -> Result<AppConfig> {
     let script_store = take_config::<ScriptStoreConfig>(sections, "script_store")?;
     let control = take_config::<ControlConfig>(sections, "control")?;
     let telemetry = take_config::<TelemetryConfig>(sections, "telemetry")?;
+    let mcp = take_optional_config::<crate::mcp::McpConfig>(sections, "mcp")?;
     let service_groups = take_service_groups(sections)?;
     if let Some((name, actual)) = sections.iter().next() {
         return Err(Error::configuration(
             name,
             "a registered top-level configuration section",
-            "operation_directory, gateway, proxy, recorder, replay, script_store, control, telemetry, or service_groups",
+            "operation_directory, gateway, proxy, recorder, replay, script_store, control, telemetry, mcp, or service_groups",
             actual.to_string(),
         ));
     }
@@ -52,6 +53,7 @@ pub(crate) fn load(raw: &str) -> Result<AppConfig> {
         script_store,
         control,
         telemetry,
+        mcp,
         service_groups,
     })
 }

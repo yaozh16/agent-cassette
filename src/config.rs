@@ -11,6 +11,7 @@ use crate::common::operation_directory::OperationDirectoryConfig;
 use crate::control::config::ControlConfig;
 use crate::control::group::ServiceGroupConfig;
 use crate::gateway::GatewayConfig;
+use crate::mcp::McpConfig;
 use crate::proxy::ProxyConfig;
 use crate::recorder::RecorderConfig;
 use crate::replay::ReplayConfig;
@@ -31,6 +32,8 @@ pub struct AppConfig {
     pub control: ControlConfig,
     pub telemetry: TelemetryConfig,
     #[serde(default)]
+    pub mcp: McpConfig,
+    #[serde(default)]
     pub service_groups: HashMap<String, ServiceGroupConfig>,
 }
 
@@ -46,6 +49,7 @@ impl Config for AppConfig {
         self.script_store.validate()?;
         self.control.validate()?;
         self.telemetry.validate()?;
+        self.mcp.validate()?;
         for (id, group) in &self.service_groups {
             crate::common::helpers::validate_id(id)?;
             if id == "default" {
@@ -116,6 +120,12 @@ pub fn config_sections() -> Vec<SectionSpec> {
             TelemetryConfig::schema,
             TelemetryConfig::summary(),
             TelemetryConfig::example(),
+        ),
+        SectionSpec::new(
+            "mcp",
+            McpConfig::schema,
+            McpConfig::summary(),
+            McpConfig::example(),
         ),
     ]
 }
@@ -452,6 +462,7 @@ impl Default for AppConfig {
             script_store: Default::default(),
             control: Default::default(),
             telemetry: Default::default(),
+            mcp: McpConfig::default(),
             service_groups: std::collections::HashMap::new(),
         }
     }

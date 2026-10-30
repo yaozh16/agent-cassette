@@ -86,10 +86,12 @@ impl<'a> ServerBootstrap<'a> {
                 account_control,
                 &self.operation_directory,
             )
-            .with_actrail_capture(Arc::new(
-                crate::recorder::actrail::ActrailWebClient::new(
-                    &self.config.recorder.actrail.capture,
-                ),
+            .with_actrail_capture(Arc::new(crate::recorder::actrail::ActrailWebClient::new(
+                &self.config.recorder.actrail.capture,
+            )))
+            .with_mcp(crate::mcp::McpService::new(
+                crate::mcp::McpStore::new(self.operation_directory.resolve(&self.config.mcp.root)),
+                self.config.mcp.replay_timing.clone(),
             )),
         );
 
