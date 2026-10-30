@@ -351,7 +351,10 @@ fn emit_desc_options(
         .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
         .unwrap_or_default();
     if !desc.is_empty() {
-        out.push_str(&format!("# {desc}\n"));
+        // 多行 description（doc comment 换行）逐行补 # 前缀，防止泄漏为裸 TOML。
+        for line in desc.lines() {
+            out.push_str(&format!("# {line}\n"));
+        }
     }
     if !enum_opts.is_empty() {
         out.push_str(&format!("# options: {}\n", enum_opts.join(" | ")));

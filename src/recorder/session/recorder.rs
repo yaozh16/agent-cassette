@@ -48,6 +48,8 @@ pub struct Trajectory {
     pub output_duration_us: Option<u64>,
     /// 总耗时（请求发出到上游流结束）；未收到流结束信号时为 `None`。
     pub total_duration_us: Option<u64>,
+    /// 请求到达网关的绝对时刻（epoch 微秒）；负载画像用。
+    pub started_at_us: Option<u64>,
     pub finish_reason: Option<String>,
     pub hook_operation: Option<HookOperation>,
 }

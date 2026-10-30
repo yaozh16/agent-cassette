@@ -67,6 +67,8 @@ impl ScriptBuilder {
                     output_tokens: traj.output_tokens,
                     output_duration_us: traj.output_duration_us,
                     finish_reason: traj.finish_reason.clone(),
+                    started_at_us: traj.started_at_us,
+                    total_duration_us: traj.total_duration_us,
                 },
                 hook: traj.hook_operation.clone().map(RequestHookMapping),
                 weight: 1.0,

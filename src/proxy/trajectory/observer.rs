@@ -113,6 +113,7 @@ impl TrajectoryObserver {
             output_tokens: self.output_tokens,
             output_duration_us,
             total_duration_us,
+            started_at_us: Some(self.started_us),
             finish_reason: self.finish_reason,
             hook_operation: None,
         }

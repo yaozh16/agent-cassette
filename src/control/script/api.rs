@@ -40,6 +40,14 @@ impl ScriptControl {
         self.store.store().get_script_snapshot(id)
     }
 
+    pub fn put_sidecar(&self, id: &str, name: &str, value: &serde_json::Value) -> Result<()> {
+        self.store.store().put_sidecar(id, name, value)
+    }
+
+    pub fn get_sidecar(&self, id: &str, name: &str) -> Result<Option<serde_json::Value>> {
+        self.store.store().get_sidecar(id, name)
+    }
+
     pub fn health_scan(&self) -> Result<Vec<ScriptHealth>> {
         self.store.store().health_scan()
     }

@@ -1,0 +1,139 @@
+# Container deployment config derived from config.example.toml.
+# Differences: gateway listens on 0.0.0.0 (port mapping), provider seeded with
+# placeholder values (replay-only deployment, empty upstream catalog pre-provisioned).
+
+[operation_directory]
+root = "."
+
+[gateway]
+
+[gateway.auth]
+enabled = false
+
+[gateway.router]
+default_mode = "replay"
+mode_enable = { forward = true, mixed = true, record = true, replay = true, replay-proxy = true }
+
+[gateway.transport]
+listen_addr = "0.0.0.0:8080"
+
+[proxy]
+
+[proxy.forward]
+recording = false
+
+[proxy.governance]
+burst = 20
+enabled = false
+rate_per_sec = 10
+
+[proxy.provider]
+# Placeholder: replay-only deployment never touches the upstream.
+api_base = "http://localhost:9/v1"
+api_key_env = "PLACEHOLDER_API_KEY"
+model = "replay-only"
+provider = "placeholder"
+
+[recorder]
+
+[recorder.actrail]
+enabled = false
+endpoint_key = "llm-primary"
+session_source = "none"
+source = "agent-cassette"
+
+# 行为捕获（拉方向）：actrailweb REST API。colima 部署中 actraild 与
+# actrailweb 运行于 VM 宿主，容器经 cassette-net 网关地址访问。
+[recorder.actrail.capture]
+api_url = "http://172.18.0.1:18080"
+timeout_ms = 5000
+
+[recorder.format]
+provider = "openai"
+
+[recorder.hook]
+
+[recorder.hook.execution]
+
+[recorder.hook.execution.cli]
+allowed_programs = []
+enabled = true
+timeout_ms = 30000
+
+[recorder.hook.store]
+path = "data/hook-plans.json"
+
+[recorder.session]
+retain_request_raw = false
+
+[recorder.trim]
+allow_tools = []
+
+[replay]
+seed = 42
+
+[replay.fallback]
+on_miss = "error"
+
+[replay.fault]
+enabled = false
+heavy_tail_ms = 0
+heavy_tail_prob = 0.0
+
+[replay.hook]
+
+[replay.hook.execution]
+
+[replay.hook.execution.cli]
+allowed_programs = []
+enabled = true
+timeout_ms = 30000
+
+[replay.matcher]
+select = "latest"
+
+[replay.probe]
+enabled = false
+max_concurrency = 64
+max_tokens = 1
+mode = "sync"
+on_error = "fallback_direct"
+strip_tools = true
+sync_tail = "burst"
+timeout_ms = 30000
+
+[replay.shaping]
+mode = "direct"
+
+[replay.shaping.direct]
+tpot_ms = 20
+ttft_ms = 50
+
+[replay.shaping.model.base]
+tpot_ms = 20
+ttft_ms = 50
+
+[replay.shaping.model.kv]
+cache_hit_rate = 0.0
+
+[replay.shaping.model.pd]
+separated = false
+
+[replay.shaping.model.prefix]
+tokens_per_ms = 100.0
+
+[replay.shaping.model.queue]
+limit = 100
+
+[script_store]
+root = "data/scripts"
+
+[control]
+
+[control.state]
+state_file = "data/control-state.json"
+
+[telemetry]
+buffer_capacity = 1024
+export_path = "data/telemetry.ndjson"
+flush_interval_ms = 50

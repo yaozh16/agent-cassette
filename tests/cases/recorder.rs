@@ -76,6 +76,7 @@ async fn recorder_produces_versioned_script() {
         .recording();
 
     let traj = Trajectory {
+        started_at_us: None,
         session_id: "rec-session-1".to_string(),
         group: String::new(),
         provider: "dashscope".to_string(),
@@ -206,6 +207,7 @@ async fn group_recording_syncs_to_global() {
         .recording();
 
     let traj = Trajectory {
+        started_at_us: None,
         session_id: "rec-group-session".to_string(),
         group: "g1".to_string(),
         provider: "dashscope".to_string(),
@@ -297,6 +299,7 @@ async fn session_script_appends_nodes_live() {
         .insert("default".to_string(), replay.clone());
 
     let traj = |content: &str, delta: &str| Trajectory {
+        started_at_us: None,
         session_id: "s1".to_string(),
         group: String::new(),
         provider: "dashscope".to_string(),
@@ -400,6 +403,7 @@ async fn concurrent_same_session_record_keeps_all_nodes() {
         .map(|i| {
             let recorder = recorder.clone();
             let traj = Trajectory {
+                started_at_us: None,
                 session_id: "s1".to_string(),
                 group: String::new(),
                 provider: "dashscope".to_string(),
@@ -476,6 +480,7 @@ async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
         .recording();
 
     let traj = Trajectory {
+        started_at_us: None,
         session_id: "rec-trim-session".to_string(),
         group: String::new(),
         provider: "dashscope".to_string(),
@@ -606,6 +611,7 @@ async fn request_raw_retention_is_opt_in() {
         };
         recorder
             .record_trajectory(Trajectory {
+                started_at_us: None,
                 session_id: "retain-session".to_string(),
                 group: String::new(),
                 provider: "dashscope".to_string(),
@@ -709,6 +715,7 @@ async fn actrail_export_forwards_recorder_session_header() {
     };
     recorder
         .record_trajectory(Trajectory {
+            started_at_us: None,
             session_id: "client-session-9".to_string(),
             group: String::new(),
             provider: "dashscope".to_string(),

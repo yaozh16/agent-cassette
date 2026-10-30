@@ -14,9 +14,11 @@ use crate::proxy::Governance;
 use crate::telemetry::Ingestor;
 
 use super::auth::Auth;
+use super::control::actrail::ActrailPreferenceHandle;
 use super::router::GroupRouter;
 use super::telemetry::EdgeTelemetry;
 use super::{routes, transport, GatewayConfig};
+use crate::recorder::actrail::ActrailWebClient;
 
 pub struct Gateway {
     pub(super) router: Arc<GroupRouter>,
@@ -26,6 +28,8 @@ pub struct Gateway {
     governance: Arc<dyn Governance>,
     telemetry_reader: Arc<Ingestor>,
     script_control: Arc<ScriptControl>,
+    actrail: Arc<ActrailPreferenceHandle>,
+    actrail_capture: Arc<ActrailWebClient>,
     state: Arc<ControlStateHandle>,
     account_control: Arc<dyn AccountControl>,
     listen: String,
@@ -119,6 +123,11 @@ impl Gateway {
             tls_cert,
             tls_key,
         )
+        // AcTrail 偏好：new_in 路径从运行目录 data/ 加载（默认 disabled）；
+        // 其余构造路径（测试 Gateway::new）用纯内存实例，无需改签名。
+        .with_actrail(ActrailPreferenceHandle::load(
+            directory.root().join("data/actrail-preference.json"),
+        ))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -144,6 +153,10 @@ impl Gateway {
             governance,
             telemetry_reader,
             script_control,
+            actrail: ActrailPreferenceHandle::in_memory(),
+            actrail_capture: Arc::new(ActrailWebClient::new(
+                &crate::recorder::actrail::ActrailCaptureConfig::default(),
+            )),
             state,
             account_control,
             listen: config.transport.effective_listen_addr(),
@@ -154,6 +167,26 @@ impl Gateway {
 
     pub fn router(&self) -> &Arc<GroupRouter> {
         &self.router
+    }
+
+    pub fn actrail(&self) -> &Arc<ActrailPreferenceHandle> {
+        &self.actrail
+    }
+
+    /// bootstrap 装配配置驱动的行为捕获客户端（actrailweb API 地址来源
+    /// `[recorder.actrail.capture]`）。
+    pub fn with_actrail_capture(mut self, client: Arc<ActrailWebClient>) -> Self {
+        self.actrail_capture = client;
+        self
+    }
+
+    pub fn actrail_capture(&self) -> &Arc<ActrailWebClient> {
+        &self.actrail_capture
+    }
+
+    pub fn with_actrail(mut self, handle: Arc<ActrailPreferenceHandle>) -> Self {
+        self.actrail = handle;
+        self
     }
 
     pub fn groups(&self) -> &Arc<GroupControl> {

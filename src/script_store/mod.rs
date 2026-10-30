@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::common::contracts::script::{Script, ScriptMeta};
-use crate::common::helpers::error::Result;
+use crate::common::helpers::error::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 pub mod config;
@@ -71,6 +71,21 @@ pub trait ScriptStore: Send + Sync {
                 error: None,
             })
             .collect())
+    }
+
+    /// 负载画像 sidecar：剧本目录内的独立 JSON 文件（不参与版本/索引/修订），
+    /// 随目录删除级联清理。默认实现不支持写入。
+    fn put_sidecar(&self, id: &str, name: &str, value: &serde_json::Value) -> Result<()> {
+        let _ = (id, name, value);
+        Err(Error::Internal(
+            "sidecar not supported by this store".into(),
+        ))
+    }
+
+    /// 读取 sidecar；文件不存在返回 `None`。默认实现视为不存在（降级）。
+    fn get_sidecar(&self, id: &str, name: &str) -> Result<Option<serde_json::Value>> {
+        let _ = (id, name);
+        Ok(None)
     }
 }
 

@@ -22,6 +22,8 @@ fn prefix_script(id: &str, created_at_us: u64, delta: &str, weight: f32) -> Scri
         nodes: vec![ScriptNode {
             match_key: MatchKey::Prefix("hello".to_string()),
             response: RecordedResponseData {
+                started_at_us: None,
+                total_duration_us: None,
                 chunks: vec![RecordedChunk {
                     delta: delta.to_string(),
                     ts_ms: 0,

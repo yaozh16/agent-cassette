@@ -24,3 +24,7 @@ config.toml
 .codex/
 .github/
 .agents/
+# dev-session artifacts (opencode / browser tooling / demo screenshots)
+.omo/
+.playwright-mcp/
+/*.png

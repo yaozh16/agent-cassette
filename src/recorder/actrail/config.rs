@@ -28,6 +28,41 @@ pub struct ActrailConfig {
     pub session_source: String,
     #[serde(default = "default_source")]
     pub source: String,
+    /// 行为捕获（拉方向）：从 actrailweb REST API 拉取 trace 并归档磁带 sidecar。
+    #[serde(default)]
+    pub capture: ActrailCaptureConfig,
+}
+
+/// actrailweb 行为捕获配置：API 地址与请求时限。
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ActrailCaptureConfig {
+    /// actrailweb REST API base URL（例如 http://172.18.0.1:18080）；
+    /// 留空表示未部署，捕获端点返回不可用。
+    #[serde(default)]
+    pub api_url: String,
+    /// 单请求超时（毫秒）。
+    #[serde(default = "default_timeout_ms")]
+    pub timeout_ms: u64,
+}
+
+impl Default for ActrailCaptureConfig {
+    fn default() -> Self {
+        Self {
+            api_url: String::new(),
+            timeout_ms: default_timeout_ms(),
+        }
+    }
+}
+
+impl ActrailCaptureConfig {
+    pub fn configured(&self) -> bool {
+        !self.api_url.trim().is_empty()
+    }
+}
+
+fn default_timeout_ms() -> u64 {
+    5000
 }
 
 const DEFAULT_SESSION_SOURCE: &str = "none";
@@ -42,6 +77,7 @@ impl Default for ActrailConfig {
             model_deployment_key: None,
             session_source: default_session_source(),
             source: default_source(),
+            capture: ActrailCaptureConfig::default(),
         }
     }
 }

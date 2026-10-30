@@ -68,6 +68,10 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
         .route("/internal/telemetry", get(control::get_telemetry))
         .route("/internal/calibration", get(control::get_calibration))
         .route(
+            "/internal/actrail-preference",
+            get(control::get_actrail_preference).put(control::put_actrail_preference),
+        )
+        .route(
             "/internal/upstreams",
             get(control::list_upstreams).post(control::create_upstream),
         )
@@ -97,6 +101,18 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
         .route(
             "/internal/scripts/{id}/export",
             get(control::get_script_export),
+        )
+        .route(
+            "/internal/scripts/{id}/tool-profile",
+            get(control::get_tool_profile).put(control::put_tool_profile),
+        )
+        .route(
+            "/internal/scripts/{id}/actrail-capture",
+            post(control::post_actrail_capture),
+        )
+        .route(
+            "/internal/scripts/{id}/profile",
+            get(control::get_session_profile),
         )
         .route(
             "/internal/scripts/{id}/hook-plan",

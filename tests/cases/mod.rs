@@ -6,6 +6,7 @@ pub mod fallback;
 pub mod gateway_replay;
 pub mod groups;
 pub mod key_list;
+pub mod profile;
 pub mod recorder;
 pub mod replay_proxy;
 pub mod script_editor;

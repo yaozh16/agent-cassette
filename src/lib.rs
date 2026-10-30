@@ -8,6 +8,7 @@ pub mod config;
 mod config_loader;
 pub mod control;
 pub mod gateway;
+pub mod profile;
 pub mod proxy;
 pub mod recorder;
 pub mod replay;

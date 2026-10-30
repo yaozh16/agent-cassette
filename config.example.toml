@@ -91,6 +91,16 @@ session_source = "none"
 # default: "agent-cassette"
 source = "agent-cassette"
 
+# 行为捕获（拉方向）：actrailweb REST API base URL，例如 http://127.0.0.1:18080。
+# 留空表示未部署，POST /internal/scripts/{id}/actrail-capture 返回 412。
+[recorder.actrail.capture]
+# default: ""
+api_url = ""
+# 单请求超时（毫秒）。
+# default: 5000
+timeout_ms = 5000
+
+
 # [recorder.builder] 剧本构建参数（当前无配置项）。
 [recorder.format]
 # default: "openai"

@@ -210,6 +210,14 @@ impl FileScriptStore {
         }
     }
 
+    fn sidecar_path(&self, id: &str, name: &str) -> Result<PathBuf> {
+        crate::common::helpers::validate_id(id)?;
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err(Error::Invalid(format!("invalid sidecar name {name:?}")));
+        }
+        Ok(self.root.join(id).join(format!("{name}.json")))
+    }
+
     fn rebuild_index(&self) -> Result<()> {
         let mut metas = Vec::new();
         for entry in fs::read_dir(&self.root).into_iter().flatten().flatten() {
@@ -497,5 +505,26 @@ impl ScriptStore for FileScriptStore {
 
     fn bump_revision(&self) {
         self.revision.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn put_sidecar(&self, id: &str, name: &str, value: &serde_json::Value) -> Result<()> {
+        let path = self.sidecar_path(id, name)?;
+        if !self.root.join(id).is_dir() {
+            return Err(Error::NotFound(format!("script {id}")));
+        }
+        let data = serde_json::to_vec_pretty(value)?;
+        let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+        fs::write(&tmp, data)?;
+        fs::rename(&tmp, &path)?;
+        Ok(())
+    }
+
+    fn get_sidecar(&self, id: &str, name: &str) -> Result<Option<serde_json::Value>> {
+        let path = self.sidecar_path(id, name)?;
+        if !path.exists() {
+            return Ok(None);
+        }
+        let data = fs::read(path)?;
+        Ok(Some(serde_json::from_slice(&data)?))
     }
 }

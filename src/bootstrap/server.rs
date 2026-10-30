@@ -72,19 +72,26 @@ impl<'a> ServerBootstrap<'a> {
             create_vault(),
             routing.upstreams.clone(),
         );
-        let gateway = Arc::new(Gateway::new_in(
-            &self.config.gateway,
-            routing.router,
-            routing.groups,
-            create_auth(&self.config.gateway.auth),
-            Arc::new(EdgeTelemetry::new(telemetry_sink)),
-            routing.governance,
-            telemetry.clone(),
-            script_control,
-            policy_state.handle,
-            account_control,
-            &self.operation_directory,
-        ));
+        let gateway = Arc::new(
+            Gateway::new_in(
+                &self.config.gateway,
+                routing.router,
+                routing.groups,
+                create_auth(&self.config.gateway.auth),
+                Arc::new(EdgeTelemetry::new(telemetry_sink)),
+                routing.governance,
+                telemetry.clone(),
+                script_control,
+                policy_state.handle,
+                account_control,
+                &self.operation_directory,
+            )
+            .with_actrail_capture(Arc::new(
+                crate::recorder::actrail::ActrailWebClient::new(
+                    &self.config.recorder.actrail.capture,
+                ),
+            )),
+        );
 
         let server = gateway.bind().await?;
         let endpoint = server.endpoint().to_string();

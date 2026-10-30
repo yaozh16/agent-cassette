@@ -144,7 +144,7 @@ function ImportForm({ onImported, onError }) {
 }
 
 // —— 列表页 ——
-export default function Scripts({ onError }) {
+export default function Scripts({ onError, onOpenProfile }) {
   const [scripts, setScripts] = useState([]);
   const [detail, setDetail] = useState(null);
   const [detailRevision, setDetailRevision] = useState(null);
@@ -152,6 +152,7 @@ export default function Scripts({ onError }) {
   const [notice, setNotice] = useState('');
   const [futureId, setFutureId] = useState('');
   const [hookPlanId, setHookPlanId] = useState('');
+  const [actrail, setActrail] = useState(null);
 
   const refresh = async () => {
     const [metadata, health] = await Promise.all([
@@ -175,7 +176,23 @@ export default function Scripts({ onError }) {
 
   useEffect(() => {
     refresh().catch((e) => onError(String(e)));
+    api('/internal/actrail-preference')
+      .then((pref) => setActrail(!!pref.enabled))
+      .catch(() => {});
   }, []);
+
+  const toggleActrail = async () => {
+    const next = !actrail;
+    try {
+      await api('/internal/actrail-preference', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled: next }),
+      });
+      setActrail(next);
+    } catch (e) {
+      onError(String(e));
+    }
+  };
 
   const openDetail = async (id) => {
     try {
@@ -232,9 +249,16 @@ export default function Scripts({ onError }) {
         title="剧本管理"
         description="管理录制会话、Hook 计划和可移植的确定性回放剧本。"
         actions={
-          <Button onClick={() => setShowImport(!showImport)} variant="primary">
-          {showImport ? '收起导入' : '导入剧本'}
-          </Button>
+          <div className="action-group">
+            {actrail != null && (
+              <Button onClick={toggleActrail} variant={actrail ? 'primary' : 'ghost'}>
+                AcTrail 同步抓取：{actrail ? '开' : '关'}
+              </Button>
+            )}
+            <Button onClick={() => setShowImport(!showImport)} variant="primary">
+            {showImport ? '收起导入' : '导入剧本'}
+            </Button>
+          </div>
         }
       />
       <Panel title="剧本 / Sessions" description="录制 session 与剧本 ID 保持一致；点击行操作进入结构化详情。">
@@ -301,6 +325,7 @@ export default function Scripts({ onError }) {
               <td>
                 <div className="action-group">
                 <Button onClick={() => openDetail(s.id)} disabled={s.health !== 'ok'} variant="primary">查看</Button>
+                <Button onClick={() => onOpenProfile?.(s.id)} variant="ghost">画像</Button>
                 <Button onClick={() => setHookPlanId(s.id)} variant="ghost">Hook 计划</Button>
                 <Button onClick={() => doExport(s)} disabled={s.health !== 'ok'} variant="ghost">导出</Button>
                 <Button onClick={() => doDelete(s)} variant="danger">

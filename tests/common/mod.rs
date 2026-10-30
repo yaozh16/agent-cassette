@@ -151,6 +151,8 @@ pub fn sample_script() -> Script {
         nodes: vec![ScriptNode {
             match_key: MatchKey::Prefix("hello".to_string()),
             response: RecordedResponseData {
+                started_at_us: None,
+                total_duration_us: None,
                 chunks: vec![
                     RecordedChunk {
                         delta: "你".to_string(),
@@ -335,6 +337,47 @@ pub async fn start_gateway_with_api_base(
     scripts: Vec<Script>,
     api_base: &str,
 ) -> String {
+    start_gateway_inner(
+        scripts_root,
+        telemetry_path,
+        port,
+        shaping_mode,
+        scripts,
+        api_base,
+        None,
+    )
+    .await
+}
+
+/// AcTrail 行为捕获变体：装配指向 actrailweb API 的捕获客户端。
+pub async fn start_gateway_with_actrail(
+    scripts_root: &std::path::Path,
+    telemetry_path: &std::path::Path,
+    port: u16,
+    scripts: Vec<Script>,
+    actrail_api: &str,
+) -> String {
+    start_gateway_inner(
+        scripts_root,
+        telemetry_path,
+        port,
+        "direct",
+        scripts,
+        "http://127.0.0.1:9/v1",
+        Some(actrail_api.to_string()),
+    )
+    .await
+}
+
+async fn start_gateway_inner(
+    scripts_root: &std::path::Path,
+    telemetry_path: &std::path::Path,
+    port: u16,
+    shaping_mode: &str,
+    scripts: Vec<Script>,
+    api_base: &str,
+    actrail_api: Option<String>,
+) -> String {
     // 运行时状态文件与脚本仓库同目录（work 根），测试间隔离。
     let state_file = scripts_root.parent().unwrap().join("control-state.json");
     let raw = base_toml(
@@ -417,7 +460,7 @@ pub async fn start_gateway_with_api_base(
     );
     let account_control =
         create_account_control(&AccountControlConfig::default(), create_vault(), upstreams);
-    let gateway = Arc::new(Gateway::new(
+    let gateway = Gateway::new(
         &cfg.gateway,
         router,
         groups,
@@ -428,7 +471,19 @@ pub async fn start_gateway_with_api_base(
         script_control,
         state_handle,
         account_control,
-    ));
+    );
+    let gateway = match actrail_api {
+        Some(api_url) => gateway.with_actrail_capture(Arc::new(
+            agent_cassette::recorder::actrail::ActrailWebClient::new(
+                &agent_cassette::recorder::actrail::ActrailCaptureConfig {
+                    api_url,
+                    timeout_ms: 5000,
+                },
+            ),
+        )),
+        None => gateway,
+    };
+    let gateway = Arc::new(gateway);
     let server = gateway.bind().await.unwrap();
     tokio::spawn(async move {
         let _ = server.serve().await;
@@ -513,4 +568,39 @@ pub fn group_chat_body() -> serde_json::Value {
         "messages": [{"role": "user", "content": "hello world"}],
         "stream": true
     })
+}
+
+/// 带绝对到达时刻的最小录制轨迹（画像/录制字段落盘测试用）。
+pub fn sample_trajectory(
+    session_id: &str,
+    started_at_us: Option<u64>,
+) -> agent_cassette::recorder::session::Trajectory {
+    agent_cassette::recorder::session::Trajectory {
+        started_at_us,
+        session_id: session_id.to_string(),
+        group: String::new(),
+        provider: "dashscope".to_string(),
+        model: "GLM-5.2".to_string(),
+        request: agent_cassette::common::contracts::request::NormalizedRequest {
+            model: "GLM-5.2".to_string(),
+            role_seq: vec!["user".to_string()],
+            content_sig: format!("sig-{session_id}"),
+            has_tools: false,
+        },
+        request_raw: None,
+        chunks: vec![agent_cassette::recorder::session::ChunkRecord {
+            delta: "hi".to_string(),
+            ts_ms: 5,
+            tool_calls: vec![],
+        }],
+        ttft_ms: 5,
+        tpot_ms: Some(1.0),
+        prompt_tokens: Some(10),
+        cached_tokens: None,
+        output_tokens: Some(2),
+        output_duration_us: Some(5_000),
+        total_duration_us: Some(20_000),
+        finish_reason: Some("stop".to_string()),
+        hook_operation: None,
+    }
 }

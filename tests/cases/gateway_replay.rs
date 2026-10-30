@@ -61,6 +61,8 @@ async fn recorded_shaping_drift_is_small() {
         nodes: vec![ScriptNode {
             match_key: MatchKey::Prefix("drift".to_string()),
             response: RecordedResponseData {
+                started_at_us: None,
+                total_duration_us: None,
                 chunks: vec![
                     RecordedChunk {
                         delta: "a".to_string(),
@@ -303,6 +305,8 @@ async fn large_prefix_match_uses_index() {
         nodes: vec![ScriptNode {
             match_key: MatchKey::Prefix(big_prefix.clone()),
             response: RecordedResponseData {
+                started_at_us: None,
+                total_duration_us: None,
                 chunks: vec![RecordedChunk {
                     delta: "matched".to_string(),
                     ts_ms: 0,
@@ -485,6 +489,8 @@ async fn tool_call_fragments_replay_with_null_id_name() {
         nodes: vec![ScriptNode {
             match_key: MatchKey::Prefix("list files".to_string()),
             response: RecordedResponseData {
+                started_at_us: None,
+                total_duration_us: None,
                 chunks: vec![
                     RecordedChunk {
                         delta: String::new(),

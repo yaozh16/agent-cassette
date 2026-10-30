@@ -18,6 +18,12 @@ pub struct RecordedResponseData {
     pub output_duration_us: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finish_reason: Option<String>,
+    /// 请求到达网关的绝对时刻（epoch 微秒）；仅负载画像用，回放不消费。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at_us: Option<u64>,
+    /// 请求发出到上游流结束的总耗时（微秒）；仅负载画像用，回放不消费。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_duration_us: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

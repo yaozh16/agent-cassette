@@ -300,6 +300,7 @@ async fn recording_built_before_edit_merges_with_committed_edit() {
             output_tokens: None,
             output_duration_us: None,
             total_duration_us: None,
+            started_at_us: None,
             hook_operation: None,
             request_raw: None,
             finish_reason: Some("stop".to_string()),

@@ -105,3 +105,36 @@
 .stack { display: grid; gap: 12px; }
 .muted { color: var(--color-text-muted); }
 .small { font-size: 12px; }
+
+/* —— 磁带画像：三泳道时间线 / tool 种类 / 时间归属 —— */
+.pf-timeline { margin: 12px 0; }
+.pf-timeline__label { color: var(--color-text-muted); margin-bottom: 4px; }
+.pf-timeline__lanes { border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+.pf-lane { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--color-surface-subtle); }
+.pf-lane + .pf-lane { border-top: 1px dashed var(--color-border); }
+.pf-lane__tag { width: 36px; flex: 0 0 auto; font-size: 10px; font-weight: 680; color: var(--color-text-muted); text-transform: uppercase; }
+.pf-lane__track { position: relative; flex: 1; height: 14px; background: repeating-linear-gradient(90deg, transparent, transparent 24px, rgba(115, 134, 168, .18) 24px, rgba(115, 134, 168, .18) 25px); }
+.pf-span { position: absolute; top: 2px; height: 10px; border-radius: 2px; }
+.pf-span--llm { background: #c0392b; }
+.pf-span--tool { background: #4a6fa5; }
+.pf-span--agent { background: #3f8f6f; }
+.pf-subhead { margin: 16px 0 8px; font-size: 13px; }
+.pf-tool-cell { max-width: 640px; }
+.pf-tool-cell .status-badge { margin: 1px 4px 1px 0; }
+.pf-typemix { display: flex; height: 12px; border-radius: var(--radius-sm); overflow: hidden; margin: 8px 0 12px; background: var(--color-surface-subtle); }
+.pf-typemix__seg { height: 100%; min-width: 1px; }
+.pf-type-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.pf-attr { display: grid; gap: 8px; }
+.pf-attr__bar { display: flex; height: 14px; border-radius: var(--radius-sm); overflow: hidden; background: var(--color-surface-subtle); }
+.pf-attr__seg { height: 100%; min-width: 1px; }
+.pf-attr__seg.pf-attr--llm { background: #c0392b; }
+.pf-attr__seg.pf-attr--tool { background: #4a6fa5; }
+.pf-attr__seg.pf-attr--agent { background: #3f8f6f; }
+.pf-attr__seg.pf-attr--rest { background: rgba(115, 134, 168, .3); }
+.pf-attr__legend { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.pf-attr__chip { display: inline-flex; align-items: center; gap: 6px; }
+.pf-attr__chip::before { content: ''; width: 8px; height: 8px; border-radius: 2px; background: var(--color-border); }
+.pf-attr__chip.pf-attr--llm::before { background: #c0392b; }
+.pf-attr__chip.pf-attr--tool::before { background: #4a6fa5; }
+.pf-attr__chip.pf-attr--agent::before { background: #3f8f6f; }
+.pf-attr__chip.pf-attr--rest::before { background: rgba(115, 134, 168, .3); }

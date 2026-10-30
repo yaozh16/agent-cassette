@@ -7,17 +7,22 @@ use axum::Json;
 
 use crate::common::config::Config;
 use crate::common::contracts::hook::HookPlanDraft;
+use crate::common::contracts::profile::ToolSidecar;
 use crate::common::contracts::script::Script;
 use crate::common::helpers::error::Error;
+use crate::common::helpers::time::{Clock, SystemClock};
 use crate::config::AppConfig;
 use crate::control::group::CreateGroupRequest;
 use crate::control::runtime::policy::RuntimePolicy;
+use crate::profile::build_profile;
 use crate::proxy::governance::GovernanceConfig;
+use crate::recorder::actrail::capture_sidecar;
 use crate::replay::calibrate::{run_timing_calibration, CalibrationConfig};
 use crate::script_store::ScriptHealthStatus;
 use crate::upstream::UpstreamInput;
 
 use super::super::Gateway;
+use super::actrail::ActrailPreference;
 
 /// 配置 root schema（AppConfig::schema()）：web 按 `#/$defs/<Type>` 取子 schema 动态渲染。
 pub async fn get_schema() -> Response {
@@ -188,18 +193,35 @@ fn default_provider() -> String {
 }
 
 /// 剧本导出：跨 Provider 标准 JSON 格式（recorder::format::to_json）。
+/// 剧本导出：单 JSON 信封（provider + script + 可选 tool_profile 行为 sidecar），
+/// 磁带作为自包含任务资产跨机迁移；sidecar 缺失时字段不出现。
 pub async fn get_script_export(
     State(gw): State<Arc<Gateway>>,
     Path(id): Path<String>,
     Query(query): Query<ScriptExportQuery>,
 ) -> Response {
-    match gw.script_control().export_script(&id, &query.provider) {
-        Ok(value) => Json(value).into_response(),
-        Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    let mut value = match gw.script_control().export_script(&id, &query.provider) {
+        Ok(value) => value,
+        Err(e) => return (StatusCode::NOT_FOUND, e.to_string()).into_response(),
+    };
+    let read_sidecar = |name: &str| -> Option<serde_json::Value> {
+        gw.script_control().get_sidecar(&id, name).ok().flatten()
+    };
+    let tool_profile = serde_json::json!({
+        "record": read_sidecar(SIDECAR_TOOL_RECORD),
+        "replay": read_sidecar(SIDECAR_TOOL_REPLAY),
+    });
+    if let Some(object) = value.as_object_mut() {
+        if !tool_profile["record"].is_null() || !tool_profile["replay"].is_null() {
+            object.insert("tool_profile".to_string(), tool_profile);
+        }
     }
+    Json(value).into_response()
 }
 
 /// 剧本导入：接受导出格式（{provider, script}）或裸 Script JSON，导入为新版本。
+/// 剧本导入：接受导出格式（{provider, script, tool_profile?}）或裸 Script JSON，
+/// 导入为新版本；信封携带行为 sidecar 时一并还原落盘。
 pub async fn post_script_import(
     State(gw): State<Arc<Gateway>>,
     Json(value): Json<serde_json::Value>,
@@ -208,6 +230,7 @@ pub async fn post_script_import(
         .get("provider")
         .and_then(|p| p.as_str())
         .unwrap_or("openai");
+    let tool_profile = value.get("tool_profile").cloned();
     let imported = if value.get("script").is_some() {
         gw.script_control().import_script_json(&value, provider)
     } else {
@@ -218,10 +241,26 @@ pub async fn post_script_import(
             }
         }
     };
-    match imported {
-        Ok(script) => (StatusCode::CREATED, Json(script.meta)).into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    let script = match imported {
+        Ok(script) => script,
+        Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    };
+    if let Some(tool_profile) = tool_profile {
+        for (field, name) in [
+            ("record", SIDECAR_TOOL_RECORD),
+            ("replay", SIDECAR_TOOL_REPLAY),
+        ] {
+            if let Some(sidecar) = tool_profile.get(field).filter(|v| !v.is_null()) {
+                if let Err(e) = gw
+                    .script_control()
+                    .put_sidecar(&script.meta.id, name, sidecar)
+                {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
+                }
+            }
+        }
     }
+    (StatusCode::CREATED, Json(script.meta)).into_response()
 }
 
 /// 剧本删除：移除全局仓库全部版本，并级联删除所有服务组中的同名副本。
@@ -443,6 +482,183 @@ pub async fn get_calibration() -> Response {
     })
     .await;
     Json(report).into_response()
+}
+
+/// AcTrail 同步抓取偏好快照（runner 录放包装开关）。
+pub async fn get_actrail_preference(State(gw): State<Arc<Gateway>>) -> Response {
+    match gw.actrail().get() {
+        Ok(preference) => Json(preference).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// AcTrail 偏好热更新：前端录制界面开关，落盘 data/actrail-preference.json。
+pub async fn put_actrail_preference(
+    State(gw): State<Arc<Gateway>>,
+    Json(preference): Json<ActrailPreference>,
+) -> Response {
+    match gw.actrail().set(preference) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+const SIDECAR_TOOL_RECORD: &str = "tool-profile-record";
+const SIDECAR_TOOL_REPLAY: &str = "tool-profile-replay";
+
+fn sidecar_name(mode: &str) -> Option<&'static str> {
+    match mode {
+        "record" => Some(SIDECAR_TOOL_RECORD),
+        "replay" => Some(SIDECAR_TOOL_REPLAY),
+        _ => None,
+    }
+}
+
+/// AcTrail tool 时间片摘要归档：外部编排（run.sh）录/放完成后 PUT 进磁带
+/// sidecar；磁带不存在时拒绝。
+pub async fn put_tool_profile(
+    State(gw): State<Arc<Gateway>>,
+    Path(id): Path<String>,
+    Json(summary): Json<ToolSidecar>,
+) -> Response {
+    if gw.script_control().get_script_snapshot(&id).is_err() {
+        return (StatusCode::NOT_FOUND, format!("script {id} not found")).into_response();
+    }
+    let Some(name) = sidecar_name(&summary.mode) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            format!("invalid mode {:?} (expected record|replay)", summary.mode),
+        )
+            .into_response();
+    };
+    let value = match serde_json::to_value(&summary) {
+        Ok(value) => value,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    match gw.script_control().put_sidecar(&id, name, &value) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// 读取录/放两侧 tool sidecar（缺失维度为 null）。
+pub async fn get_tool_profile(State(gw): State<Arc<Gateway>>, Path(id): Path<String>) -> Response {
+    let record = gw
+        .script_control()
+        .get_sidecar(&id, SIDECAR_TOOL_RECORD)
+        .ok()
+        .flatten();
+    let replay = gw
+        .script_control()
+        .get_sidecar(&id, SIDECAR_TOOL_REPLAY)
+        .ok()
+        .flatten();
+    Json(serde_json::json!({ "record": record, "replay": replay })).into_response()
+}
+
+/// 会话负载画像：磁带 LLM 节点 + AcTrail sidecar 合并分析。
+pub async fn get_session_profile(
+    State(gw): State<Arc<Gateway>>,
+    Path(id): Path<String>,
+) -> Response {
+    let snapshot = match gw.script_control().get_script_snapshot(&id) {
+        Ok(snapshot) => snapshot,
+        Err(_) => return (StatusCode::NOT_FOUND, format!("script {id} not found")).into_response(),
+    };
+    let parse_sidecar = |name: &str| -> Option<ToolSidecar> {
+        gw.script_control()
+            .get_sidecar(&id, name)
+            .ok()
+            .flatten()
+            .and_then(|value| serde_json::from_value(value).ok())
+    };
+    let tool = parse_sidecar(SIDECAR_TOOL_RECORD);
+    let replay = parse_sidecar(SIDECAR_TOOL_REPLAY);
+    Json(build_profile(
+        &snapshot.script,
+        tool.as_ref(),
+        replay.as_ref(),
+    ))
+    .into_response()
+}
+
+#[derive(serde::Deserialize)]
+pub struct ActrailCaptureRequest {
+    #[serde(default = "default_capture_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub trace_name: Option<String>,
+}
+
+fn default_capture_mode() -> String {
+    "record".to_string()
+}
+
+/// 行为捕获：从 actrailweb 拉取 trace，转换为 sidecar 归档进磁带。
+/// trace 命名约定：record 用 session id，replay 用 `{session_id}-replay`
+/// （可用 `trace_name` 显式覆盖）。
+pub async fn post_actrail_capture(
+    State(gw): State<Arc<Gateway>>,
+    Path(id): Path<String>,
+    Json(req): Json<ActrailCaptureRequest>,
+) -> Response {
+    let snapshot = match gw.script_control().get_script_snapshot(&id) {
+        Ok(snapshot) => snapshot,
+        Err(_) => return (StatusCode::NOT_FOUND, format!("script {id} not found")).into_response(),
+    };
+    let Some(name) = sidecar_name(&req.mode) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            format!("invalid mode {:?} (expected record|replay)", req.mode),
+        )
+            .into_response();
+    };
+    let client = gw.actrail_capture();
+    if !client.configured() {
+        return (
+            StatusCode::PRECONDITION_FAILED,
+            "actrail capture not configured (recorder.actrail.capture.api_url empty)".to_string(),
+        )
+            .into_response();
+    }
+    let trace_name = req
+        .trace_name
+        .clone()
+        .unwrap_or_else(|| match req.mode.as_str() {
+            "replay" => format!("{id}-replay"),
+            _ => id.clone(),
+        });
+    let sidecar = match capture_sidecar(
+        client,
+        &req.mode,
+        &trace_name,
+        &snapshot.script,
+        SystemClock.now_us(),
+    )
+    .await
+    {
+        Ok(sidecar) => sidecar,
+        Err(Error::NotFound(message)) => return (StatusCode::NOT_FOUND, message).into_response(),
+        Err(e) => return (StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
+    };
+    let summary = serde_json::json!({
+        "mode": sidecar.mode,
+        "trace_id": sidecar.trace_id,
+        "trace_name": trace_name,
+        "sidecar": name,
+        "tool_spans": sidecar.tool_spans.len(),
+        "agent_spans": sidecar.agent_spans.len(),
+        "llm_spans": sidecar.llm_spans.len(),
+        "session_span_us": sidecar.session_span_us,
+    });
+    let value = match serde_json::to_value(&sidecar) {
+        Ok(value) => value,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    match gw.script_control().put_sidecar(&id, name, &value) {
+        Ok(()) => Json(summary).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
 }
 
 pub async fn list_upstreams(State(gw): State<Arc<Gateway>>) -> Response {

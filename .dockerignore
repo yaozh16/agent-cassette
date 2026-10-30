@@ -1,0 +1,11 @@
+.git
+target
+docs
+assets
+tests
+web/ui/node_modules
+web/dist
+data
+*.md
+config.toml
+.omo
