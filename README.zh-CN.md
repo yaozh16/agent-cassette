@@ -100,3 +100,4 @@ web 仅反代 `/internal/*` 控制面路径（白名单），数据面保持仅�
 | [05-roadmap.zh.md](docs/architecture/05-roadmap.zh.md) | 编码路线图与 Provider 配置 |
 | [07-runtime-state-persistence.zh.md](docs/architecture/07-runtime-state-persistence.zh.md) | 运行时配置持久化设计（ControlState） |
 | [09-egress-replay-roadmap.zh.md](docs/architecture/09-egress-replay-roadmap.zh.md) | 全出口确定性回放：场景清单与风险登记（暂缓决策记录） |
+| [10-replay-session-lock.zh.md](docs/architecture/10-replay-session-lock.zh.md) | 回放锁带：游标按序匹配设计 |

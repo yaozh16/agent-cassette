@@ -1,0 +1,274 @@
+//! 回放锁带 e2e：游标按序 / 重试幂等 / 重同步 / 并发实例互不踩 / 无锁降级。
+//!
+//! 真实网关 + 真实磁带 + 真实 HTTP 请求。录制多轮会话（4 节点，含同前缀
+//! 分叉），验证锁带路由的三级匹配路径。
+
+use crate::common::{free_port, sample_script, start_gateway, temp_dir};
+
+fn multi_turn_script() -> agent_cassette::common::contracts::script::Script {
+    use agent_cassette::common::contracts::script::*;
+    let node = |prefix: &str, delta: &str| ScriptNode {
+        match_key: MatchKey::Prefix(prefix.to_string()),
+        response: RecordedResponseData {
+            chunks: vec![RecordedChunk {
+                delta: delta.to_string(),
+                ts_ms: 5,
+                tool_calls: vec![],
+            }],
+            ttft_ms: 5,
+            tpot_ms: Some(5.0),
+            prompt_tokens: None,
+            cached_tokens: None,
+            output_tokens: Some(1),
+            output_duration_us: Some(5_000),
+            finish_reason: Some("stop".to_string()),
+            started_at_us: None,
+            total_duration_us: None,
+        },
+        hook: None,
+        weight: 1.0,
+    };
+    Script {
+        meta: ScriptMeta {
+            id: "lock-tape".to_string(),
+            name: "lock test".to_string(),
+            version: 1,
+            created_at_us: 1,
+            node_count: 4,
+            source_session: None,
+            provider: Some("test".to_string()),
+            model: Some("GLM-5.2".to_string()),
+            tags: vec![],
+        },
+        nodes: vec![
+            node("hello", "greeting"),
+            node("hello world", "second"),
+            node("hello world again", "third"),
+            node("goodbye", "farewell"),
+        ],
+        request_raw: None,
+    }
+}
+
+async fn send(base: &str, path: &str, content: &str) -> (reqwest::StatusCode, String) {
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{base}{path}"))
+        .json(&serde_json::json!({
+            "model": "GLM-5.2",
+            "messages": [{"role": "user", "content": content}],
+            "stream": true,
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    (status, text)
+}
+
+fn first_delta(text: &str) -> String {
+    for line in text.lines() {
+        if let Some(data) = line.strip_prefix("data: ") {
+            let data = data.trim();
+            if data == "[DONE]" {
+                continue;
+            }
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(data) {
+                if let Some(d) = v["choices"][0]["delta"]["content"].as_str() {
+                    return d.to_string();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+/// 按序回放：4 个请求依次到达，游标快路径（tier=cursor）逐个命中。
+#[tokio::test]
+async fn locked_replay_walks_nodes_in_order() {
+    let work = temp_dir("lock-order");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![multi_turn_script()],
+    )
+    .await;
+    let path = "/mode/replay/sessions/lock-tape/agent-1/v1/chat/completions";
+    let (s1, r1) = send(&base, path, "hello").await;
+    assert_eq!(s1, reqwest::StatusCode::OK);
+    assert_eq!(first_delta(&r1), "greeting", "node 0: {r1}");
+    let (s2, r2) = send(&base, path, "hello world").await;
+    assert_eq!(s2, reqwest::StatusCode::OK);
+    assert_eq!(first_delta(&r2), "second", "node 1: {r2}");
+    let (s3, r3) = send(&base, path, "hello world again").await;
+    assert_eq!(s3, reqwest::StatusCode::OK);
+    assert_eq!(first_delta(&r3), "third", "node 2: {r3}");
+    let (s4, r4) = send(&base, path, "goodbye").await;
+    assert_eq!(s4, reqwest::StatusCode::OK);
+    assert_eq!(first_delta(&r4), "farewell", "node 3: {r4}");
+}
+
+/// 重试幂等：同一请求重发，返回前一节点响应（tier=retry），游标不动。
+#[tokio::test]
+async fn locked_replay_retry_is_idempotent() {
+    let work = temp_dir("lock-retry");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![multi_turn_script()],
+    )
+    .await;
+    let path = "/mode/replay/sessions/lock-tape/agent-1/v1/chat/completions";
+    let (_, r1) = send(&base, path, "hello").await;
+    assert_eq!(first_delta(&r1), "greeting");
+    // 同一请求重发 → 前一节点响应（retry）
+    let (s2, r2) = send(&base, path, "hello").await;
+    assert_eq!(s2, reqwest::StatusCode::OK);
+    assert_eq!(
+        first_delta(&r2),
+        "greeting",
+        "retry should return same node: {r2}"
+    );
+    // 然后正常推进到 node 1
+    let (_, r3) = send(&base, path, "hello world").await;
+    assert_eq!(
+        first_delta(&r3),
+        "second",
+        "after retry, cursor unchanged: {r3}"
+    );
+}
+
+/// 重同步：跳过中间节点直接发后面的请求（模拟异步交错），内容寻址找到
+/// 正确的节点（tier=resync），游标更新。
+#[tokio::test]
+async fn locked_replay_resync_on_out_of_order() {
+    let work = temp_dir("lock-resync");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![multi_turn_script()],
+    )
+    .await;
+    let path = "/mode/replay/sessions/lock-tape/agent-1/v1/chat/completions";
+    // 跳过 node 0，直接发 node 3 的内容（"goodbye"）
+    let (s1, r1) = send(&base, path, "goodbye").await;
+    assert_eq!(s1, reqwest::StatusCode::OK);
+    assert_eq!(
+        first_delta(&r1),
+        "farewell",
+        "resync should find node 3: {r1}"
+    );
+    // 然后回到 node 0（模拟另一条流交错）
+    let (_, r2) = send(&base, path, "hello").await;
+    assert_eq!(first_delta(&r2), "greeting", "resync back to node 0: {r2}");
+    // 再到 node 1
+    let (_, r3) = send(&base, path, "hello world").await;
+    assert_eq!(first_delta(&r3), "second", "resync forward to node 1: {r3}");
+}
+
+/// 并发实例互不踩：两个 agent 实例各自走完磁带，互不干扰。
+#[tokio::test]
+async fn locked_replay_concurrent_instances_isolated() {
+    let work = temp_dir("lock-concurrent");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![multi_turn_script()],
+    )
+    .await;
+    let path_a = "/mode/replay/sessions/lock-tape/agent-a/v1/chat/completions";
+    let path_b = "/mode/replay/sessions/lock-tape/agent-b/v1/chat/completions";
+    // agent-a 走第一步
+    let (_, ra1) = send(&base, path_a, "hello").await;
+    assert_eq!(first_delta(&ra1), "greeting");
+    // agent-b 从头开始（游标独立，不受 agent-a 推进影响）
+    let (_, rb1) = send(&base, path_b, "hello").await;
+    assert_eq!(
+        first_delta(&rb1),
+        "greeting",
+        "agent-b should get node 0: {rb1}"
+    );
+    // agent-a 推进到第二步
+    let (_, ra2) = send(&base, path_a, "hello world").await;
+    assert_eq!(
+        first_delta(&ra2),
+        "second",
+        "agent-a should get node 1: {ra2}"
+    );
+    // agent-b 仍在第一步之后
+    let (_, rb2) = send(&base, path_b, "hello world").await;
+    assert_eq!(
+        first_delta(&rb2),
+        "second",
+        "agent-b should get node 1: {rb2}"
+    );
+}
+
+/// 无锁降级：不使用 instance 路径，走全局内容匹配（原有行为不变）。
+#[tokio::test]
+async fn unlocked_replay_still_works_with_global_matching() {
+    let work = temp_dir("lock-unlocked");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![multi_turn_script()],
+    )
+    .await;
+    let path = "/mode/replay/v1/chat/completions";
+    let (s1, r1) = send(&base, path, "hello").await;
+    assert_eq!(s1, reqwest::StatusCode::OK);
+    assert_eq!(
+        first_delta(&r1),
+        "greeting",
+        "global match should still work: {r1}"
+    );
+}
+
+/// 遥测验证：锁带模式的 replay.match 事件包含 tier 字段。
+#[tokio::test]
+async fn locked_replay_emits_tier_telemetry() {
+    let work = temp_dir("lock-telemetry");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![multi_turn_script()],
+    )
+    .await;
+    let path = "/mode/replay/sessions/lock-tape/agent-1/v1/chat/completions";
+    let _ = send(&base, path, "hello").await;
+    let _ = send(&base, path, "hello world").await;
+    let events: Vec<serde_json::Value> = reqwest::Client::new()
+        .get(format!("{base}/internal/telemetry?limit=50"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let match_events: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|e| e["kind"] == "replay.match")
+        .collect();
+    assert!(match_events.len() >= 2, "events: {events:?}");
+    let tiers: Vec<&str> = match_events
+        .iter()
+        .map(|e| e["detail"]["tier"].as_str().unwrap_or(""))
+        .collect();
+    assert!(
+        tiers.contains(&"cursor"),
+        "expected cursor tier, got: {tiers:?}"
+    );
+}

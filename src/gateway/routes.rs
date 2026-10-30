@@ -30,6 +30,10 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
             post(chat_mode_record_session),
         )
         .route(
+            &format!("/mode/replay/sessions/{{session}}/{{instance}}{CHAT_COMPLETIONS_PATH}"),
+            post(chat_mode_replay_session_instance),
+        )
+        .route(
             &format!("/groups/{{group}}/{{mode}}{CHAT_COMPLETIONS_PATH}"),
             post(chat_group),
         )
@@ -191,6 +195,16 @@ async fn chat_mode_record_session(
     handle_chat(&gateway, &group, "record", "", Some(session), headers, body).await
 }
 
+async fn chat_mode_replay_session_instance(
+    State(gateway): State<Arc<Gateway>>,
+    Path((session, instance)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    let group = gateway.router.default_entry();
+    handle_replay_locked(&gateway, &group, &session, &instance, headers, body).await
+}
+
 async fn chat_group(
     State(gateway): State<Arc<Gateway>>,
     Path((group_id, mode)): Path<(String, String)>,
@@ -260,6 +274,58 @@ async fn handle_chat(
         serde_json::json!({ "mode": mode }),
     );
     let backend = match gateway.router.backend(group, mode) {
+        Ok(backend) => backend,
+        Err(error) => return (StatusCode::NOT_FOUND, error.to_string()).into_response(),
+    };
+    match backend
+        .stream(prepared.context.clone(), prepared.request, body)
+        .await
+    {
+        Ok(stream) => protocol::sse::to_sse_response(stream.events).into_response(),
+        Err(error) => stream_error(gateway, &prepared.group_label, &prepared.context, error),
+    }
+}
+
+/// 回放锁带路由：磁带 + 实例 ID 显式指定，游标按序匹配。
+async fn handle_replay_locked(
+    gateway: &Arc<Gateway>,
+    group: &Arc<GroupEntry>,
+    tape_id: &str,
+    instance_id: &str,
+    headers: HeaderMap,
+    body: serde_json::Value,
+) -> Response {
+    if !group.mode_enabled("replay") {
+        return (
+            StatusCode::NOT_FOUND,
+            format!("mode replay disabled for group {}", group.id),
+        )
+            .into_response();
+    }
+    for id in [tape_id, instance_id] {
+        if let Err(error) = crate::common::helpers::validate_id(id) {
+            return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
+        }
+    }
+    let mut prepared = match prepare_request(gateway, "replay", "", None, &headers, &body) {
+        Ok(prepared) => prepared,
+        Err(response) => return response,
+    };
+    prepared.context.replay_lock = Some(super::router::ReplayLock {
+        tape_id: tape_id.to_string(),
+        instance_id: instance_id.to_string(),
+    });
+    gateway.telemetry.emit(
+        "edge.request",
+        &prepared.group_label,
+        &prepared.context.session_id,
+        &prepared.context.request_id,
+        serde_json::json!({
+            "mode": "replay",
+            "replay_lock": { "tape": tape_id, "instance": instance_id },
+        }),
+    );
+    let backend = match gateway.router.backend(group, "replay") {
         Ok(backend) => backend,
         Err(error) => return (StatusCode::NOT_FOUND, error.to_string()).into_response(),
     };
@@ -444,6 +510,7 @@ fn prepare_request(
         force_recording: mode == "record",
         force_probe: mode == "replay-proxy",
         received_us: SystemClock.now_us(),
+        replay_lock: None,
     };
     Ok(PreparedRequest {
         request,

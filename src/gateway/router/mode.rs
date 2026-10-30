@@ -29,6 +29,15 @@ pub struct BackendContext {
     pub force_probe: bool,
     /// t0：网关收到 Agent 请求时间（us），探针打点对齐用。
     pub received_us: u64,
+    /// 回放锁带：URL 带 instance 路径段时启用按序游标匹配。
+    pub replay_lock: Option<ReplayLock>,
+}
+
+/// 回放锁带：磁带 + agent 实例（游标 key）。
+#[derive(Debug, Clone)]
+pub struct ReplayLock {
+    pub tape_id: String,
+    pub instance_id: String,
 }
 
 pub struct BackendStream {

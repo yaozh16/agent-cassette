@@ -336,6 +336,7 @@ async fn session_script_appends_nodes_live() {
         force_recording: false,
         force_probe: false,
         received_us: 0,
+        replay_lock: None,
     };
 
     // 先在空仓库上建立热索引，再录入首个剧本；首个节点也必须实时进入索引。

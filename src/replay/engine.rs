@@ -45,6 +45,24 @@ pub struct ReplayEngine {
     probe_client: Option<Arc<dyn ProbeClient>>,
     probe_sem: Arc<Semaphore>,
     fallback: Option<Arc<dyn LlmBackend>>,
+    /// 锁带回放：per-(tape, instance) 游标状态。
+    locked_sessions: RwLock<std::collections::HashMap<String, LockedSession>>,
+}
+
+/// 锁带会话的游标状态。
+struct LockedSession {
+    cursor: usize,
+    last_access_us: u64,
+}
+
+/// 锁带匹配结果。
+struct LockedMatch {
+    script: Arc<Script>,
+    node_idx: usize,
+    /// cursor / retry / resync / miss（遥测用）。
+    tier: &'static str,
+    cursor_before: usize,
+    cursor_after: usize,
 }
 
 impl ReplayEngine {
@@ -146,6 +164,7 @@ impl ReplayEngine {
             probe_client,
             probe_sem: Arc::new(Semaphore::new(cfg.probe.max_concurrency)),
             fallback,
+            locked_sessions: RwLock::new(std::collections::HashMap::new()),
         })
     }
 
@@ -191,6 +210,124 @@ impl ScriptUpdateSink for ReplayEngine {
     }
 }
 
+impl ReplayEngine {
+    fn locked_match(
+        &self,
+        lock: &crate::gateway::router::ReplayLock,
+        normalized: &NormalizedRequest,
+        now_us: u64,
+    ) -> Result<LockedMatch> {
+        let script = self.loader.load_latest(&lock.tape_id)?;
+        let key = format!("{}/{}", lock.tape_id, lock.instance_id);
+        let cursor_before;
+        let cursor_after;
+        let node_idx;
+
+        {
+            let mut sessions = self
+                .locked_sessions
+                .write()
+                .map_err(|_| Error::Internal("locked sessions poisoned".into()))?;
+            if sessions.len() > 10_000 {
+                sessions.retain(|_, s| now_us.saturating_sub(s.last_access_us) < 600_000_000);
+            }
+            let session = sessions.entry(key).or_insert(LockedSession {
+                cursor: 0,
+                last_access_us: now_us,
+            });
+            session.last_access_us = now_us;
+            cursor_before = session.cursor;
+
+            let c = session.cursor;
+            if c < script.nodes.len() && node_prefix_match(&script.nodes[c], normalized) {
+                node_idx = c;
+                session.cursor = c + 1;
+                cursor_after = c + 1;
+                return Ok(LockedMatch {
+                    script,
+                    node_idx,
+                    tier: "cursor",
+                    cursor_before,
+                    cursor_after,
+                });
+            }
+            if c > 0 && node_prefix_match(&script.nodes[c - 1], normalized) {
+                node_idx = c - 1;
+                cursor_after = c;
+                return Ok(LockedMatch {
+                    script,
+                    node_idx,
+                    tier: "retry",
+                    cursor_before,
+                    cursor_after,
+                });
+            }
+            match find_node_in_tape(&script, normalized) {
+                Some(idx) => {
+                    node_idx = idx;
+                    session.cursor = idx + 1;
+                    cursor_after = idx + 1;
+                }
+                None => {
+                    return Ok(LockedMatch {
+                        script,
+                        node_idx: usize::MAX,
+                        tier: "miss",
+                        cursor_before,
+                        cursor_after: c,
+                    });
+                }
+            }
+        }
+
+        Ok(LockedMatch {
+            script,
+            node_idx,
+            tier: "resync",
+            cursor_before,
+            cursor_after,
+        })
+    }
+}
+
+fn node_prefix_match(
+    node: &crate::common::contracts::script::ScriptNode,
+    normalized: &NormalizedRequest,
+) -> bool {
+    use crate::common::contracts::script::MatchKey;
+    match &node.match_key {
+        MatchKey::Prefix(p) => normalized.content_sig.starts_with(p.as_str()),
+        MatchKey::Exact(e) => &normalized.content_sig == e,
+        MatchKey::Structured(s) => {
+            s.model.as_deref() == Some(normalized.model.as_str()) || s.model.is_none()
+        }
+    }
+}
+
+fn find_node_in_tape(script: &Script, normalized: &NormalizedRequest) -> Option<usize> {
+    use crate::common::contracts::script::MatchKey;
+    let mut best: Option<(usize, usize)> = None;
+    for (i, node) in script.nodes.iter().enumerate() {
+        let matched = match &node.match_key {
+            MatchKey::Prefix(p) => normalized.content_sig.starts_with(p.as_str()),
+            MatchKey::Exact(e) => &normalized.content_sig == e,
+            MatchKey::Structured(_) => false,
+        };
+        if matched {
+            let len = match &node.match_key {
+                MatchKey::Prefix(p) => p.len(),
+                MatchKey::Exact(e) => e.len(),
+                _ => 0,
+            };
+            match best {
+                Some((best_len, _)) if best_len >= len => {}
+                _ => best = Some((len, i)),
+            }
+        }
+    }
+    best.map(|(_, i)| i)
+}
+
 #[async_trait]
 impl LlmBackend for ReplayEngine {
     async fn stream(
@@ -206,6 +343,67 @@ impl LlmBackend for ReplayEngine {
             .map(|p| p.clone())
             .map_err(|_| Error::Internal("policy lock poisoned".into()))?;
 
+        // 锁带路径：三级匹配（cursor / retry / resync），不进全局索引。
+        if let Some(lock) = ctx.replay_lock.clone() {
+            let lock_ref = &lock;
+            let now_us = ctx.received_us;
+            let matched = self.locked_match(lock_ref, &normalized, now_us)?;
+            if matched.tier == "miss" {
+                self.telemetry.emit(
+                    "replay.match",
+                    &ctx.group,
+                    &ctx.session_id,
+                    &ctx.request_id,
+                    serde_json::json!({
+                        "mode": "locked",
+                        "tier": "miss",
+                        "script": lock_ref.tape_id,
+                        "cursor": matched.cursor_before,
+                    }),
+                );
+                return super::fallback::decide(
+                    self.fallback.clone(),
+                    policy.fallback.on_miss,
+                    "locked_miss",
+                    Some(&lock_ref.tape_id),
+                    None,
+                    ctx,
+                    req,
+                    raw,
+                    &self.telemetry,
+                )
+                .await;
+            }
+            self.telemetry.emit(
+                "replay.match",
+                &ctx.group,
+                &ctx.session_id,
+                &ctx.request_id,
+                serde_json::json!({
+                    "mode": "locked",
+                    "tier": matched.tier,
+                    "script": matched.script.meta.id,
+                    "node": matched.node_idx,
+                    "cursor_before": matched.cursor_before,
+                    "cursor_after": matched.cursor_after,
+                }),
+            );
+            return self
+                .serve_matched_node(
+                    matched.script,
+                    matched.node_idx,
+                    ctx,
+                    req,
+                    raw,
+                    normalized,
+                    policy,
+                    1,
+                    "locked".to_string(),
+                )
+                .await;
+        }
+
+        // 全局内容寻址路径（原有行为，不修改）。
         let global = self.ensure_global()?;
         let candidates = {
             let idx = global
@@ -229,7 +427,7 @@ impl LlmBackend for ReplayEngine {
         }
         let select_policy = policy.matcher_select.unwrap_or(self.select);
         let candidate_count = candidates.len();
-        let select_name = select_policy.as_str();
+        let select_name = select_policy.as_str().to_string();
         let select_seed = seed_for(policy.seed, &normalized.content_sig);
         let selected = super::matcher::select::select(select_policy, &candidates, select_seed);
         let script_id = selected.script_id.clone();
@@ -251,6 +449,35 @@ impl LlmBackend for ReplayEngine {
                 .await;
             }
         };
+        self.serve_matched_node(
+            script,
+            node_idx,
+            ctx,
+            req,
+            raw,
+            normalized,
+            policy,
+            candidate_count,
+            select_name,
+        )
+        .await
+    }
+}
+
+impl ReplayEngine {
+    /// 已匹配节点的公共服务路径：hook → 整形 → 故障注入 → 流构建。
+    async fn serve_matched_node(
+        &self,
+        script: Arc<Script>,
+        node_idx: usize,
+        ctx: BackendContext,
+        req: crate::common::contracts::protocol::LlmRequest,
+        raw: serde_json::Value,
+        normalized: NormalizedRequest,
+        policy: RuntimePolicy,
+        candidate_count: usize,
+        select_name: String,
+    ) -> Result<BackendStream> {
         let node = &script.nodes[node_idx];
         self.hook_gate.execute(node.hook.as_ref()).await?;
 

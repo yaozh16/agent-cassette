@@ -10,5 +10,6 @@ pub mod mcp;
 pub mod mcp_http;
 pub mod profile;
 pub mod recorder;
+pub mod replay_lock;
 pub mod replay_proxy;
 pub mod script_editor;
