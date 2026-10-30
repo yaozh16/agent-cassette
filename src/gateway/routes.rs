@@ -133,6 +133,13 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
             "/internal/mcp/sessions/{session}",
             get(control::get_mcp_tape),
         )
+        .route(
+            "/internal/mcp/http/sessions/{session}/upstream",
+            axum::routing::put(crate::mcp::http::handlers::put_mcp_upstream)
+                .get(crate::mcp::http::handlers::get_mcp_upstream)
+                .delete(crate::mcp::http::handlers::delete_mcp_upstream),
+        )
+        .merge(crate::mcp::http::routes())
         .with_state(gateway)
 }
 

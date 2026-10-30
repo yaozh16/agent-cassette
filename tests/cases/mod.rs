@@ -7,6 +7,7 @@ pub mod gateway_replay;
 pub mod groups;
 pub mod key_list;
 pub mod mcp;
+pub mod mcp_http;
 pub mod profile;
 pub mod recorder;
 pub mod replay_proxy;

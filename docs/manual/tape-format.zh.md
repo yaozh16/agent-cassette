@@ -225,37 +225,59 @@ runner 录/放前查询以决定是否用 `actrailctl launch` 包装 agent；前
   → 无真实上游依赖；磁带耗尽后的新请求触发 loop 防护（harness 兜底强杀）
 ```
 
-## 7. MCP 磁带（stdio 网关平面）
+## 7. MCP 磁带（双传输网关平面）
 
-LLM 磁带之外的第二类平面：MCP 工具调用的录制 / 回放。agent 经
-mcpServers 配置接入（零改码），shim 与网关分工：
+LLM 磁带之外的第二类平面：MCP 工具调用的录制 / 回放。两种传输共用同一
+磁带格式与内容寻址核心，按 agent 的接入方式二选一：
+
+**stdio**（本地 server）—— agent 的 mcpServers 配置指向 shim 子命令：
 
 ```
-agent 的 mcpServers:
-  memory: { "command": "agent-cassette",
+"memory": { "command": "agent-cassette",
             "args": ["mcp", "--mode", "record", "--session", "<tape-id>",
                      "--api", "http://<gateway>:8080",
                      "--", "npx", "-y", "@modelcontextprotocol/server-memory"] }
 ```
 
-- **录制**：shim 派生真实 MCP server 为子进程，stdio 逐行直通（不挡道）；
+- 录制：shim 派生真实 MCP server 为子进程，stdio 逐行直通（不挡道）；
   每帧异步上报 `POST /internal/mcp/sessions/{id}/frames`，网关按 JSON-RPC
   id 配对落带
-- **回放**：`--mode replay`（无 `--` 子命令），每个请求经
-  `POST /internal/mcp/sessions/{id}/call` 内容寻址匹配——tools/call 按
-  （工具名 + canonical 参数 JSON，键序无关），其余方法按 method；同键
-  多次调用 FIFO 顺序消费；未命中合成 error（-32003）；响应 id 由 shim
-  改写为回放时请求的 id
-- **时延**：`[mcp] replay_timing = "recorded"`（按录制时长回放）或
-  `"instant"`（立即返回）
+- 回放：`--mode replay`（无 `--` 子命令），每个请求经
+  `POST /internal/mcp/sessions/{id}/call` 内容寻址匹配
+
+**Streamable HTTP**（远程 server，2025-03-26）—— agent 的 remote url 直接
+指向网关（零 shim）：
+
+```
+"memory": { "url": "http://<gateway>:8080/mcp/record/sessions/<tape-id>/mcp" }
+```
+
+- 录制前经控制面注册真实上游：
+  `PUT /internal/mcp/http/sessions/{id}/upstream {"url": "https://real/mcp"}`
+- 录制：网关把 POST 透明转发上游并观测——JSON 响应整体中继配对，
+  SSE 响应**逐事件中继 + 逐事件观测**（事件间隔即录制时延）；通知 202；
+  GET（server 主动通道）透传；Mcp-Session-Id 透传上游签发值
+- 回放：`/mcp/replay/sessions/{id}/mcp`——内容寻址匹配（同 stdio 核心）；
+  JSON 按录制时延应答，SSE 逐事件按录制间隔回放；id 改写为回放请求的
+  id；initialize 合成会话头；GET 405（无 server 主动消息）、DELETE 200
+
+**匹配与时延（两传输共用）**：tools/call 按（工具名 + canonical 参数
+JSON，键序无关），其余方法按 method；同键多次调用 FIFO 顺序消费；未命中
+合成 error（-32003）。时延策略 `[mcp] replay_timing = "recorded"`（按录制
+时长回放）或 `"instant"`（立即返回）。
 
 ```
 data/mcp/<session>/
 ├── v1.meta.json     # session_id / version / call_count
 └── v1.calls.jsonl   # 每行一次调用：{method, request_raw, response_raw,
                      #   started_at_us, duration_us, tool_call{name,
-                     #   canonical_args}, is_error}
+                     #   canonical_args}, is_error, http{content_type,
+                     #   events[{data, delay_ms}]}}
 ```
+
+`http` 字段仅 Streamable HTTP 录制出现：`content_type` 标记响应形态
+（json / sse），`events` 为 SSE 事件序列（`delay_ms` 相对上一事件，首
+事件即请求→响应时延）。stdio 平面缺省。
 
 与负载画像的联动：调用记录自带微秒时刻与时长，可作为 MCP 工具片并
 入画像时间线（补上 AcTrail exec→exit 视角对 MCP server 进程内工作的

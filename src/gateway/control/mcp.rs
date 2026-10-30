@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 
-use crate::common::contracts::mcp::{McpFrameBatch, McpReplayRequest, McpReplayResponse};
+use crate::common::contracts::mcp::{McpFrameBatch, McpReplayRequest};
 
 use super::super::Gateway;
 
