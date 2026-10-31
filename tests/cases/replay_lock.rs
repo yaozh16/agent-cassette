@@ -235,7 +235,180 @@ async fn unlocked_replay_still_works_with_global_matching() {
     );
 }
 
-/// 遥测验证：锁带模式的 replay.match 事件包含 tier 字段。
+/// subagent 异步交错：两条独立对话链（parent + subagent）在同一磁带内，
+/// 交错发送请求，per-chain 游标不跳、每个请求拿到正确响应。
+#[tokio::test]
+async fn locked_replay_subagent_interleaving_per_chain() {
+    use agent_cassette::common::contracts::script::*;
+    let node = |prefix: &str, delta: &str| ScriptNode {
+        match_key: MatchKey::Prefix(prefix.to_string()),
+        response: RecordedResponseData {
+            chunks: vec![RecordedChunk {
+                delta: delta.to_string(),
+                ts_ms: 5,
+                tool_calls: vec![],
+            }],
+            ttft_ms: 5,
+            tpot_ms: Some(5.0),
+            prompt_tokens: None,
+            cached_tokens: None,
+            output_tokens: Some(1),
+            output_duration_us: Some(5_000),
+            finish_reason: Some("stop".to_string()),
+            started_at_us: None,
+            total_duration_us: None,
+        },
+        hook: None,
+        weight: 1.0,
+    };
+    // 磁带模拟录制时的交错序：parent 2轮 → subagent 2轮 → parent 1轮
+    // 两条链的前缀完全独立（"fix" vs "analyze"）
+    let script = Script {
+        meta: ScriptMeta {
+            id: "interleave-tape".to_string(),
+            name: "interleave".to_string(),
+            version: 1,
+            created_at_us: 1,
+            node_count: 5,
+            source_session: None,
+            provider: Some("test".to_string()),
+            model: Some("GLM-5.2".to_string()),
+            tags: vec![],
+        },
+        nodes: vec![
+            node("fix the bug", "parent-1"),
+            node("fix the bug done now test", "parent-2"),
+            node("analyze src/main.rs", "sub-1"),
+            node("analyze src/main.rs found issue check line", "sub-2"),
+            node("fix the bug done now test passed commit", "parent-3"),
+        ],
+        request_raw: None,
+    };
+    let work = temp_dir("lock-interleave");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![script],
+    )
+    .await;
+    let path = "/mode/replay/sessions/interleave-tape/agent-1/v1/chat/completions";
+
+    // 回放时调度变了：P1 → S1 → P2 → S2 → P3（subagent 先于 parent 第二轮）
+    let (_, r1) = send(&base, path, "fix the bug").await;
+    assert_eq!(first_delta(&r1), "parent-1", "P1: {r1}");
+
+    let (_, r2) = send(&base, path, "analyze src/main.rs").await;
+    assert_eq!(first_delta(&r2), "sub-1", "S1 (subagent starts): {r2}");
+
+    // P2 到达时 parent 链的游标在节点1（subagent 链的游标在节点2）
+    // Per-chain: P2 应该走 parent 链的 cursor，而不是跳到 subagent 的位置
+    let (_, r3) = send(&base, path, "fix the bug done now test").await;
+    assert_eq!(
+        first_delta(&r3),
+        "parent-2",
+        "P2 (parent chain, not sub): {r3}"
+    );
+
+    let (_, r4) = send(&base, path, "analyze src/main.rs found issue check line").await;
+    assert_eq!(first_delta(&r4), "sub-2", "S2 (subagent chain): {r4}");
+
+    let (_, r5) = send(&base, path, "fix the bug done now test passed commit").await;
+    assert_eq!(
+        first_delta(&r5),
+        "parent-3",
+        "P3 (parent chain final): {r5}"
+    );
+}
+
+/// 遥测验证：交错场景下 tier 分布（首次 resync 后，同链后续应走 cursor）。
+#[tokio::test]
+async fn locked_replay_interleave_tier_distribution() {
+    use agent_cassette::common::contracts::script::*;
+    let node = |prefix: &str, delta: &str| ScriptNode {
+        match_key: MatchKey::Prefix(prefix.to_string()),
+        response: RecordedResponseData {
+            chunks: vec![RecordedChunk {
+                delta: delta.to_string(),
+                ts_ms: 5,
+                tool_calls: vec![],
+            }],
+            ttft_ms: 5,
+            tpot_ms: Some(5.0),
+            prompt_tokens: None,
+            cached_tokens: None,
+            output_tokens: Some(1),
+            output_duration_us: Some(5_000),
+            finish_reason: Some("stop".to_string()),
+            started_at_us: None,
+            total_duration_us: None,
+        },
+        hook: None,
+        weight: 1.0,
+    };
+    let script = Script {
+        meta: ScriptMeta {
+            id: "tier-tape".to_string(),
+            name: "tier".to_string(),
+            version: 1,
+            created_at_us: 1,
+            node_count: 4,
+            source_session: None,
+            provider: Some("test".to_string()),
+            model: Some("GLM-5.2".to_string()),
+            tags: vec![],
+        },
+        nodes: vec![
+            node("alpha", "a1"),
+            node("alpha next", "a2"),
+            node("beta", "b1"),
+            node("beta more", "b2"),
+        ],
+        request_raw: None,
+    };
+    let work = temp_dir("lock-tier-dist");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![script],
+    )
+    .await;
+    let path = "/mode/replay/sessions/tier-tape/agent-1/v1/chat/completions";
+
+    // alpha 链走 2 步，beta 链走 2 步，交错：A1 B1 A2 B2
+    let _ = send(&base, path, "alpha").await; // cursor（首条链）
+    let _ = send(&base, path, "beta").await; // resync（新链）
+    let _ = send(&base, path, "alpha next").await; // cursor（alpha 链续）
+    let _ = send(&base, path, "beta more").await; // cursor（beta 链续）
+
+    let events: Vec<serde_json::Value> = reqwest::Client::new()
+        .get(format!("{base}/internal/telemetry?limit=100"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let locked: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|e| e["kind"] == "replay.match" && e["detail"]["mode"] == "locked")
+        .collect();
+    // Ring buffer 逆序返回，反转为时间正序。
+    let tiers: Vec<&str> = locked
+        .iter()
+        .rev()
+        .map(|e| e["detail"]["tier"].as_str().unwrap_or(""))
+        .collect();
+    // A1=cursor, B1=resync（新链）, A2=cursor（alpha链不跳）, B2=cursor（beta链不跳）
+    assert_eq!(
+        tiers,
+        vec!["cursor", "resync", "cursor", "cursor"],
+        "expected per-chain cursor (no jumping), got: {tiers:?}"
+    );
+}
 #[tokio::test]
 async fn locked_replay_emits_tier_telemetry() {
     let work = temp_dir("lock-telemetry");

@@ -49,9 +49,18 @@ pub struct ReplayEngine {
     locked_sessions: RwLock<std::collections::HashMap<String, LockedSession>>,
 }
 
-/// 锁带会话的游标状态。
+/// 一条对话链的位置提示：parent 和每个 subagent 各一条。
+struct ChainPosition {
+    /// 该链最近命中的节点（前缀归属判定用）。
+    last_matched: usize,
+    /// 该链下一次尝试的节点位置。
+    next: usize,
+}
+
+/// 锁带会话：per-chain 位置提示集合。
+/// 顺序回放 = 1 条；异步 subagent = 每条对话链各一条，互不跳。
 struct LockedSession {
-    cursor: usize,
+    positions: Vec<ChainPosition>,
     last_access_us: u64,
 }
 
@@ -61,6 +70,8 @@ struct LockedMatch {
     node_idx: usize,
     /// cursor / retry / resync / miss（遥测用）。
     tier: &'static str,
+    /// 命中的链（首节点索引，遥测用）。
+    chain_root: usize,
     cursor_before: usize,
     cursor_after: usize,
 }
@@ -219,75 +230,177 @@ impl ReplayEngine {
     ) -> Result<LockedMatch> {
         let script = self.loader.load_latest(&lock.tape_id)?;
         let key = format!("{}/{}", lock.tape_id, lock.instance_id);
-        let cursor_before;
-        let cursor_after;
-        let node_idx;
 
-        {
-            let mut sessions = self
-                .locked_sessions
-                .write()
-                .map_err(|_| Error::Internal("locked sessions poisoned".into()))?;
-            if sessions.len() > 10_000 {
-                sessions.retain(|_, s| now_us.saturating_sub(s.last_access_us) < 600_000_000);
+        let mut sessions = self
+            .locked_sessions
+            .write()
+            .map_err(|_| Error::Internal("locked sessions poisoned".into()))?;
+        if sessions.len() > 10_000 {
+            sessions.retain(|_, s| now_us.saturating_sub(s.last_access_us) < 600_000_000);
+        }
+        let session = sessions.entry(key).or_insert(LockedSession {
+            positions: vec![ChainPosition {
+                last_matched: 0,
+                next: 0,
+            }],
+            last_access_us: now_us,
+        });
+        session.last_access_us = now_us;
+
+        // Phase 1: try each chain's position (O(chain) per chain, 通常 1-3 条).
+        // 链归属：请求 content_sig 必须以该链 last_matched 的 key 为前缀，
+        // 防止 A 链的游标误吞 B 链的请求（磁带内交错时节点索引不区分链）。
+        for pos in session.positions.iter_mut() {
+            if !request_belongs_to_chain(&script, pos.last_matched, normalized) {
+                continue;
             }
-            let session = sessions.entry(key).or_insert(LockedSession {
-                cursor: 0,
-                last_access_us: now_us,
-            });
-            session.last_access_us = now_us;
-            cursor_before = session.cursor;
-
-            let c = session.cursor;
-            if c < script.nodes.len() && node_prefix_match(&script.nodes[c], normalized) {
-                node_idx = c;
-                session.cursor = c + 1;
-                cursor_after = c + 1;
+            if pos.next < script.nodes.len()
+                && node_prefix_match(&script.nodes[pos.next], normalized)
+            {
+                let node_idx = pos.next;
+                pos.last_matched = node_idx;
+                pos.next = next_in_chain(&script, node_idx);
                 return Ok(LockedMatch {
-                    script,
+                    script: script.clone(),
                     node_idx,
                     tier: "cursor",
-                    cursor_before,
-                    cursor_after,
+                    chain_root: chain_root_of(&script, node_idx),
+                    cursor_before: node_idx,
+                    cursor_after: pos.next,
                 });
             }
-            if c > 0 && node_prefix_match(&script.nodes[c - 1], normalized) {
-                node_idx = c - 1;
-                cursor_after = c;
-                return Ok(LockedMatch {
-                    script,
-                    node_idx,
-                    tier: "retry",
-                    cursor_before,
-                    cursor_after,
-                });
-            }
-            match find_node_in_tape(&script, normalized) {
-                Some(idx) => {
-                    node_idx = idx;
-                    session.cursor = idx + 1;
-                    cursor_after = idx + 1;
-                }
-                None => {
-                    return Ok(LockedMatch {
-                        script,
-                        node_idx: usize::MAX,
-                        tier: "miss",
-                        cursor_before,
-                        cursor_after: c,
-                    });
+            // Retry：精确匹配 last_matched（同请求重发），前缀匹配会误吞下一轮。
+            if pos.last_matched < script.nodes.len() {
+                if let Some(key) = node_key(&script.nodes[pos.last_matched]) {
+                    if normalized.content_sig == key {
+                        return Ok(LockedMatch {
+                            script: script.clone(),
+                            node_idx: pos.last_matched,
+                            tier: "retry",
+                            chain_root: chain_root_of(&script, pos.last_matched),
+                            cursor_before: pos.next,
+                            cursor_after: pos.next,
+                        });
+                    }
                 }
             }
         }
 
+        // Phase 2: resync（带内内容寻址）。
+        let Some(node_idx) = find_node_in_tape(&script, normalized) else {
+            return Ok(LockedMatch {
+                script: script.clone(),
+                node_idx: usize::MAX,
+                tier: "miss",
+                chain_root: usize::MAX,
+                cursor_before: 0,
+                cursor_after: 0,
+            });
+        };
+
+        // Phase 3: chain 归属（resync 结果是已有链的延续还是新链）。
+        let mut assigned = false;
+        for pos in session.positions.iter_mut() {
+            if node_continues_chain(&script, node_idx, pos.last_matched) {
+                pos.last_matched = node_idx;
+                pos.next = next_in_chain(&script, node_idx);
+                assigned = true;
+                break;
+            }
+        }
+        if !assigned {
+            session.positions.push(ChainPosition {
+                last_matched: node_idx,
+                next: next_in_chain(&script, node_idx),
+            });
+            if session.positions.len() > 16 {
+                session.positions.remove(0);
+            }
+        }
+
         Ok(LockedMatch {
-            script,
+            script: script.clone(),
             node_idx,
             tier: "resync",
-            cursor_before,
-            cursor_after,
+            chain_root: chain_root_of(&script, node_idx),
+            cursor_before: node_idx,
+            cursor_after: node_idx + 1,
         })
     }
+}
+
+/// 节点 Q 是否延续 last_matched 所在的链（Q 的 key 以 last_matched 的 key 为前缀）。
+fn node_continues_chain(script: &Script, node_idx: usize, last_matched: usize) -> bool {
+    use crate::common::contracts::script::MatchKey;
+    match (
+        &script.nodes[node_idx].match_key,
+        &script.nodes[last_matched].match_key,
+    ) {
+        (MatchKey::Prefix(q), MatchKey::Prefix(l)) => q.starts_with(l.as_str()),
+        (MatchKey::Exact(q), MatchKey::Exact(l)) => q.starts_with(l.as_str()),
+        _ => false,
+    }
+}
+
+/// 请求是否属于 last_matched 所在的链（请求 content_sig 以该节点 key 为前缀）。
+fn request_belongs_to_chain(
+    script: &Script,
+    last_matched: usize,
+    normalized: &NormalizedRequest,
+) -> bool {
+    use crate::common::contracts::script::MatchKey;
+    match &script.nodes[last_matched].match_key {
+        MatchKey::Prefix(p) => normalized.content_sig.starts_with(p.as_str()),
+        _ => true,
+    }
+}
+
+/// 节点的 key 值（Prefix / Exact 的字符串）。
+fn node_key(node: &crate::common::contracts::script::ScriptNode) -> Option<&str> {
+    use crate::common::contracts::script::MatchKey;
+    match &node.match_key {
+        MatchKey::Prefix(p) => Some(p.as_str()),
+        MatchKey::Exact(e) => Some(e.as_str()),
+        _ => None,
+    }
+}
+
+/// 当前节点所在链的下一个节点（跳过磁带内其他链的交错节点）。
+fn next_in_chain(script: &Script, current: usize) -> usize {
+    let Some(current_key) = node_key(&script.nodes[current]) else {
+        return current + 1;
+    };
+    for i in (current + 1)..script.nodes.len() {
+        if let Some(key) = node_key(&script.nodes[i]) {
+            if key.starts_with(current_key) {
+                return i;
+            }
+        }
+    }
+    script.nodes.len()
+}
+
+/// 节点所在链的根（沿前缀祖先回溯到最短前缀节点）。
+fn chain_root_of(script: &Script, node_idx: usize) -> usize {
+    use crate::common::contracts::script::MatchKey;
+    let key = match &script.nodes[node_idx].match_key {
+        MatchKey::Prefix(p) => p.clone(),
+        _ => return node_idx,
+    };
+    let mut best_root = node_idx;
+    let mut best_len = key.len();
+    for (i, node) in script.nodes.iter().enumerate() {
+        if i == node_idx {
+            continue;
+        }
+        if let MatchKey::Prefix(p) = &node.match_key {
+            if p.len() < best_len && key.starts_with(p.as_str()) {
+                best_root = i;
+                best_len = p.len();
+            }
+        }
+    }
+    best_root
 }
 
 fn node_prefix_match(
@@ -386,6 +499,7 @@ impl LlmBackend for ReplayEngine {
                     "node": matched.node_idx,
                     "cursor_before": matched.cursor_before,
                     "cursor_after": matched.cursor_after,
+                    "chain_root": matched.chain_root,
                 }),
             );
             return self
