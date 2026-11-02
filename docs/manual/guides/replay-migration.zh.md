@@ -183,7 +183,17 @@ python3 verify-replay.py replay
 
 ### 4.5 （可选）时延对齐
 
-默认 `direct` 档回放不带录制时延。要对比墙钟，切 `recorded` 档：删 ControlState（`data/control-state.json`）→ `config.toml` 里 `[replay.shaping] mode = "recorded"` → 重启进程。
+时延档是**运行时策略**（ControlState / config），不在磁带里——迁移后全新部署默认 `direct` 档（LLM 侧不带录制时延）。对齐墙钟用运行时策略免重启切换：
+
+```bash
+curl -s http://localhost:8080/internal/policy | python3 -c "
+import json,sys; p=json.load(sys.stdin); p['shaping']['mode']='recorded'; print(json.dumps(p))" \
+  | curl -s -X PUT http://localhost:8080/internal/policy -H 'content-type: application/json' --data-binary @-
+```
+
+或改配置后重启：删 `data/control-state.json` → `config.toml` 的 `[replay.shaping] mode = "recorded"` → 重启进程（持久化的 ControlState 会覆盖 config，改 config 前必须先删）。
+
+实测参考：同一 MCP 磁带 direct 档回放 36.6s，切 recorded 后 98.1s，与录制墙钟 97.1s 对齐；磁带的逐 chunk 时间戳数据经导出/导入迁移无损（逐字段比对一致）。
 
 ## 5. 已知边界
 
