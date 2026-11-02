@@ -5,6 +5,7 @@
 | 指南 | 目标 |
 |---|---|
 | [录制与回放](record-replay.zh.md) | 把真实流量变成可重复回放的剧本 |
+| [回放迁移](replay-migration.zh.md) | 把磁带迁移到无 LLM 的环境离线验证回放 |
 | [整形与故障注入](shaping-faults.zh.md) | 精确控制响应节奏、注入异常行为 |
 | [治理：限流与计费](governance.zh.md) | 给转发路径加限流、统计用量 |
 | [观测与校准](observability.zh.md) | 用遥测还原轨迹、验证保真度 |
