@@ -68,7 +68,7 @@ struct LockedSession {
 struct LockedMatch {
     script: Arc<Script>,
     node_idx: usize,
-    /// cursor / retry / resync / miss（遥测用）。
+    /// cursor / sequential / retry / resync / miss（遥测用）。
     tier: &'static str,
     /// 命中的链（首节点索引，遥测用）。
     chain_root: usize,
@@ -248,41 +248,37 @@ impl ReplayEngine {
         session.last_access_us = now_us;
 
         // Phase 1: try each chain's position (O(chain) per chain, 通常 1-3 条).
-        // 链归属：请求 content_sig 必须以该链 last_matched 的 key 为前缀，
+        // 链归属（严格）：请求 content_sig 必须以该链 last_matched 的 key 为前缀，
         // 防止 A 链的游标误吞 B 链的请求（磁带内交错时节点索引不区分链）。
+        // 链内顺序：归属检查通过后信任游标位置，即使精确内容匹配失败也返回
+        // 游标指向的节点。链归属（前缀检查）是门卫，游标驱动序列顺序；
+        // 内容漂移（tool 输出含时间戳等易变内容）不会破坏序列推进。
         for pos in session.positions.iter_mut() {
             if !request_belongs_to_chain(&script, pos.last_matched, normalized) {
                 continue;
             }
-            if pos.next < script.nodes.len()
-                && node_prefix_match(&script.nodes[pos.next], normalized)
-            {
-                let node_idx = pos.next;
-                pos.last_matched = node_idx;
-                pos.next = next_in_chain(&script, node_idx);
-                return Ok(LockedMatch {
-                    script: script.clone(),
-                    node_idx,
-                    tier: "cursor",
-                    chain_root: chain_root_of(&script, node_idx),
-                    cursor_before: node_idx,
-                    cursor_after: pos.next,
-                });
+            // sequential 仅对前缀键链有意义：Exact/Structured 键的归属判定
+            // 非前缀语义（恒真），未命中应走 Phase 2 内容寻址而不是顺序吞进。
+            let allow_sequential = node_is_prefix_keyed(&script.nodes[pos.last_matched]);
+            if let Some(m) = locked_step_in_chain(&script, pos, normalized, allow_sequential) {
+                return Ok(m);
             }
-            // Retry：精确匹配 last_matched（同请求重发），前缀匹配会误吞下一轮。
-            if pos.last_matched < script.nodes.len() {
-                if let Some(key) = node_key(&script.nodes[pos.last_matched]) {
-                    if normalized.content_sig == key {
-                        return Ok(LockedMatch {
-                            script: script.clone(),
-                            node_idx: pos.last_matched,
-                            tier: "retry",
-                            chain_root: chain_root_of(&script, pos.last_matched),
-                            cursor_before: pos.next,
-                            cursor_after: pos.next,
-                        });
-                    }
-                }
+        }
+        // Phase 1b: 链归属（漂移容忍）：内容漂移后，请求不再以 last_matched 的
+        // key 为前缀（key 内嵌录制期易变内容，如 ls -la 的时间戳），但链根
+        // key（基础提示词）稳定不变，仍可用根前缀判定归属。仅当严格归属无链
+        // 认领时启用：非漂移的他链请求已在 Phase 1 被正确链认领，不会误吞；
+        // 游标仍驱动顺序推进，避免漂移请求退回内容搜索死循环回 node[0]。
+        for pos in session.positions.iter_mut() {
+            if request_belongs_to_chain(&script, pos.last_matched, normalized) {
+                continue; // 严格归属可判定的链已在 Phase 1 处理。
+            }
+            let root = chain_root_of(&script, pos.last_matched);
+            if root == pos.last_matched || !request_belongs_to_chain(&script, root, normalized) {
+                continue;
+            }
+            if let Some(m) = locked_step_in_chain(&script, pos, normalized, true) {
+                return Ok(m);
             }
         }
 
@@ -327,6 +323,69 @@ impl ReplayEngine {
             cursor_after: node_idx + 1,
         })
     }
+}
+
+/// 链内步进：cursor（精确前缀命中）→ retry（同请求幂等）→ sequential
+/// （信任游标）。链归属检查由调用方完成；None 表示该链游标已走完。
+fn locked_step_in_chain(
+    script: &Arc<Script>,
+    pos: &mut ChainPosition,
+    normalized: &NormalizedRequest,
+    allow_sequential: bool,
+) -> Option<LockedMatch> {
+    if pos.next < script.nodes.len() {
+        let node_idx = pos.next;
+        if node_prefix_match(&script.nodes[pos.next], normalized) {
+            pos.last_matched = node_idx;
+            pos.next = next_in_chain(script, node_idx);
+            return Some(LockedMatch {
+                script: script.clone(),
+                node_idx,
+                tier: "cursor",
+                chain_root: chain_root_of(script, node_idx),
+                cursor_before: node_idx,
+                cursor_after: pos.next,
+            });
+        }
+    }
+    // Retry（必须在 sequential 之前检查）：精确匹配 last_matched
+    // （同请求重发返回同一节点，幂等）。前缀匹配会误吞下一轮，只查精确。
+    if pos.last_matched < script.nodes.len() {
+        if let Some(key) = node_key(&script.nodes[pos.last_matched]) {
+            if normalized.content_sig == key {
+                return Some(LockedMatch {
+                    script: script.clone(),
+                    node_idx: pos.last_matched,
+                    tier: "retry",
+                    chain_root: chain_root_of(script, pos.last_matched),
+                    cursor_before: pos.next,
+                    cursor_after: pos.next,
+                });
+            }
+        }
+    }
+    // 链内顺序：归属已通过，游标有效 → 信任游标位置返回该节点，
+    // 不 fallback 到内容搜索（避免内容漂移时死循环回 node[0]）。
+    if allow_sequential && pos.next < script.nodes.len() {
+        let node_idx = pos.next;
+        pos.last_matched = node_idx;
+        pos.next = next_in_chain(script, node_idx);
+        return Some(LockedMatch {
+            script: script.clone(),
+            node_idx,
+            tier: "sequential",
+            chain_root: chain_root_of(script, node_idx),
+            cursor_before: node_idx,
+            cursor_after: pos.next,
+        });
+    }
+    None
+}
+
+/// 节点是否持前缀键（sequential 漂移容忍仅对前缀链有意义）。
+fn node_is_prefix_keyed(node: &crate::common::contracts::script::ScriptNode) -> bool {
+    use crate::common::contracts::script::MatchKey;
+    matches!(&node.match_key, MatchKey::Prefix(_))
 }
 
 /// 节点 Q 是否延续 last_matched 所在的链（Q 的 key 以 last_matched 的 key 为前缀）。
@@ -456,7 +515,7 @@ impl LlmBackend for ReplayEngine {
             .map(|p| p.clone())
             .map_err(|_| Error::Internal("policy lock poisoned".into()))?;
 
-        // 锁带路径：三级匹配（cursor / retry / resync），不进全局索引。
+        // 锁带路径：四级匹配（cursor / retry / sequential / resync），不进全局索引。
         if let Some(lock) = ctx.replay_lock.clone() {
             let lock_ref = &lock;
             let now_us = ctx.received_us;

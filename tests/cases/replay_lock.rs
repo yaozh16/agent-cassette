@@ -3,7 +3,7 @@
 //! 真实网关 + 真实磁带 + 真实 HTTP 请求。录制多轮会话（4 节点，含同前缀
 //! 分叉），验证锁带路由的三级匹配路径。
 
-use crate::common::{free_port, sample_script, start_gateway, temp_dir};
+use crate::common::{free_port, start_gateway, temp_dir};
 
 fn multi_turn_script() -> agent_cassette::common::contracts::script::Script {
     use agent_cassette::common::contracts::script::*;
@@ -444,4 +444,228 @@ async fn locked_replay_emits_tier_telemetry() {
         tiers.contains(&"cursor"),
         "expected cursor tier, got: {tiers:?}"
     );
+}
+
+/// 链内内容漂移（tool 输出含时间戳等易变内容）：请求属于链但与下一节点
+/// key 不匹配时，游标信任序列顺序继续推进（tier=sequential），
+/// 不回退内容搜索，后续请求恢复正常命中——序列不乱、不死循环。
+#[tokio::test]
+async fn locked_replay_sequential_on_content_drift() {
+    let work = temp_dir("lock-sequential");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![multi_turn_script()],
+    )
+    .await;
+    let path = "/mode/replay/sessions/lock-tape/agent-1/v1/chat/completions";
+
+    let (_, r1) = send(&base, path, "hello").await;
+    assert_eq!(first_delta(&r1), "greeting");
+
+    let (_, r2) = send(&base, path, "hello drift").await;
+    assert_eq!(
+        first_delta(&r2),
+        "second",
+        "drift within chain must still advance to node 1, got: {r2}"
+    );
+
+    let (_, r3) = send(&base, path, "hello world again").await;
+    assert_eq!(
+        first_delta(&r3),
+        "third",
+        "sequence must continue normally after drift, got: {r3}"
+    );
+
+    let events: Vec<serde_json::Value> = reqwest::Client::new()
+        .get(format!("{base}/internal/telemetry?limit=100"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let locked: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|e| e["kind"] == "replay.match" && e["detail"]["mode"] == "locked")
+        .collect();
+    let tiers: Vec<&str> = locked
+        .iter()
+        .rev()
+        .map(|e| e["detail"]["tier"].as_str().unwrap_or(""))
+        .collect();
+    assert_eq!(
+        tiers,
+        vec!["cursor", "sequential", "cursor"],
+        "expected drift-tolerant tiers, got: {tiers:?}"
+    );
+}
+
+/// 漂移发生在链中部（last_matched 的 key 已不再前缀匹配请求）时，
+/// 严格归属判定失效：链根（基础提示词）key 稳定，接管归属判定，
+/// sequential 仍按游标推进；随后重发已命中节点仍幂等（retry）。
+/// 复现真实 ls -la 时间戳漂移场景：漂移点之后的每一轮都走根归属。
+#[tokio::test]
+async fn locked_replay_root_ownership_on_mid_chain_drift() {
+    use agent_cassette::common::contracts::script::*;
+    let node = |key: &str, delta: &str| ScriptNode {
+        match_key: MatchKey::Prefix(key.to_string()),
+        response: RecordedResponseData {
+            chunks: vec![RecordedChunk {
+                delta: delta.to_string(),
+                ts_ms: 5,
+                tool_calls: vec![],
+            }],
+            ttft_ms: 5,
+            tpot_ms: Some(5.0),
+            prompt_tokens: None,
+            cached_tokens: None,
+            output_tokens: Some(1),
+            output_duration_us: Some(5_000),
+            finish_reason: Some("stop".to_string()),
+            started_at_us: None,
+            total_duration_us: None,
+        },
+        hook: None,
+        weight: 1.0,
+    };
+    let script = Script {
+        meta: ScriptMeta {
+            id: "root-drift-tape".to_string(),
+            name: "root drift".to_string(),
+            version: 1,
+            created_at_us: 1,
+            node_count: 3,
+            source_session: None,
+            provider: Some("test".to_string()),
+            model: Some("GLM-5.2".to_string()),
+            tags: vec![],
+        },
+        nodes: vec![
+            node("alpha", "a1"),
+            node("alpha one", "a2"),
+            node("alpha one two", "a3"),
+        ],
+        request_raw: None,
+    };
+    let work = temp_dir("lock-root-drift");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![script],
+    )
+    .await;
+    let path = "/mode/replay/sessions/root-drift-tape/agent-1/v1/chat/completions";
+
+    let (_, r1) = send(&base, path, "alpha").await;
+    assert_eq!(first_delta(&r1), "a1");
+
+    let (_, r2) = send(&base, path, "alpha one").await;
+    assert_eq!(first_delta(&r2), "a2");
+
+    // 漂移：请求与 last_matched(node 1) 的 key 不再前缀匹配，
+    // 但仍以链根(node 0) key 为前缀 → 根归属 + sequential 推进。
+    let (_, r3) = send(&base, path, "alpha oops timestamp differs").await;
+    assert_eq!(
+        first_delta(&r3),
+        "a3",
+        "mid-chain drift must advance via root ownership, got: {r3}"
+    );
+
+    // 重发已命中节点：幂等 retry。
+    let (_, r4) = send(&base, path, "alpha one two").await;
+    assert_eq!(first_delta(&r4), "a3");
+
+    let events: Vec<serde_json::Value> = reqwest::Client::new()
+        .get(format!("{base}/internal/telemetry?limit=100"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let locked: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|e| e["kind"] == "replay.match" && e["detail"]["mode"] == "locked")
+        .collect();
+    let tiers: Vec<&str> = locked
+        .iter()
+        .rev()
+        .map(|e| e["detail"]["tier"].as_str().unwrap_or(""))
+        .collect();
+    assert_eq!(
+        tiers,
+        vec!["cursor", "cursor", "sequential", "retry"],
+        "expected root-ownership drift tiers, got: {tiers:?}"
+    );
+}
+
+/// Exact 键链的归属判定恒真：漂移容忍的 sequential 不得据此吞掉
+/// 未命中请求——不匹配的请求应 miss（502），而不是顺序返回游标节点。
+#[tokio::test]
+async fn locked_replay_exact_keys_miss_instead_of_sequential() {
+    use agent_cassette::common::contracts::script::*;
+    let node = |key: &str, delta: &str| ScriptNode {
+        match_key: MatchKey::Exact(key.to_string()),
+        response: RecordedResponseData {
+            chunks: vec![RecordedChunk {
+                delta: delta.to_string(),
+                ts_ms: 5,
+                tool_calls: vec![],
+            }],
+            ttft_ms: 5,
+            tpot_ms: Some(5.0),
+            prompt_tokens: None,
+            cached_tokens: None,
+            output_tokens: Some(1),
+            output_duration_us: Some(5_000),
+            finish_reason: Some("stop".to_string()),
+            started_at_us: None,
+            total_duration_us: None,
+        },
+        hook: None,
+        weight: 1.0,
+    };
+    let script = Script {
+        meta: ScriptMeta {
+            id: "exact-tape".to_string(),
+            name: "exact".to_string(),
+            version: 1,
+            created_at_us: 1,
+            node_count: 2,
+            source_session: None,
+            provider: Some("test".to_string()),
+            model: Some("GLM-5.2".to_string()),
+            tags: vec![],
+        },
+        nodes: vec![node("ping", "pong"), node("echo", "echoed")],
+        request_raw: None,
+    };
+    let work = temp_dir("lock-exact");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![script],
+    )
+    .await;
+    let path = "/mode/replay/sessions/exact-tape/agent-1/v1/chat/completions";
+
+    let (_, r1) = send(&base, path, "ping").await;
+    assert_eq!(first_delta(&r1), "pong");
+
+    let (status, _) = send(&base, path, "unrelated request").await;
+    assert_eq!(
+        status,
+        reqwest::StatusCode::BAD_GATEWAY,
+        "exact-key miss must 502, not sequential swallow"
+    );
+
+    let (_, r3) = send(&base, path, "ping").await;
+    assert_eq!(first_delta(&r3), "pong", "retry stays idempotent");
 }
