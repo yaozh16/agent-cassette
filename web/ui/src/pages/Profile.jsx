@@ -297,10 +297,9 @@ export default function Profile({ sessionId, onSessionId, onError }) {
             </Panel>
           )}
 
-          <Panel title="执行时间线（三泳道）" description="绿=agent 工作（空白即阻塞等待）/ 蓝=tool 执行 / 红=LLM 生成；回放摘要存在时上下并排对比。">
+          <Panel title="执行时间线（三泳道）" description="绿=agent 工作（空白即阻塞等待）/ 蓝=tool 执行 / 红=LLM 生成。">
             {!profile.timeline && <InlineNotice tone="warning">该磁带无时间线数据（无 AcTrail 摘要且节点缺到达时刻），时间线不可用。</InlineNotice>}
             {profile.timeline && <Swimlane timeline={profile.timeline} label="录制" />}
-            {profile.replay?.timeline && <Swimlane timeline={profile.replay.timeline} label="回放" />}
           </Panel>
 
           <Panel title="Tool 种类分析" description="exec→exit 时间片按工具种类聚合：次数 / 总时长 / 占比 / 均值。">

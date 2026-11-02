@@ -207,13 +207,9 @@ pub async fn get_script_export(
     let read_sidecar = |name: &str| -> Option<serde_json::Value> {
         gw.script_control().get_sidecar(&id, name).ok().flatten()
     };
-    let tool_profile = serde_json::json!({
-        "record": read_sidecar(SIDECAR_TOOL_RECORD),
-        "replay": read_sidecar(SIDECAR_TOOL_REPLAY),
-    });
-    if let Some(object) = value.as_object_mut() {
-        if !tool_profile["record"].is_null() || !tool_profile["replay"].is_null() {
-            object.insert("tool_profile".to_string(), tool_profile);
+    if let Some(profile) = read_sidecar(SIDECAR_TOOL) {
+        if let Some(object) = value.as_object_mut() {
+            object.insert("tool_profile".to_string(), profile);
         }
     }
     Json(value).into_response()
@@ -246,18 +242,11 @@ pub async fn post_script_import(
         Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     };
     if let Some(tool_profile) = tool_profile {
-        for (field, name) in [
-            ("record", SIDECAR_TOOL_RECORD),
-            ("replay", SIDECAR_TOOL_REPLAY),
-        ] {
-            if let Some(sidecar) = tool_profile.get(field).filter(|v| !v.is_null()) {
-                if let Err(e) = gw
-                    .script_control()
-                    .put_sidecar(&script.meta.id, name, sidecar)
-                {
-                    return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
-                }
-            }
+        if let Err(e) =
+            gw.script_control()
+                .put_sidecar(&script.meta.id, SIDECAR_TOOL, &tool_profile)
+        {
+            return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
         }
     }
     (StatusCode::CREATED, Json(script.meta)).into_response()
@@ -503,19 +492,9 @@ pub async fn put_actrail_preference(
     }
 }
 
-const SIDECAR_TOOL_RECORD: &str = "tool-profile-record";
-const SIDECAR_TOOL_REPLAY: &str = "tool-profile-replay";
+const SIDECAR_TOOL: &str = "tool-profile";
 
-fn sidecar_name(mode: &str) -> Option<&'static str> {
-    match mode {
-        "record" => Some(SIDECAR_TOOL_RECORD),
-        "replay" => Some(SIDECAR_TOOL_REPLAY),
-        _ => None,
-    }
-}
-
-/// AcTrail tool 时间片摘要归档：外部编排（run.sh）录/放完成后 PUT 进磁带
-/// sidecar；磁带不存在时拒绝。
+/// AcTrail 行为时间片归档：外部编排完成后 PUT 进磁带 sidecar。
 pub async fn put_tool_profile(
     State(gw): State<Arc<Gateway>>,
     Path(id): Path<String>,
@@ -524,36 +503,24 @@ pub async fn put_tool_profile(
     if gw.script_control().get_script_snapshot(&id).is_err() {
         return (StatusCode::NOT_FOUND, format!("script {id} not found")).into_response();
     }
-    let Some(name) = sidecar_name(&summary.mode) else {
-        return (
-            StatusCode::BAD_REQUEST,
-            format!("invalid mode {:?} (expected record|replay)", summary.mode),
-        )
-            .into_response();
-    };
     let value = match serde_json::to_value(&summary) {
         Ok(value) => value,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    match gw.script_control().put_sidecar(&id, name, &value) {
+    match gw.script_control().put_sidecar(&id, SIDECAR_TOOL, &value) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
 
-/// 读取录/放两侧 tool sidecar（缺失维度为 null）。
+/// 读取磁带的 AcTrail 行为 sidecar（缺失为 null）。
 pub async fn get_tool_profile(State(gw): State<Arc<Gateway>>, Path(id): Path<String>) -> Response {
-    let record = gw
+    let profile = gw
         .script_control()
-        .get_sidecar(&id, SIDECAR_TOOL_RECORD)
+        .get_sidecar(&id, SIDECAR_TOOL)
         .ok()
         .flatten();
-    let replay = gw
-        .script_control()
-        .get_sidecar(&id, SIDECAR_TOOL_REPLAY)
-        .ok()
-        .flatten();
-    Json(serde_json::json!({ "record": record, "replay": replay })).into_response()
+    Json(serde_json::json!({ "profile": profile })).into_response()
 }
 
 /// 会话负载画像：磁带 LLM 节点 + AcTrail sidecar 合并分析。
@@ -565,38 +532,22 @@ pub async fn get_session_profile(
         Ok(snapshot) => snapshot,
         Err(_) => return (StatusCode::NOT_FOUND, format!("script {id} not found")).into_response(),
     };
-    let parse_sidecar = |name: &str| -> Option<ToolSidecar> {
-        gw.script_control()
-            .get_sidecar(&id, name)
-            .ok()
-            .flatten()
-            .and_then(|value| serde_json::from_value(value).ok())
-    };
-    let tool = parse_sidecar(SIDECAR_TOOL_RECORD);
-    let replay = parse_sidecar(SIDECAR_TOOL_REPLAY);
-    Json(build_profile(
-        &snapshot.script,
-        tool.as_ref(),
-        replay.as_ref(),
-    ))
-    .into_response()
+    let tool = gw
+        .script_control()
+        .get_sidecar(&id, SIDECAR_TOOL)
+        .ok()
+        .flatten()
+        .and_then(|value| serde_json::from_value::<ToolSidecar>(value).ok());
+    Json(build_profile(&snapshot.script, tool.as_ref())).into_response()
 }
 
 #[derive(serde::Deserialize)]
 pub struct ActrailCaptureRequest {
-    #[serde(default = "default_capture_mode")]
-    pub mode: String,
     #[serde(default)]
     pub trace_name: Option<String>,
 }
 
-fn default_capture_mode() -> String {
-    "record".to_string()
-}
-
 /// 行为捕获：从 actrailweb 拉取 trace，转换为 sidecar 归档进磁带。
-/// trace 命名约定：record 用 session id，replay 用 `{session_id}-replay`
-/// （可用 `trace_name` 显式覆盖）。
 pub async fn post_actrail_capture(
     State(gw): State<Arc<Gateway>>,
     Path(id): Path<String>,
@@ -606,13 +557,6 @@ pub async fn post_actrail_capture(
         Ok(snapshot) => snapshot,
         Err(_) => return (StatusCode::NOT_FOUND, format!("script {id} not found")).into_response(),
     };
-    let Some(name) = sidecar_name(&req.mode) else {
-        return (
-            StatusCode::BAD_REQUEST,
-            format!("invalid mode {:?} (expected record|replay)", req.mode),
-        )
-            .into_response();
-    };
     let client = gw.actrail_capture();
     if !client.configured() {
         return (
@@ -621,16 +565,10 @@ pub async fn post_actrail_capture(
         )
             .into_response();
     }
-    let trace_name = req
-        .trace_name
-        .clone()
-        .unwrap_or_else(|| match req.mode.as_str() {
-            "replay" => format!("{id}-replay"),
-            _ => id.clone(),
-        });
+    let trace_name = req.trace_name.clone().unwrap_or_else(|| id.clone());
     let sidecar = match capture_sidecar(
         client,
-        &req.mode,
+        "record",
         &trace_name,
         &snapshot.script,
         SystemClock.now_us(),
@@ -645,7 +583,7 @@ pub async fn post_actrail_capture(
         "mode": sidecar.mode,
         "trace_id": sidecar.trace_id,
         "trace_name": trace_name,
-        "sidecar": name,
+        "sidecar": SIDECAR_TOOL,
         "tool_spans": sidecar.tool_spans.len(),
         "agent_spans": sidecar.agent_spans.len(),
         "llm_spans": sidecar.llm_spans.len(),
@@ -655,7 +593,7 @@ pub async fn post_actrail_capture(
         Ok(value) => value,
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
-    match gw.script_control().put_sidecar(&id, name, &value) {
+    match gw.script_control().put_sidecar(&id, SIDECAR_TOOL, &value) {
         Ok(()) => Json(summary).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }

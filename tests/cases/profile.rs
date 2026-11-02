@@ -181,7 +181,7 @@ async fn process_clock_drift_is_rebased_onto_trace_header_window() {
     let client = reqwest::Client::new();
     let capture = client
         .post(format!("{base}/internal/scripts/live-qa-1/actrail-capture"))
-        .json(&serde_json::json!({ "mode": "record" }))
+        .json(&serde_json::json!({}))
         .send()
         .await
         .unwrap();
@@ -278,7 +278,7 @@ async fn sidecar_travels_through_export_import() {
         .await
         .unwrap();
     assert!(
-        export["tool_profile"]["record"].is_object(),
+        export["tool_profile"].is_object(),
         "export envelope missing tool_profile: {export}"
     );
 
@@ -379,7 +379,7 @@ async fn actrail_capture_builds_three_lane_profile() {
         .post(format!(
             "{base}/internal/scripts/actrail-smoke/actrail-capture"
         ))
-        .json(&serde_json::json!({ "mode": "record", "trace_name": "actrail-smoke" }))
+        .json(&serde_json::json!({ "trace_name": "actrail-smoke" }))
         .send()
         .await
         .unwrap();
@@ -402,8 +402,7 @@ async fn actrail_capture_builds_three_lane_profile() {
         .json()
         .await
         .unwrap();
-    assert!(!sidecars["record"].is_null(), "record sidecar archived");
-    assert!(sidecars["replay"].is_null(), "replay sidecar absent");
+    assert!(!sidecars["profile"].is_null(), "sidecar archived");
 
     let profile: serde_json::Value = client
         .get(format!("{base}/internal/scripts/actrail-smoke/profile"))
@@ -597,7 +596,7 @@ async fn actrail_capture_rejects_when_unconfigured() {
         .post(format!(
             "{base}/internal/scripts/unconfigured-session/actrail-capture"
         ))
-        .json(&serde_json::json!({ "mode": "record" }))
+        .json(&serde_json::json!({}))
         .send()
         .await
         .unwrap();

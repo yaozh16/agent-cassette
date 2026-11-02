@@ -188,7 +188,7 @@ AcTrail 观测的 agent 行为摘要。两条产生路径，落盘格式一致�
 版本 / 索引 / 修订。
 
 **可移植性**：`GET /internal/scripts/{id}/export` 的单 JSON 信封可选携带
-`tool_profile: {record, replay}`（录/放两侧 sidecar），`POST /internal/scripts`
+`tool_profile`（磁带的 AcTrail 行为 sidecar），`POST /internal/scripts`
 导入时一并还原落盘——一个 JSON 即自包含的完整任务资产（LLM 轨迹 + 行为
 轨迹）；无 sidecar 的磁带导出时该字段不出现，旧导出件导入行为不变。
 

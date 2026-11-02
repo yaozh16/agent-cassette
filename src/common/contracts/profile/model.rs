@@ -27,9 +27,6 @@ pub struct SessionProfile {
     /// 录制侧时间线（泳道渲染源）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timeline: Option<Timeline>,
-    /// 回放侧（replay sidecar 存在时提供，录放对比）。
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub replay: Option<ReplayDim>,
     pub session: SessionStats,
     /// 三泳道时间归属（sidecar 缺失为 None）。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -132,12 +129,6 @@ pub struct TimelineToolSpan {
     pub start_us: u64,
     pub end_us: u64,
     pub duration_ms: f64,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ReplayDim {
-    pub tool: Option<ToolDim>,
-    pub timeline: Option<Timeline>,
 }
 
 #[derive(Debug, Clone, Serialize)]
