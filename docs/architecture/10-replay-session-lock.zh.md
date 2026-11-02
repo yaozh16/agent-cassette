@@ -73,7 +73,11 @@ struct ChainPosition {
      │    严格归属可判定 → 跳过（已在 Phase 1 处理）        │
      │    链根归属：请求.sig 以链根 key（基础提示词，       │
      │      稳定无易变内容）为前缀？否 → 跳过该链           │
-     │    同 Phase 1 的 游标/重试/顺序检查                  │
+     │    是 → 直接信任游标，返回 node[next]                │
+     │      （tier=sequential；游标/retry 内容检查在漂移    │
+     │       归属路径下数学上不可达——node[next].key 以      │
+     │       last_matched.key 为前缀，请求连更短的          │
+     │       last_matched.key 前缀都不满足）                 │
      └────────────────────┬──────────────────────────────┘
                           │ 所有链都未命中
                           ▼
@@ -105,7 +109,7 @@ struct ChainPosition {
 | **`next_in_chain` 而非 `idx+1`** | 磁带交错序中，链的下一个节点不一定是索引+1；`next_in_chain` 从当前节点向后搜索 key 前缀延续的节点 |
 | **retry 精确匹配** | 前缀匹配会把下一轮请求（内容更长）误判为重试；精确匹配仅命中同请求重发。retry 必须在 sequential 之前检查（幂等优先于推进） |
 | **sequential 顺序步进**（Phase 1 尾） | 链归属通过即信任游标返回 node[next]，即使精确匹配失败：内容漂移（tool 输出含时间戳等易变内容）不破坏序列推进，不退回内容搜索死循环回 node[0] |
-| **Phase 1b 链根归属**（严格归属优先） | sequential 步进后 last_matched 的 key 内嵌录制期易变内容，严格归属对后续请求永久失效；链根 key（基础提示词）稳定，可接管归属。仅当严格归属无链认领时启用：非漂移的他链请求已在 Phase 1 被正确链认领，不会误吞 |
+| **Phase 1b 链根归属**（严格归属优先） | sequential 步进后 last_matched 的 key 内嵌录制期易变内容，严格归属对后续请求永久失效；链根 key（基础提示词）稳定，可接管归属。仅当严格归属无链认领时启用：非漂移的他链请求已在 Phase 1 被正确链认领，不会误吞。根归属通过后**直接信任游标**（不再试内容匹配）：链结构保证 node[next].key 以 last_matched.key 为前缀，而请求连 last_matched.key 前缀都不满足（严格归属已失败），游标/retry 内容检查在此数学上不可达 |
 | **sequential 仅前缀键链** | Exact/Structured 键的归属判定恒真（非前缀语义），sequential 会吞掉任何未命中请求；这类链未命中走 Phase 2 内容寻址（miss → fallback） |
 | **Phase 3 链归属** | resync 结果按前缀关系分配到已有链（continuation）或新建链（subagent spawn） |
 

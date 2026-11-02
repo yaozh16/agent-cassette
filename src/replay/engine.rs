@@ -267,8 +267,11 @@ impl ReplayEngine {
         // Phase 1b: 链归属（漂移容忍）：内容漂移后，请求不再以 last_matched 的
         // key 为前缀（key 内嵌录制期易变内容，如 ls -la 的时间戳），但链根
         // key（基础提示词）稳定不变，仍可用根前缀判定归属。仅当严格归属无链
-        // 认领时启用：非漂移的他链请求已在 Phase 1 被正确链认领，不会误吞；
-        // 游标仍驱动顺序推进，避免漂移请求退回内容搜索死循环回 node[0]。
+        // 认领时启用：非漂移的他链请求已在 Phase 1 被正确链认领，不会误吞。
+        // 根归属通过后直接信任游标位置（tier=sequential），无需再试内容匹配：
+        // 链结构保证 node[next].key 以 last_matched.key 为前缀，而请求连
+        // last_matched.key 前缀都不满足（严格归属已失败）→ 游标/retry 检查
+        // 在此数学上不可能命中，直接推进即可，不 fallback 内容搜索死循环。
         for pos in session.positions.iter_mut() {
             if request_belongs_to_chain(&script, pos.last_matched, normalized) {
                 continue; // 严格归属可判定的链已在 Phase 1 处理。
@@ -277,8 +280,18 @@ impl ReplayEngine {
             if root == pos.last_matched || !request_belongs_to_chain(&script, root, normalized) {
                 continue;
             }
-            if let Some(m) = locked_step_in_chain(&script, pos, normalized, true) {
-                return Ok(m);
+            if pos.next < script.nodes.len() {
+                let node_idx = pos.next;
+                pos.last_matched = node_idx;
+                pos.next = next_in_chain(&script, node_idx);
+                return Ok(LockedMatch {
+                    script: script.clone(),
+                    node_idx,
+                    tier: "sequential",
+                    chain_root: chain_root_of(&script, node_idx),
+                    cursor_before: node_idx,
+                    cursor_after: pos.next,
+                });
             }
         }
 
