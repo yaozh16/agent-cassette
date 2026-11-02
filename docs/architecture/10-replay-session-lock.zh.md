@@ -1,6 +1,6 @@
 # 回放锁带：per-chain 游标按序匹配设计
 
-> 状态：已实现（v2，per-chain 游标）。8 个 e2e 全绿，全量 62 过 / 4 存量环境失败，零回归。
+> 状态：已实现（v3，漂移容忍：sequential 顺序步进 + 链根归属）。replay_lock 11 个 e2e 全绿，全量 69 过（串行，真实 LLM 环境失败已修复），零回归。
 > 前置阅读：[03-code-layout-design.zh.md](03-code-layout-design.zh.md)、[05-roadmap.zh.md](05-roadmap.zh.md)
 
 ---
@@ -53,36 +53,48 @@ struct ChainPosition {
 请求到达 (URL 含 /sessions/{tape}/{instance}/)
                             │
                             ▼
-     ┌── Phase 1: per-chain 游标 ────────────────────────┐
+     ┌── Phase 1: per-chain 游标（严格归属）───────────┐
+     │  for 每条 chain position:                        │
+     │    链归属检查：请求.sig 以该链 last_matched 的   │
+     │              key 为前缀？否 → 跳过该链            │
+     │    游标检查：请求.sig 以 node[next].key 为前缀？  │
+     │      是 → 返回 node[next]（tier=cursor）          │
+     │    重试检查：请求.sig == node[last_matched].key？ │
+     │      是 → 返回 node[last_matched]（幂等，不推进） │
+     │    顺序检查：游标有效 → 返回 node[next]            │
+     │      （tier=sequential，信任游标，容忍内容漂移；    │
+     │       仅前缀键链启用——Exact/Structured 键的        │
+     │       归属判定恒真，不得据此吞未命中请求）           │
+     └────────────────────┬──────────────────────────────┘
+                          │ 严格归属无链认领
+                          ▼
+     ┌── Phase 1b: per-chain 游标（漂移容忍归属）────────┐
      │  for 每条 chain position:                          │
-     │    链归属检查：请求.sig 以该链 last_matched 的      │
-     │              key 为前缀？否 → 跳过该链              │
-     │    游标检查：请求.sig 以 node[next].key 为前缀？    │
-     │      是 → 返回 node[next]                          │
-     │           更新 next = next_in_chain(node[next])    │
-     │    重试检查：请求.sig == node[last_matched].key？   │
-     │      是 → 返回 node[last_matched]（幂等，不推进）   │
-     └────────────────────┬───────────────────────────────┘
+     │    严格归属可判定 → 跳过（已在 Phase 1 处理）        │
+     │    链根归属：请求.sig 以链根 key（基础提示词，       │
+     │      稳定无易变内容）为前缀？否 → 跳过该链           │
+     │    同 Phase 1 的 游标/重试/顺序检查                  │
+     └────────────────────┬──────────────────────────────┘
                           │ 所有链都未命中
                           ▼
      ┌── Phase 2: 带内重同步 ─────────────────────────────┐
      │  在锁定磁带内做内容寻址（最长前缀命中）              │
      │  找到 Q → 返回节点[Q]                               │
-     └────────────────────┬───────────────────────────────┘
-                          │
-                          ▼
+     └────────────────────┬──────────────────────────────┘
+                           │
+                           ▼
      ┌── Phase 3: chain 归属 ─────────────────────────────┐
      │  Q 的 key 以某条链的 last_matched 的 key 为前缀？   │
      │    是 → 更新该链位置（continuation）                │
      │    否 → 新建一条链（subagent spawn）                │
-     └────────────────────┬───────────────────────────────┘
-                          │ Phase 2 全 miss
-                          ▼
-              ┌──────────────────────────┐
-              │ fallback                 │
-              │   error / forward        │
-              │   + 遥测 tier=miss       │
-              └──────────────────────────┘
+     └────────────────────┬──────────────────────────────┘
+                           │ Phase 2 全 miss
+                           ▼
+               ┌──────────────────────────┐
+               │ fallback                 │
+               │   error / forward        │
+               │   + 遥测 tier=miss       │
+               └──────────────────────────┘
 ```
 
 ### 关键设计决策
@@ -91,7 +103,10 @@ struct ChainPosition {
 |---|---|
 | **链归属检查**（Phase 1 前置） | 磁带内交错时节点索引不区分链——parent 链的 `next` 可能指向 subagent 节点，若不做归属检查会误吞 |
 | **`next_in_chain` 而非 `idx+1`** | 磁带交错序中，链的下一个节点不一定是索引+1；`next_in_chain` 从当前节点向后搜索 key 前缀延续的节点 |
-| **retry 精确匹配** | 前缀匹配会把下一轮请求（内容更长）误判为重试；精确匹配仅命中同请求重发 |
+| **retry 精确匹配** | 前缀匹配会把下一轮请求（内容更长）误判为重试；精确匹配仅命中同请求重发。retry 必须在 sequential 之前检查（幂等优先于推进） |
+| **sequential 顺序步进**（Phase 1 尾） | 链归属通过即信任游标返回 node[next]，即使精确匹配失败：内容漂移（tool 输出含时间戳等易变内容）不破坏序列推进，不退回内容搜索死循环回 node[0] |
+| **Phase 1b 链根归属**（严格归属优先） | sequential 步进后 last_matched 的 key 内嵌录制期易变内容，严格归属对后续请求永久失效；链根 key（基础提示词）稳定，可接管归属。仅当严格归属无链认领时启用：非漂移的他链请求已在 Phase 1 被正确链认领，不会误吞 |
+| **sequential 仅前缀键链** | Exact/Structured 键的归属判定恒真（非前缀语义），sequential 会吞掉任何未命中请求；这类链未命中走 Phase 2 内容寻址（miss → fallback） |
 | **Phase 3 链归属** | resync 结果按前缀关系分配到已有链（continuation）或新建链（subagent spawn） |
 
 ## 3. 身份与并发
@@ -144,7 +159,7 @@ pub struct ReplayLock {
 - `request_belongs_to_chain(script, last_matched, normalized)` — 请求 content_sig 以该链 last_matched 的 key 为前缀
 - `chain_root_of(script, node_idx)` — 沿前缀祖先回溯到最短前缀节点（遥测用）
 
-`stream()` 在 `replay_lock` 存在时走 `locked_match()`（三阶段匹配），否则走原有全局内容匹配（零改动）。找到节点后统一走 `serve_matched_node()`（hook → 整形 → 故障注入 → 流构建，原有逻辑不变）。
+`stream()` 在 `replay_lock` 存在时走 `locked_match()`（Phase 1/1b 严格+漂移归属的游标匹配，Phase 2/3 带内重同步），否则走原有全局内容匹配（零改动）。找到节点后统一走 `serve_matched_node()`（hook → 整形 → 故障注入 → 流构建，原有逻辑不变）。
 
 ### 遥测
 
@@ -153,7 +168,7 @@ pub struct ReplayLock {
 ```json
 {
   "mode": "locked",
-  "tier": "cursor" | "retry" | "resync" | "miss",
+  "tier": "cursor" | "sequential" | "retry" | "resync" | "miss",
   "script": "<tape_id>",
   "node": <node_idx>,
   "chain_root": <chain_root_node_idx>,
@@ -164,6 +179,7 @@ pub struct ReplayLock {
 
 tier 分布 = 调度确定性的直接度量：
 - 全 cursor：完全确定（理想态）
+- sequential：内容漂移容忍的顺序推进（链归属通过、精确匹配因易变内容漂移）；序列本身仍确定
 - 每链仅首次 resync：正常的 subagent spawn
 - 同链多次 resync：该链内部有调度不确定性
 - miss：内容真漂了（归一化遗漏或 agent 行为变化）
@@ -180,10 +196,14 @@ tier 分布 = 调度确定性的直接度量：
 | `locked_replay_emits_tier_telemetry` | 遥测含 tier=cursor |
 | `locked_replay_subagent_interleaving_per_chain` | **两条独立对话链交错回放，per-chain 不跳，每个请求正确** |
 | `locked_replay_interleave_tier_distribution` | **交错 tier 分布：cursor→resync(新链)→cursor→cursor（链内不跳）** |
+| `locked_replay_sequential_on_content_drift` | **链内内容漂移：sequential 推进，序列不乱、不死循环** |
+| `locked_replay_root_ownership_on_mid_chain_drift` | **链中部漂移（严格归属失效）：链根归属接管，[cursor, cursor, sequential, retry]** |
+| `locked_replay_exact_keys_miss_instead_of_sequential` | **Exact 键链未命中 → 502，不被 sequential 吞** |
 
 ## 7. 已知边界
 
 - **磁带耗尽**：链内 next 超出磁带末尾时 Phase 2 搜索不到 → miss → fallback
+- **同根分叉链漂移歧义**：同一实例内多条链共享链根（同基础提示词分叉）且都已内容漂移时，Phase 1b 链根归属存在歧义（按 positions 顺序优先）；真实 subagent 链通常根提示词不同，不受影响
 - **同 key 多次消费**：Phase 2 重同步取最长前缀首个命中（未做显式 FIFO 消费标记）；如需严格 FIFO，后续在 ChainPosition 加已消费位图
 - **链数上限**：LockedSession 的 positions 上限 16 条（超出淘汰最旧）；极端场景（>16 个并行 subagent）会误淘汰
 - **跨组隔离**：LockedSession key 未含 group（当前同一 (tape, instance) 在不同组间共享）；如组间需隔离，key 扩为三元组

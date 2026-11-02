@@ -339,7 +339,7 @@ LIMA_HOME=~/.colima/_lima limactl shell colima -- \
 |---|---|
 | **剧本管理** | 磁带列表（swe-llm-1 / mcp-real-1），每行有「画像」按钮和 AcTrail 开关 |
 | **磁带画像** | 三泳道时间线（绿=Agent 工作，蓝=Tool，红=LLM），录/放双带并排对比，时间归属，Tool 种类分析，LLM 逐轮明细 |
-| **遥测** | replay.match 事件（tier=cursor/retry/resync，全 cursor = 完全确定性） |
+| **遥测** | replay.match 事件（tier=cursor/sequential/retry/resync；sequential = 内容漂移容忍的顺序推进，全 cursor/sequential = 序列确定） |
 | **Upstream 管理** | 真实 LLM 上游（GLM-5.3 @ self-hosted） |
 
 打开 **http://localhost:18080**（AcTrail Web），展示：
@@ -358,6 +358,7 @@ LIMA_HOME=~/.colima/_lima limactl shell colima -- \
 |---|---|---|
 | **内容** | 回放响应与录制逐 chunk 一致 | tool_calls 参数逐字节一致 |
 | **序列** | 轮次和工具调用顺序 | 完全一致（SWE 9/9, MCP 10/10） |
+| **漂移容忍** | 任务含 `ls -la` 等非确定输出（时间戳） | 锁带回放仍全链走完（tier=sequential），不死循环、不 miss |
 | **行为** | 代码修改和测试结果 | bug 同样修好，测试全过 |
 | **系统观测** | AcTrail 进程/文件/网络事件 | 105 进程事件=105, 252 文件事件=252 |
 | **时延** | recorded 模式回放墙钟 | 89.6s vs 89.9s（差 0.3s 调度抖动） |
@@ -370,7 +371,7 @@ LIMA_HOME=~/.colima/_lima limactl shell colima -- \
 
 | 事项 | 说明 |
 |---|---|
-| **代码内容一致性** | SWE 类任务回放前必须恢复与录制时**字节级一致**的代码文件，否则 content_sig 不匹配导致 502 |
+| **代码内容一致性** | 锁带回放已容忍内容漂移：`ls -la` 时间戳等易变输出不再导致 miss/死循环（tier=sequential 顺序推进）；但增量式修改（sed/patch）依赖起始文件状态，回放前恢复录制时的代码文件才能保证最终行为确定 |
 | **真实 LLM 延迟** | GLM-5.3 每轮思考 5-30 秒，录制预计 1-3 分钟/任务；回放用 `recorded` 模式可精确保留时延 |
 | **LLM 思考占比** | 真实 LLM 思考占 99% 以上时间，Tool 执行不到 1%（画像中 LLM 条几乎满，这是真实分布） |
 | **MCP 会话管理** | 回放时 stdio shim 不再 spawn 真实 server（`--mode replay` 没有 `--` 后面的命令） |
