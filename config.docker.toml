@@ -103,7 +103,7 @@ sync_tail = "burst"
 timeout_ms = 30000
 
 [replay.shaping]
-mode = "direct"
+mode = "recorded"
 
 [replay.shaping.direct]
 tpot_ms = 20
