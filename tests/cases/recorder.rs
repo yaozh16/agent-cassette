@@ -89,11 +89,13 @@ async fn recorder_produces_versioned_script() {
         },
         chunks: vec![
             ChunkRecord {
+                raw: None,
                 delta: "A".to_string(),
                 ts_ms: 10,
                 tool_calls: vec![],
             },
             ChunkRecord {
+                raw: None,
                 delta: "B".to_string(),
                 ts_ms: 30,
                 tool_calls: vec![],
@@ -219,6 +221,7 @@ async fn group_recording_syncs_to_global() {
             has_tools: false,
         },
         chunks: vec![ChunkRecord {
+                raw: None,
             delta: "A".to_string(),
             ts_ms: 10,
             tool_calls: vec![],
@@ -311,6 +314,7 @@ async fn session_script_appends_nodes_live() {
             has_tools: false,
         },
         chunks: vec![ChunkRecord {
+                raw: None,
             delta: delta.to_string(),
             ts_ms: 10,
             tool_calls: vec![],
@@ -416,6 +420,7 @@ async fn concurrent_same_session_record_keeps_all_nodes() {
                     has_tools: false,
                 },
                 chunks: vec![ChunkRecord {
+                raw: None,
                     delta: format!("D{i}"),
                     ts_ms: 10,
                     tool_calls: vec![],
@@ -494,6 +499,7 @@ async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
         },
         chunks: vec![
             ChunkRecord {
+                raw: None,
                 delta: String::new(),
                 ts_ms: 10,
                 tool_calls: vec![
@@ -514,6 +520,7 @@ async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
                 ],
             },
             ChunkRecord {
+                raw: None,
                 delta: String::new(),
                 ts_ms: 20,
                 tool_calls: vec![
@@ -534,6 +541,7 @@ async fn tool_trim_keeps_continuation_fragments_of_allowed_calls() {
                 ],
             },
             ChunkRecord {
+                raw: None,
                 delta: String::new(),
                 ts_ms: 30,
                 tool_calls: vec![ToolCall {
@@ -624,6 +632,7 @@ async fn request_raw_retention_is_opt_in() {
                     has_tools: false,
                 },
                 chunks: vec![ChunkRecord {
+                raw: None,
                     delta: "hi".to_string(),
                     ts_ms: 10,
                     tool_calls: vec![],
@@ -728,6 +737,7 @@ async fn actrail_export_forwards_recorder_session_header() {
                 has_tools: false,
             },
             chunks: vec![ChunkRecord {
+                raw: None,
                 delta: "hi".to_string(),
                 ts_ms: 10,
                 tool_calls: vec![],

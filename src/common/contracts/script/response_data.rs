@@ -32,4 +32,9 @@ pub struct RecordedChunk {
     pub ts_ms: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_calls: Vec<ToolCall>,
+    /// 原始 SSE 帧 JSON（协议保真回放）：录制时存完整 chunk 载荷，
+    /// 回放时原样输出（仅替换 id/model 字段），保证 finish_reason、
+    /// role、usage 等协议字段不丢失。老磁带无此字段 → 回退重构路径。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<String>,
 }

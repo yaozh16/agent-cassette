@@ -308,9 +308,28 @@ impl ReplayEngine {
         };
 
         // Phase 3: chain 归属（resync 结果是已有链的延续还是新链）。
+        // 耗尽防护（Plan A）：磁带走完后客户端继续请求时，阻止已走完链
+        // 的重归/从已走完根重建，返回 miss 让客户端收到终止信号后自行停止。
+        // 两种循环形态都由这里封死：
+        //   卡末节点（4992）：Phase 2 命中末节点 → 归属到已耗尽链 → 被阻止
+        //   从头重走（4045）：Phase 2 命中链根 → 从已走完根建新链 → 被阻止
+        // 子代理链未走完时其 position 的 next < len，不受影响。
+        let miss_on_exhaustion = || {
+            Ok(LockedMatch {
+                script: script.clone(),
+                node_idx: usize::MAX,
+                tier: "miss",
+                chain_root: usize::MAX,
+                cursor_before: 0,
+                cursor_after: 0,
+            })
+        };
         let mut assigned = false;
         for pos in session.positions.iter_mut() {
             if node_continues_chain(&script, node_idx, pos.last_matched) {
+                if pos.next >= script.nodes.len() && node_idx <= pos.last_matched {
+                    return miss_on_exhaustion();
+                }
                 pos.last_matched = node_idx;
                 pos.next = next_in_chain(&script, node_idx);
                 assigned = true;
@@ -318,6 +337,12 @@ impl ReplayEngine {
             }
         }
         if !assigned {
+            let root_already_walked = session.positions.iter().any(|p| {
+                chain_root_of(&script, p.last_matched) == node_idx && p.next >= script.nodes.len()
+            });
+            if root_already_walked {
+                return miss_on_exhaustion();
+            }
             session.positions.push(ChainPosition {
                 last_matched: node_idx,
                 next: next_in_chain(&script, node_idx),
@@ -974,6 +999,8 @@ fn trim_body(
 }
 
 /// 从剧本节点构造单个 SSE chunk 事件（静态流与探针门控流共用）。
+/// 优先使用录制的原始帧（协议保真：finish_reason/role/usage 等字段不丢失），
+/// 老磁带无 raw 字段时回退到重构路径，并在末帧补 finish_reason。
 pub(crate) fn script_chunk_event(
     script: &Script,
     node_idx: usize,
@@ -983,6 +1010,19 @@ pub(crate) fn script_chunk_event(
 ) -> SseEvent {
     let node = &script.nodes[node_idx];
     let recorded = node.response.chunks.get(chunk_index);
+
+    if let Some(rec) = recorded {
+        if let Some(raw) = &rec.raw {
+            if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(raw) {
+                if let Some(obj) = value.as_object_mut() {
+                    obj.insert("id".into(), serde_json::json!(request_id));
+                    obj.insert("model".into(), serde_json::json!(model));
+                }
+                return SseEvent::data(value.to_string());
+            }
+        }
+    }
+
     let delta_content = recorded.and_then(|c| {
         if c.delta.is_empty() {
             None
@@ -997,8 +1037,6 @@ pub(crate) fn script_chunk_event(
                 .enumerate()
                 .map(|(i, tc)| ToolCallDelta {
                     index: i,
-                    // 还原真实流式结构：仅首片段带 id/name，续片段（id/name 为空）输出 null，
-                    // 否则 xiaoo 客户端会把续片段当成新工具调用，无法累积 arguments。
                     id: (!tc.id.is_empty()).then(|| tc.id.clone()),
                     function: Some(ToolFunctionDelta {
                         name: (!tc.function.name.is_empty()).then(|| tc.function.name.clone()),
@@ -1008,6 +1046,14 @@ pub(crate) fn script_chunk_event(
                 .collect()
         })
         .unwrap_or_default();
+
+    let is_last = chunk_index + 1 >= node.response.chunks.len();
+    let finish_reason = if is_last {
+        node.response.finish_reason.clone()
+    } else {
+        None
+    };
+
     let chunk = LlmChunk {
         id: request_id.to_string(),
         object: "chat.completion.chunk".to_string(),
@@ -1021,7 +1067,7 @@ pub(crate) fn script_chunk_event(
                 role: None,
                 tool_calls,
             },
-            finish_reason: None,
+            finish_reason,
         }],
         usage: None,
     };

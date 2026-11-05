@@ -11,6 +11,7 @@ fn multi_turn_script() -> agent_cassette::common::contracts::script::Script {
         match_key: MatchKey::Prefix(prefix.to_string()),
         response: RecordedResponseData {
             chunks: vec![RecordedChunk {
+                raw: None,
                 delta: delta.to_string(),
                 ts_ms: 5,
                 tool_calls: vec![],
@@ -244,6 +245,7 @@ async fn locked_replay_subagent_interleaving_per_chain() {
         match_key: MatchKey::Prefix(prefix.to_string()),
         response: RecordedResponseData {
             chunks: vec![RecordedChunk {
+                raw: None,
                 delta: delta.to_string(),
                 ts_ms: 5,
                 tool_calls: vec![],
@@ -330,6 +332,7 @@ async fn locked_replay_interleave_tier_distribution() {
         match_key: MatchKey::Prefix(prefix.to_string()),
         response: RecordedResponseData {
             chunks: vec![RecordedChunk {
+                raw: None,
                 delta: delta.to_string(),
                 ts_ms: 5,
                 tool_calls: vec![],
@@ -514,6 +517,7 @@ async fn locked_replay_root_ownership_on_mid_chain_drift() {
         match_key: MatchKey::Prefix(key.to_string()),
         response: RecordedResponseData {
             chunks: vec![RecordedChunk {
+                raw: None,
                 delta: delta.to_string(),
                 ts_ms: 5,
                 tool_calls: vec![],
@@ -613,6 +617,7 @@ async fn locked_replay_exact_keys_miss_instead_of_sequential() {
         match_key: MatchKey::Exact(key.to_string()),
         response: RecordedResponseData {
             chunks: vec![RecordedChunk {
+                raw: None,
                 delta: delta.to_string(),
                 ts_ms: 5,
                 tool_calls: vec![],

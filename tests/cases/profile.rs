@@ -57,6 +57,7 @@ fn timed_script_at(session_id: &str, arrivals_ms: &[u64], t0_us: u64) -> Script 
             match_key: MatchKey::Prefix(format!("turn-{offset_ms}")),
             response: RecordedResponseData {
                 chunks: vec![RecordedChunk {
+                raw: None,
                     delta: "hi".to_string(),
                     ts_ms: 5,
                     tool_calls: vec![],

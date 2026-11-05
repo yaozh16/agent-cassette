@@ -25,6 +25,7 @@ pub struct ChunkRecord {
     pub delta: String,
     pub ts_ms: u32,
     pub tool_calls: Vec<ToolCall>,
+    pub raw: Option<String>,
 }
 
 #[derive(Debug, Clone)]

@@ -35,6 +35,7 @@ impl ScriptBuilder {
                 delta: c.delta.clone(),
                 ts_ms: c.ts_ms,
                 tool_calls: c.tool_calls.clone(),
+                raw: c.raw.clone(),
             })
             .collect();
 

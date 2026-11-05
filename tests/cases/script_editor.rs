@@ -289,6 +289,7 @@ async fn recording_built_before_edit_merges_with_committed_edit() {
                 has_tools: false,
             },
             chunks: vec![ChunkRecord {
+                raw: None,
                 delta: "recorded".to_string(),
                 ts_ms: 10,
                 tool_calls: vec![],

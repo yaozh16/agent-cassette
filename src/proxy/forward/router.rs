@@ -129,7 +129,7 @@ impl ForwardRouter {
                             if let Some(usage) = &provider_chunk.usage {
                                 observer.record_usage(usage);
                             }
-                            if let Some(chunk) = parse_chunk(&provider_chunk) {
+                            if let Some(chunk) = parse_chunk(&provider_chunk, &sse.data) {
                                 total_chars += chunk.delta.chars().count();
                                 observer.record(chunk, observed_at_us);
                             }
@@ -199,7 +199,7 @@ fn provider_chunk_has_output(chunk: &LlmChunk) -> bool {
     })
 }
 
-fn parse_chunk(chunk: &LlmChunk) -> Option<crate::recorder::session::ChunkRecord> {
+fn parse_chunk(chunk: &LlmChunk, raw_json: &str) -> Option<crate::recorder::session::ChunkRecord> {
     let choice = chunk.choices.first()?;
     let delta = choice.delta.content.clone().unwrap_or_default();
     // 真实流中工具调用按片段到达：首片段带 id/name，后续片段仅带 arguments（id/name 为 null）。
@@ -224,5 +224,6 @@ fn parse_chunk(chunk: &LlmChunk) -> Option<crate::recorder::session::ChunkRecord
         delta,
         ts_ms: 0,
         tool_calls,
+        raw: Some(raw_json.to_string()),
     })
 }
