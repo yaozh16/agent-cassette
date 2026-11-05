@@ -51,7 +51,7 @@ impl TrajectoryObserver {
     pub fn record(&mut self, chunk: ChunkRecord, now_us: u64) {
         let mut chunk = chunk;
         chunk.ts_ms = (now_us.saturating_sub(self.started_us) / 1000) as u32;
-        if !chunk.delta.is_empty() || !chunk.tool_calls.is_empty() {
+        if !chunk.delta.is_empty() || !chunk.tool_calls.is_empty() || chunk.raw.is_some() {
             self.chunks.push(chunk);
         }
     }
