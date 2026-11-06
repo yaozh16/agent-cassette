@@ -674,3 +674,107 @@ async fn locked_replay_exact_keys_miss_instead_of_sequential() {
     let (_, r3) = send(&base, path, "ping").await;
     assert_eq!(first_delta(&r3), "pong", "retry stays idempotent");
 }
+
+/// 跨日回放：agent 框架系统提示词中的日期被归一化为 <DATE>，
+/// 录制日与回放日不同 → content_sig 仍相同 → 首轮 cursor 命中。
+#[tokio::test]
+async fn locked_replay_cross_day_date_normalization() {
+    use agent_cassette::common::contracts::script::*;
+    let node = |prefix: &str, delta: &str| ScriptNode {
+        match_key: MatchKey::Prefix(prefix.to_string()),
+        response: RecordedResponseData {
+            chunks: vec![RecordedChunk {
+                delta: delta.to_string(),
+                ts_ms: 5,
+                tool_calls: vec![],
+                raw: None,
+            }],
+            ttft_ms: 5,
+            tpot_ms: Some(5.0),
+            prompt_tokens: None,
+            cached_tokens: None,
+            output_tokens: Some(1),
+            output_duration_us: Some(5_000),
+            finish_reason: Some("stop".to_string()),
+            started_at_us: None,
+            total_duration_us: None,
+        },
+        hook: None,
+        weight: 1.0,
+    };
+    // 磁带录制时的 content_sig：录制日期 "Tue Nov 03 2026" 被归一化为 <DATE>
+    let script = Script {
+        meta: ScriptMeta {
+            id: "date-norm-tape".to_string(),
+            name: "date norm".to_string(),
+            version: 1,
+            created_at_us: 1,
+            node_count: 1,
+            source_session: None,
+            provider: Some("test".to_string()),
+            model: Some("GLM-5.2".to_string()),
+            tags: vec![],
+        },
+        nodes: vec![node(
+            "You are an agent.\nToday's date: <DATE>\nFix the bug.",
+            "cross-day-ok",
+        )],
+        request_raw: None,
+    };
+    let work = temp_dir("lock-cross-day");
+    let base = start_gateway(
+        &work.join("scripts"),
+        &work.join("telemetry.ndjson"),
+        free_port(),
+        "direct",
+        vec![script],
+    )
+    .await;
+    let path = "/mode/replay/sessions/date-norm-tape/agent-1/v1/chat/completions";
+
+    // 回放日的请求带不同日期 "Fri Nov 07 2026"，
+    // 归一化后 content_sig 与磁带 key 相同 → cursor 命中
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{base}{path}"))
+        .json(&serde_json::json!({
+            "model": "GLM-5.2",
+            "messages": [
+                {"role": "system", "content": "You are an agent.\nToday's date: Fri Nov 07 2026\nFix the bug."}
+            ],
+            "stream": true
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        200,
+        "cross-day replay must match via normalization"
+    );
+    let text = resp.text().await.unwrap();
+    assert_eq!(
+        first_delta(&text),
+        "cross-day-ok",
+        "different date should still serve the recorded response: {text}"
+    );
+
+    // 遥测确认 tier=cursor（非 miss/resync）
+    let events: Vec<serde_json::Value> = reqwest::Client::new()
+        .get(format!("{base}/internal/telemetry?limit=100"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let locked: Vec<&serde_json::Value> = events
+        .iter()
+        .filter(|e| e["kind"] == "replay.match" && e["detail"]["mode"] == "locked")
+        .collect();
+    let tier = locked
+        .last()
+        .and_then(|e| e["detail"]["tier"].as_str())
+        .unwrap_or("");
+    assert_eq!(tier, "cursor", "cross-day must hit via cursor, got: {tier}");
+}
