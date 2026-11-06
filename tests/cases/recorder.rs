@@ -221,7 +221,7 @@ async fn group_recording_syncs_to_global() {
             has_tools: false,
         },
         chunks: vec![ChunkRecord {
-                raw: None,
+            raw: None,
             delta: "A".to_string(),
             ts_ms: 10,
             tool_calls: vec![],
@@ -314,7 +314,7 @@ async fn session_script_appends_nodes_live() {
             has_tools: false,
         },
         chunks: vec![ChunkRecord {
-                raw: None,
+            raw: None,
             delta: delta.to_string(),
             ts_ms: 10,
             tool_calls: vec![],
@@ -420,7 +420,7 @@ async fn concurrent_same_session_record_keeps_all_nodes() {
                     has_tools: false,
                 },
                 chunks: vec![ChunkRecord {
-                raw: None,
+                    raw: None,
                     delta: format!("D{i}"),
                     ts_ms: 10,
                     tool_calls: vec![],
@@ -632,7 +632,7 @@ async fn request_raw_retention_is_opt_in() {
                     has_tools: false,
                 },
                 chunks: vec![ChunkRecord {
-                raw: None,
+                    raw: None,
                     delta: "hi".to_string(),
                     ts_ms: 10,
                     tool_calls: vec![],

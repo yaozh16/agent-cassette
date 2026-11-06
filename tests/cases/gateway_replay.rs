@@ -65,19 +65,19 @@ async fn recorded_shaping_drift_is_small() {
                 total_duration_us: None,
                 chunks: vec![
                     RecordedChunk {
-                raw: None,
+                        raw: None,
                         delta: "a".to_string(),
                         ts_ms: 0,
                         tool_calls: vec![],
                     },
                     RecordedChunk {
-                raw: None,
+                        raw: None,
                         delta: "b".to_string(),
                         ts_ms: 20,
                         tool_calls: vec![],
                     },
                     RecordedChunk {
-                raw: None,
+                        raw: None,
                         delta: "c".to_string(),
                         ts_ms: 40,
                         tool_calls: vec![],
@@ -311,7 +311,7 @@ async fn large_prefix_match_uses_index() {
                 started_at_us: None,
                 total_duration_us: None,
                 chunks: vec![RecordedChunk {
-                raw: None,
+                    raw: None,
                     delta: "matched".to_string(),
                     ts_ms: 0,
                     tool_calls: vec![],
@@ -497,7 +497,7 @@ async fn tool_call_fragments_replay_with_null_id_name() {
                 total_duration_us: None,
                 chunks: vec![
                     RecordedChunk {
-                raw: None,
+                        raw: None,
                         delta: String::new(),
                         ts_ms: 0,
                         tool_calls: vec![ToolCall {
@@ -509,7 +509,7 @@ async fn tool_call_fragments_replay_with_null_id_name() {
                         }],
                     },
                     RecordedChunk {
-                raw: None,
+                        raw: None,
                         delta: String::new(),
                         ts_ms: 5,
                         tool_calls: vec![ToolCall {
@@ -521,7 +521,7 @@ async fn tool_call_fragments_replay_with_null_id_name() {
                         }],
                     },
                     RecordedChunk {
-                raw: None,
+                        raw: None,
                         delta: String::new(),
                         ts_ms: 10,
                         tool_calls: vec![ToolCall {

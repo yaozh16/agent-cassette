@@ -155,13 +155,13 @@ pub fn sample_script() -> Script {
                 total_duration_us: None,
                 chunks: vec![
                     RecordedChunk {
-                raw: None,
+                        raw: None,
                         delta: "你".to_string(),
                         ts_ms: 0,
                         tool_calls: vec![],
                     },
                     RecordedChunk {
-                raw: None,
+                        raw: None,
                         delta: "好".to_string(),
                         ts_ms: 0,
                         tool_calls: vec![],
@@ -621,7 +621,7 @@ pub fn sample_trajectory(
         },
         request_raw: None,
         chunks: vec![agent_cassette::recorder::session::ChunkRecord {
-                raw: None,
+            raw: None,
             delta: "hi".to_string(),
             ts_ms: 5,
             tool_calls: vec![],

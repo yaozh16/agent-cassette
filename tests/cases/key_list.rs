@@ -25,7 +25,7 @@ fn prefix_script(id: &str, created_at_us: u64, delta: &str, weight: f32) -> Scri
                 started_at_us: None,
                 total_duration_us: None,
                 chunks: vec![RecordedChunk {
-                raw: None,
+                    raw: None,
                     delta: delta.to_string(),
                     ts_ms: 0,
                     tool_calls: vec![],
