@@ -145,6 +145,7 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
         )
         .merge(crate::mcp::http::routes())
         .with_state(gateway)
+        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024))
 }
 
 async fn chat_bare(
