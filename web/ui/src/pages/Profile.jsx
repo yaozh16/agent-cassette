@@ -288,7 +288,15 @@ export default function Profile({ sessionId, onSessionId, onError }) {
             <MetricCard label="输出 tokens" value={llm?.totals?.output_tokens ?? '-'} />
             <MetricCard label="会话跨度" value={fmtMs(session?.span_us / 1000)} />
             <MetricCard label="最大并发" value={session?.concurrency?.max_overlap ?? '-'} detail={`${session?.concurrency?.overlap_events ?? 0} 个事件参与重叠`} />
-            <MetricCard label="tool 总时长" value={tool ? fmtMs(tool.total_duration_ms) : '-'} detail={tool ? `${tool.spans_count} 个时间片` : '无 AcTrail 摘要'} />
+            <MetricCard
+              label="tool 总时长"
+              value={tool ? fmtMs(tool.total_duration_ms) : '-'}
+              detail={
+                tool
+                  ? `${tool.spans_count} 个时间片${tool.framework?.spans_count > 0 ? `（已剔除框架内部行为 ${tool.framework.spans_count} 片）` : ''}`
+                  : '无 AcTrail 摘要'
+              }
+            />
           </div>
 
           {profile.attribution && (
