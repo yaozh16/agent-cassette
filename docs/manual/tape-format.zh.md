@@ -187,6 +187,13 @@ AcTrail 观测的 agent 行为摘要。两条产生路径，落盘格式一致�
 （type 缺省 `other`，agent 泳道为空）。sidecar 随磁带目录删除级联清理，不参与
 版本 / 索引 / 修订。
 
+**归因分类（消费侧）**：sidecar 是原始观测存档，不做写入期清洗；画像端点
+（第 5 节）在计算时对 `tool_spans` 重新归因，只有真实工具执行进入 tool
+维度——agent 宿主进程自身的全程包络片（如 opencode，覆盖 root 存活包络
+95% 以上）归 agent 泳道，LLM 等待期间的后台执行（如文件监控触发的 git，
+时间片完全落在 LLM 请求区间内）单独计入 `tool.framework` 统计并以泳道
+留白表达。跨 LLM 边界的时间片保守保持工具归类。
+
 **可移植性**：`GET /internal/scripts/{id}/export` 的单 JSON 信封可选携带
 `tool_profile`（磁带的 AcTrail 行为 sidecar），`POST /internal/scripts`
 导入时一并还原落盘——一个 JSON 即自包含的完整任务资产（LLM 轨迹 + 行为
@@ -199,7 +206,9 @@ AcTrail 观测的 agent 行为摘要。两条产生路径，落盘格式一致�
 `GET /internal/scripts/{id}/profile` 合并磁带节点与录/放两侧 sidecar：
 
 - **LLM 泳道**：磁带节点 `started_at_us` + `total_duration_us`（微秒精度）
-- **Tool 泳道**：sidecar `tool_spans`（单色；种类见悬停与种类分析面板）
+- **Tool 泳道**：sidecar `tool_spans` 中归因为真实工具执行的片（单色；
+  种类见悬停与种类分析面板）；根进程包络与 LLM 等待期间的后台执行不进入
+  本泳道（前者由 Agent 泳道 root 片表达，后者计入 `tool.framework`）
 - **Agent 泳道**：sidecar `agent_spans` processing（绿=自身工作），空白即阻塞
   等待（等 LLM / 等工具），工作与阻塞在泳道上直接可辨
 - **统计**：逐轮 tool 归组、按种类聚合（次数/总时长/占比/均值）、分位数
