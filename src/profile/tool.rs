@@ -1,26 +1,50 @@
 //! tool 维度画像：sidecar 时间片 → 逐轮归组 / 按种类聚合 / 分位数。
+//!
+//! 仅统计归因为真实工具执行的时间片；根进程包络与框架内部行为（LLM
+//! 等待期间的后台执行）单独计数，见 `framework`。
 
 use std::collections::BTreeMap;
 
 use crate::common::contracts::profile::ToolSidecar;
 use crate::common::contracts::profile::{
-    SidecarToolSpan, ToolDim, ToolQuantiles, ToolRound, ToolSpanStat, ToolTypeStat,
+    FrameworkStat, SidecarToolSpan, ToolDim, ToolQuantiles, ToolRound, ToolSpanStat, ToolTypeStat,
 };
 
+use super::classify::{classify_spans, SpanClass};
 use super::quantiles::quantiles_of;
 
 pub fn build_tool_dim(sidecar: &ToolSidecar) -> ToolDim {
-    let durations: Vec<f64> = sidecar.tool_spans.iter().map(span_duration_ms).collect();
+    let classes = classify_spans(sidecar);
+    let real: Vec<&SidecarToolSpan> = sidecar
+        .tool_spans
+        .iter()
+        .zip(classes.iter())
+        .filter_map(|(span, class)| matches!(class, SpanClass::Tool).then_some(span))
+        .collect();
+    let durations: Vec<f64> = real.iter().map(|span| span_duration_ms(span)).collect();
+    let framework = framework_stat(sidecar, &classes);
 
     ToolDim {
-        spans_count: sidecar.tool_spans.len(),
+        spans_count: real.len(),
         total_duration_ms: durations.iter().sum(),
         quantiles: ToolQuantiles {
             duration_ms: quantiles_of(durations),
         },
-        per_round: group_per_round(sidecar),
-        by_type: aggregate_by_type(sidecar),
+        per_round: group_per_round(sidecar, &real),
+        by_type: aggregate_by_type(&real),
+        framework,
     }
+}
+
+fn framework_stat(sidecar: &ToolSidecar, classes: &[SpanClass]) -> FrameworkStat {
+    let mut stat = FrameworkStat::default();
+    for (span, class) in sidecar.tool_spans.iter().zip(classes.iter()) {
+        if matches!(class, SpanClass::Framework) {
+            stat.spans_count += 1;
+            stat.total_duration_ms += span_duration_ms(span);
+        }
+    }
+    stat
 }
 
 pub fn span_duration_ms(span: &SidecarToolSpan) -> f64 {
@@ -33,7 +57,7 @@ pub fn span_duration_ms(span: &SidecarToolSpan) -> f64 {
 
 /// 逐轮归组：tool span 归属其起点前最近的 llm span（轮边界）；
 /// 此前无 LLM 轮的（启动段）单列为 seq 0。
-fn group_per_round(sidecar: &ToolSidecar) -> Vec<ToolRound> {
+fn group_per_round(sidecar: &ToolSidecar, real: &[&SidecarToolSpan]) -> Vec<ToolRound> {
     let mut per_round: Vec<ToolRound> = Vec::new();
     if !sidecar.llm_spans.is_empty() {
         per_round.push(ToolRound {
@@ -46,13 +70,13 @@ fn group_per_round(sidecar: &ToolSidecar) -> Vec<ToolRound> {
                 tools: Vec::new(),
             });
         }
-    } else if !sidecar.tool_spans.is_empty() {
+    } else if !real.is_empty() {
         per_round.push(ToolRound {
             seq: 1,
             tools: Vec::new(),
         });
     }
-    for span in &sidecar.tool_spans {
+    for span in real {
         let round_index = if sidecar.llm_spans.is_empty() {
             per_round.len() - 1
         } else {
@@ -76,10 +100,10 @@ fn group_per_round(sidecar: &ToolSidecar) -> Vec<ToolRound> {
     per_round
 }
 
-fn aggregate_by_type(sidecar: &ToolSidecar) -> Vec<ToolTypeStat> {
-    let total_ms: f64 = sidecar.tool_spans.iter().map(span_duration_ms).sum();
+fn aggregate_by_type(real: &[&SidecarToolSpan]) -> Vec<ToolTypeStat> {
+    let total_ms: f64 = real.iter().map(|span| span_duration_ms(span)).sum();
     let mut groups: BTreeMap<&str, (usize, f64)> = BTreeMap::new();
-    for span in &sidecar.tool_spans {
+    for span in real {
         let entry = groups.entry(span.tool_type.as_str()).or_insert((0, 0.0));
         entry.0 += 1;
         entry.1 += span_duration_ms(span);

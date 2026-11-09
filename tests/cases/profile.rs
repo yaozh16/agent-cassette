@@ -313,6 +313,91 @@ async fn sidecar_travels_through_export_import() {
     );
 }
 
+/// 画像归因分类：agent 宿主进程的全程包络片（如 opencode）与 LLM 等待
+/// 期间的后台执行（如文件监控触发的 git）不得计入 tool 维度——真实
+/// 工具只在 LLM 轮间隙执行；被剔除的框架内部行为单独计数。
+#[tokio::test]
+async fn profile_reclassifies_root_and_framework_spans() {
+    let work = temp_dir("profile-reclass");
+    let scripts_root = work.join("scripts");
+    let telemetry_path = work.join("telemetry.ndjson");
+    let base = start_gateway(
+        &scripts_root,
+        &telemetry_path,
+        free_port(),
+        "direct",
+        vec![timed_script("reclass-session", &[50, 200])],
+    )
+    .await;
+    let client = reqwest::Client::new();
+
+    let sidecar = serde_json::json!({
+        "mode": "record",
+        "trace_id": "trace-reclass",
+        "captured_at_us": 42,
+        "t0_us": 1_793_090_000_000_000u64,
+        "session_span_us": 400_000,
+        "llm_spans": [
+            { "start_us": 50_000, "end_us": 150_000 },
+            { "start_us": 200_000, "end_us": 300_000 }
+        ],
+        "agent_spans": [{ "kind": "root", "start_us": 0, "end_us": 400_000 }],
+        "tool_spans": [
+            { "label": "/usr/local/bin/opencode", "tool_type": "opencode", "start_us": 0, "end_us": 398_000 },
+            { "label": "/usr/bin/git", "tool_type": "git", "start_us": 60_000, "end_us": 61_000 },
+            { "label": "/usr/bin/git", "tool_type": "git", "start_us": 250_000, "end_us": 251_000 },
+            { "label": "/bin/bash", "tool_type": "bash", "start_us": 160_000, "end_us": 190_000 },
+            { "label": "/usr/bin/python3", "tool_type": "python3", "start_us": 310_000, "end_us": 330_000 }
+        ]
+    });
+    let put = client
+        .put(format!(
+            "{base}/internal/scripts/reclass-session/tool-profile"
+        ))
+        .json(&sidecar)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(put.status(), reqwest::StatusCode::NO_CONTENT);
+
+    let profile: serde_json::Value = client
+        .get(format!("{base}/internal/scripts/reclass-session/profile"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tool_spans = profile["timeline"]["tool_spans"].as_array().unwrap();
+    assert_eq!(tool_spans.len(), 2, "only real tool spans in the lane");
+    let labels: Vec<&str> = tool_spans
+        .iter()
+        .map(|span| span["label"].as_str().unwrap())
+        .collect();
+    assert!(labels.contains(&"/bin/bash"), "labels: {labels:?}");
+    assert!(labels.contains(&"/usr/bin/python3"), "labels: {labels:?}");
+    assert_eq!(
+        profile["tool"]["spans_count"], 2,
+        "tool dim counts real spans"
+    );
+    assert_eq!(profile["tool"]["framework"]["spans_count"], 2);
+    assert_eq!(profile["tool"]["total_duration_ms"], 50.0);
+    let by_type = profile["tool"]["by_type"].as_array().unwrap();
+    assert_eq!(by_type.len(), 2, "framework/root excluded from type mix");
+    assert_eq!(
+        profile["attribution"]["tool_us"], 50_000,
+        "attribution counts real tools only"
+    );
+    assert_eq!(profile["attribution"]["llm_us"], 200_000);
+    let agent_spans = profile["timeline"]["agent_spans"].as_array().unwrap();
+    assert!(
+        agent_spans.iter().any(|span| span["kind"] == "root"
+            && span["start_us"] == 0
+            && span["end_us"] == 400_000),
+        "root envelope stays on the agent lane: {agent_spans:?}"
+    );
+}
+
 /// 录制路径必须把绝对到达时刻与总耗时落进磁带节点（画像时间轴的数据源）。
 #[tokio::test]
 async fn record_persists_node_absolute_timing() {
@@ -415,13 +500,16 @@ async fn actrail_capture_builds_three_lane_profile() {
         .unwrap();
     let timeline = &profile["timeline"];
     assert_eq!(timeline["llm_spans"].as_array().unwrap().len(), 2);
+    // 真实 trace 中 locale（25-32ms）完全落在第二个 LLM 请求区间
+    //（25-33ms）内：agent 阻塞等待期间的并发执行归框架内部行为，
+    // 不进 tool 泳道，单独计入 framework 统计。
     let tool_spans = timeline["tool_spans"].as_array().unwrap();
-    assert_eq!(tool_spans.len(), 4);
+    assert_eq!(tool_spans.len(), 3);
     let types: std::collections::HashSet<&str> = tool_spans
         .iter()
         .map(|span| span["tool_type"].as_str().unwrap())
         .collect();
-    for expected in ["locale-check", "locale", "mesg", "ls"] {
+    for expected in ["locale-check", "mesg", "ls"] {
         assert!(
             types.contains(expected),
             "missing type {expected}: {types:?}"
@@ -451,8 +539,10 @@ async fn actrail_capture_builds_three_lane_profile() {
 
     let tool_dim = &profile["tool"];
     let by_type = tool_dim["by_type"].as_array().unwrap();
-    assert_eq!(by_type.len(), 4);
+    assert_eq!(by_type.len(), 3);
     assert!(by_type.iter().all(|entry| entry["count"] == 1));
+    assert_eq!(tool_dim["spans_count"], 3);
+    assert_eq!(tool_dim["framework"]["spans_count"], 1);
     let share_sum: f64 = by_type
         .iter()
         .map(|entry| entry["share"].as_f64().unwrap())

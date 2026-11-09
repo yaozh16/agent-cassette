@@ -6,6 +6,7 @@
 //! - sidecar：`t0_us` 为 trace 首事件绝对时刻，spans 内为相对 t0 的偏移
 
 mod build;
+mod classify;
 mod llm;
 mod quantiles;
 mod session;

@@ -6,11 +6,17 @@ use crate::common::contracts::profile::{
 };
 use crate::common::contracts::script::Script;
 
+use super::classify::{classify_spans, SpanClass};
+
 /// 时间线优先取 sidecar（AcTrail 观测完整三泳道）；sidecar 缺失但磁带
 /// 节点带到达时刻时，退化为 LLM 单泳道（新录制磁带即使未开 AcTrail 也可用）。
+/// tool 泳道仅含归因为真实工具执行的时间片：根进程包络由 agent 泳道的
+/// root 片表达，框架内部行为（LLM 等待期间的后台执行）如阻塞等待一样
+/// 以泳道留白表达。
 pub fn build_timeline(script: &Script, sidecar: Option<&ToolSidecar>) -> Option<Timeline> {
     if let Some(sidecar) = sidecar {
         if sidecar.session_span_us > 0 || !sidecar.tool_spans.is_empty() {
+            let classes = classify_spans(sidecar);
             return Some(Timeline {
                 t0_us: sidecar.t0_us,
                 session_span_us: sidecar.session_span_us,
@@ -19,12 +25,15 @@ pub fn build_timeline(script: &Script, sidecar: Option<&ToolSidecar>) -> Option<
                 tool_spans: sidecar
                     .tool_spans
                     .iter()
-                    .map(|span| TimelineToolSpan {
-                        label: span.label.clone(),
-                        tool_type: span.tool_type.clone(),
-                        start_us: span.start_us,
-                        end_us: span.end_us,
-                        duration_ms: super::tool::span_duration_ms(span),
+                    .zip(classes.iter())
+                    .filter_map(|(span, class)| {
+                        matches!(class, SpanClass::Tool).then(|| TimelineToolSpan {
+                            label: span.label.clone(),
+                            tool_type: span.tool_type.clone(),
+                            start_us: span.start_us,
+                            end_us: span.end_us,
+                            duration_ms: super::tool::span_duration_ms(span),
+                        })
                     })
                     .collect(),
             });

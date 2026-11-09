@@ -3,6 +3,8 @@
 use crate::common::contracts::profile::ToolSidecar;
 use crate::common::contracts::profile::{Concurrency, LlmRound, SessionStats};
 
+use super::classify::{classify_spans, SpanClass};
+
 pub fn build_session_stats(llm: &[LlmRound], tool: Option<&ToolSidecar>) -> SessionStats {
     let mut intervals: Vec<(u64, u64)> = Vec::new();
     for round in llm {
@@ -14,8 +16,14 @@ pub fn build_session_stats(llm: &[LlmRound], tool: Option<&ToolSidecar>) -> Sess
             intervals.push((start, end));
         }
     }
+    let mut tool_event_count = 0usize;
     if let Some(sidecar) = tool {
-        for span in &sidecar.tool_spans {
+        let classes = classify_spans(sidecar);
+        for (span, class) in sidecar.tool_spans.iter().zip(classes.iter()) {
+            if !matches!(class, SpanClass::Tool) {
+                continue;
+            }
+            tool_event_count += 1;
             intervals.push((sidecar.t0_us + span.start_us, sidecar.t0_us + span.end_us));
         }
         for span in &sidecar.agent_spans {
@@ -25,7 +33,7 @@ pub fn build_session_stats(llm: &[LlmRound], tool: Option<&ToolSidecar>) -> Sess
         }
     }
 
-    let event_count = llm.len() + tool.map_or(0, |s| s.tool_spans.len());
+    let event_count = llm.len() + tool_event_count;
     let (max_overlap, span_us, overlap_events) = scanline(&intervals);
     SessionStats {
         span_us,

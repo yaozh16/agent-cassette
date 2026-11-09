@@ -83,6 +83,17 @@ pub struct ToolDim {
     pub per_round: Vec<ToolRound>,
     /// 按工具种类聚合：次数 / 总时长 / 占比 / 均值。
     pub by_type: Vec<ToolTypeStat>,
+    /// 被剔除的框架内部行为统计（不参与 spans_count / 分位数 / 种类聚合）。
+    pub framework: FrameworkStat,
+}
+
+/// 框架内部行为统计：agent 阻塞等待 LLM 期间的后台执行（如文件监控
+/// 触发的 git 调用）。根进程包络重归类不计入此处（agent 泳道的 root
+/// 片即其表达）。
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct FrameworkStat {
+    pub spans_count: usize,
+    pub total_duration_ms: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]
