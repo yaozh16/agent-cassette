@@ -20,13 +20,16 @@ import time
 import urllib.request
 
 TAPE_SERVICE = "http://localhost:8080"
+LIMA_HOME = os.path.expanduser("~/.colima/_lima")
+LIMA_ENV = {**os.environ, "LIMA_HOME": LIMA_HOME}
 LIMA = ["limactl", "shell", "colima", "--", "bash", "-c"]
 
 
 def vm(cmd, timeout=1200):
     """在 colima VM 里执行命令"""
     result = subprocess.run(
-        LIMA + [cmd], capture_output=True, text=True, timeout=timeout
+        LIMA + [cmd], capture_output=True, text=True, timeout=timeout,
+        env=LIMA_ENV
     )
     return result
 
