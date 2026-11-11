@@ -1103,6 +1103,9 @@ fn build_replay_stream(
             group,
             script,
             node_idx,
+            // 绝对时间锚定：流开始时刻 + 累计计划偏移 = 每帧目标时刻。
+            tokio::time::Instant::now(),
+            0u64,
         ),
         |(
             mut timings,
@@ -1115,14 +1118,21 @@ fn build_replay_stream(
             group,
             script,
             node_idx,
+            anchor,
+            mut cum_delay_ms,
         )| async move {
             if finished {
                 return None;
             }
             match timings.next() {
                 Some(timing) => {
-                    if timing.delay_ms > 0 {
-                        tokio::time::sleep(Duration::from_millis(timing.delay_ms)).await;
+                    // 绝对时间锚定：目标时刻 = 流起点 + 累计计划偏移。宿主机忙导致
+                    // 唤醒迟到时立即发送追帧，超睡不跨帧累积（旧实现逐帧相对
+                    // sleep，9831 帧 × 30ms 超睡 ≈ +300s 系统性漂移）。
+                    cum_delay_ms += timing.delay_ms;
+                    let deadline = anchor + Duration::from_millis(cum_delay_ms);
+                    if deadline > tokio::time::Instant::now() {
+                        tokio::time::sleep_until(deadline).await;
                     }
                     if let Some(after) = reset_after {
                         if timing.index >= after {
@@ -1147,6 +1157,8 @@ fn build_replay_stream(
                                     group,
                                     script,
                                     node_idx,
+                                    anchor,
+                                    cum_delay_ms,
                                 ),
                             ));
                         }
@@ -1173,6 +1185,8 @@ fn build_replay_stream(
                             group,
                             script,
                             node_idx,
+                            anchor,
+                            cum_delay_ms,
                         ),
                     ))
                 }
@@ -1191,6 +1205,8 @@ fn build_replay_stream(
                             group,
                             script,
                             node_idx,
+                            anchor,
+                            cum_delay_ms,
                         ),
                     ))
                 }
