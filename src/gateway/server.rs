@@ -34,6 +34,7 @@ pub struct Gateway {
     mcp: Arc<McpService>,
     state: Arc<ControlStateHandle>,
     account_control: Arc<dyn AccountControl>,
+    replay_engine: Option<Arc<crate::replay::ReplayEngine>>,
     listen: String,
     tls_cert: Option<PathBuf>,
     tls_key: Option<PathBuf>,
@@ -167,6 +168,7 @@ impl Gateway {
             ),
             state,
             account_control,
+            replay_engine: None,
             listen: config.transport.effective_listen_addr(),
             tls_cert,
             tls_key,
@@ -190,6 +192,17 @@ impl Gateway {
 
     pub fn actrail_capture(&self) -> &Arc<ActrailWebClient> {
         &self.actrail_capture
+    }
+
+    /// bootstrap 装配 default 组的回放引擎句柄（锁带会话释放用）。
+    /// None = 未装配（测试 Gateway 等），释放端点返回不可用。
+    pub fn with_replay_engine(mut self, engine: Arc<crate::replay::ReplayEngine>) -> Self {
+        self.replay_engine = Some(engine);
+        self
+    }
+
+    pub fn replay_engine(&self) -> Option<&Arc<crate::replay::ReplayEngine>> {
+        self.replay_engine.as_ref()
     }
 
     /// bootstrap 装配配置驱动的 MCP 网关服务（root 按运行目录解析）。

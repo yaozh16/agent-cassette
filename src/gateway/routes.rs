@@ -126,6 +126,10 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
         )
         .route("/internal/schema", get(control::get_schema))
         .route(
+            "/internal/replay/sessions/{tape_id}/{instance_id}",
+            delete(control::delete_replay_session),
+        )
+        .route(
             "/internal/mcp/sessions/{session}/frames",
             post(control::post_mcp_frames),
         )

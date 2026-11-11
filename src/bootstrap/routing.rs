@@ -21,6 +21,7 @@ pub(super) struct RoutingRuntime {
     pub groups: Arc<GroupControl>,
     pub governance: Arc<dyn Governance>,
     pub upstreams: Arc<dyn UpstreamService>,
+    pub replay_engine: Arc<crate::replay::ReplayEngine>,
 }
 
 impl RoutingRuntime {
@@ -54,6 +55,7 @@ impl RoutingRuntime {
             &directory,
         )?;
         let update_sink: Arc<dyn ScriptUpdateSink> = replay.clone();
+        let replay_engine = replay.clone();
         recording
             .update_sinks
             .write()
@@ -91,6 +93,7 @@ impl RoutingRuntime {
             groups,
             governance,
             upstreams,
+            replay_engine,
         })
     }
 }

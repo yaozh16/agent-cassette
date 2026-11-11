@@ -222,6 +222,19 @@ impl ScriptUpdateSink for ReplayEngine {
 }
 
 impl ReplayEngine {
+    /// 释放一个锁带回放会话（编排方在发起新 run 前调用，使 instance 名可复用）。
+    /// 返回是否存在被释放的会话。幂等：不存在时返回 false。
+    ///
+    /// 只能显式释放：自动释放（TTL/完成即清）会拆掉耗尽防护（Plan A）——
+    /// 该防护依赖已走完的会话持续存在，才能把卡死客户端的循环请求判 miss。
+    pub fn release_session(&self, tape_id: &str, instance_id: &str) -> bool {
+        let key = format!("{}/{}", tape_id, instance_id);
+        self.locked_sessions
+            .write()
+            .map(|mut sessions| sessions.remove(&key).is_some())
+            .unwrap_or(false)
+    }
+
     fn locked_match(
         &self,
         lock: &crate::gateway::router::ReplayLock,

@@ -92,7 +92,8 @@ impl<'a> ServerBootstrap<'a> {
             .with_mcp(crate::mcp::McpService::new(
                 crate::mcp::McpStore::new(self.operation_directory.resolve(&self.config.mcp.root)),
                 self.config.mcp.replay_timing.clone(),
-            )),
+            ))
+            .with_replay_engine(routing.replay_engine),
         );
 
         let server = gateway.bind().await?;

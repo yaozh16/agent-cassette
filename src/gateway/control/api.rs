@@ -41,6 +41,33 @@ pub async fn get_policy(State(gw): State<Arc<Gateway>>) -> Response {
     }
 }
 
+/// 释放锁带回放会话：编排方在以同名 instance 发起新 run 前调用（幂等）。
+/// 200 + released=false 表示本就无该会话；引擎未装配时 501。
+pub async fn delete_replay_session(
+    State(gw): State<Arc<Gateway>>,
+    Path((tape_id, instance_id)): Path<(String, String)>,
+) -> Response {
+    for id in [&tape_id, &instance_id] {
+        if let Err(error) = crate::common::helpers::validate_id(id) {
+            return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
+        }
+    }
+    let Some(engine) = gw.replay_engine() else {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            "replay engine not assembled on this gateway",
+        )
+            .into_response();
+    };
+    let released = engine.release_session(&tape_id, &instance_id);
+    Json(serde_json::json!({
+        "released": released,
+        "tape": tape_id,
+        "instance": instance_id,
+    }))
+    .into_response()
+}
+
 /// 默认组策略热更新（兼容旧 /internal/policy）。
 pub async fn put_policy(
     State(gw): State<Arc<Gateway>>,
