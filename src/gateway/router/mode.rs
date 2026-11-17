@@ -31,6 +31,9 @@ pub struct BackendContext {
     pub received_us: u64,
     /// 回放锁带：URL 带 instance 路径段时启用按序游标匹配。
     pub replay_lock: Option<ReplayLock>,
+    /// 客户端来源 IP：锁定回放游标键掺入它，并发容器（IP 天然唯一）
+    /// 即使共用同一 instance 名也自动获得独立游标。
+    pub client_ip: Option<std::net::IpAddr>,
 }
 
 /// 回放锁带：磁带 + agent 实例（游标 key）。

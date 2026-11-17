@@ -59,7 +59,12 @@ impl GatewayServer {
                 let listener = self.listener.tap_io(|tcp| {
                     let _ = tcp.set_nodelay(true);
                 });
-                axum::serve(listener, self.app).await.map_err(|error| {
+                axum::serve(
+                    listener,
+                    self.app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                )
+                .await
+                .map_err(|error| {
                     crate::common::helpers::error::Error::Internal(format!("serve: {error}"))
                 })
             }

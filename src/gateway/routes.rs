@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
@@ -154,6 +154,7 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
 
 async fn chat_bare(
     State(gateway): State<Arc<Gateway>>,
+    ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
@@ -163,11 +164,12 @@ async fn chat_bare(
         .read()
         .map(|policy| policy.mode.as_str().to_string())
         .unwrap_or_else(|_| "replay".to_string());
-    handle_chat(&gateway, &group, &mode, "", None, headers, body).await
+    handle_chat(&gateway, &group, &mode, "", None, headers, body, Some(addr.ip())).await
 }
 
 async fn messages_bare(
     State(gateway): State<Arc<Gateway>>,
+    ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
@@ -177,53 +179,58 @@ async fn messages_bare(
         .read()
         .map(|policy| policy.mode.as_str().to_string())
         .unwrap_or_else(|_| "replay".to_string());
-    handle_anthropic_messages(&gateway, &group, &mode, "", None, headers, body).await
+    handle_anthropic_messages(&gateway, &group, &mode, "", None, headers, body, Some(addr.ip())).await
 }
 
 async fn chat_mode(
     State(gateway): State<Arc<Gateway>>,
+    ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
     Path(mode): Path<String>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     let group = gateway.router.default_entry();
-    handle_chat(&gateway, &group, &mode, "", None, headers, body).await
+    handle_chat(&gateway, &group, &mode, "", None, headers, body, Some(addr.ip())).await
 }
 
 async fn chat_mode_record_session(
     State(gateway): State<Arc<Gateway>>,
+    ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
     Path(session): Path<String>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     let group = gateway.router.default_entry();
-    handle_chat(&gateway, &group, "record", "", Some(session), headers, body).await
+    handle_chat(&gateway, &group, "record", "", Some(session), headers, body, Some(addr.ip())).await
 }
 
 async fn chat_mode_replay_session_instance(
     State(gateway): State<Arc<Gateway>>,
+    ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
     Path((session, instance)): Path<(String, String)>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     let group = gateway.router.default_entry();
-    handle_replay_locked(&gateway, &group, &session, &instance, headers, body).await
+    handle_replay_locked(&gateway, &group, &session, &instance, headers, body, Some(addr.ip())).await
 }
 
 async fn chat_group(
     State(gateway): State<Arc<Gateway>>,
+    ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
     Path((group_id, mode)): Path<(String, String)>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     match gateway.router.get(&group_id) {
-        Some(group) => handle_chat(&gateway, &group, &mode, &group_id, None, headers, body).await,
+        Some(group) => handle_chat(&gateway, &group, &mode, &group_id, None, headers, body, Some(addr.ip())).await,
         None => (StatusCode::NOT_FOUND, format!("group {group_id} not found")).into_response(),
     }
 }
 
 async fn chat_group_record_session(
     State(gateway): State<Arc<Gateway>>,
+    ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
     Path((group_id, session)): Path<(String, String)>,
     headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
@@ -238,6 +245,7 @@ async fn chat_group_record_session(
                 Some(session),
                 headers,
                 body,
+                Some(addr.ip()),
             )
             .await
         }
@@ -259,6 +267,7 @@ async fn handle_chat(
     session: Option<String>,
     headers: HeaderMap,
     body: serde_json::Value,
+    client_ip: Option<std::net::IpAddr>,
 ) -> Response {
     if !group.mode_enabled(mode) {
         return (
@@ -267,7 +276,7 @@ async fn handle_chat(
         )
             .into_response();
     }
-    let prepared = match prepare_request(gateway, mode, group_id, session, &headers, &body) {
+    let prepared = match prepare_request(gateway, mode, group_id, session, &headers, &body, client_ip) {
         Ok(prepared) => prepared,
         Err(response) => return response,
     };
@@ -299,6 +308,7 @@ async fn handle_replay_locked(
     instance_id: &str,
     headers: HeaderMap,
     body: serde_json::Value,
+    client_ip: Option<std::net::IpAddr>,
 ) -> Response {
     if !group.mode_enabled("replay") {
         return (
@@ -312,7 +322,7 @@ async fn handle_replay_locked(
             return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
         }
     }
-    let mut prepared = match prepare_request(gateway, "replay", "", None, &headers, &body) {
+    let mut prepared = match prepare_request(gateway, "replay", "", None, &headers, &body, client_ip) {
         Ok(prepared) => prepared,
         Err(response) => return response,
     };
@@ -351,6 +361,7 @@ async fn handle_anthropic_messages(
     session: Option<String>,
     headers: HeaderMap,
     body: serde_json::Value,
+    client_ip: Option<std::net::IpAddr>,
 ) -> Response {
     if !group.mode_enabled(mode) {
         return (
@@ -364,7 +375,7 @@ async fn handle_anthropic_messages(
         Ok(value) => value,
         Err(error) => return anthropic_error(StatusCode::BAD_REQUEST, error.to_string()),
     };
-    let prepared = match prepare_request(gateway, mode, group_id, session, &headers, &openai_body) {
+    let prepared = match prepare_request(gateway, mode, group_id, session, &headers, &openai_body, client_ip) {
         Ok(prepared) => prepared,
         Err(response) => return response,
     };
@@ -490,6 +501,7 @@ fn prepare_request(
     session: Option<String>,
     headers: &HeaderMap,
     body: &serde_json::Value,
+    client_ip: Option<std::net::IpAddr>,
 ) -> std::result::Result<PreparedRequest, Response> {
     let request = serde_json::from_value(body.clone()).map_err(|error| {
         (StatusCode::BAD_REQUEST, format!("invalid request: {error}")).into_response()
@@ -516,6 +528,7 @@ fn prepare_request(
         force_probe: mode == "replay-proxy",
         received_us: SystemClock.now_us(),
         replay_lock: None,
+        client_ip,
     };
     Ok(PreparedRequest {
         request,
