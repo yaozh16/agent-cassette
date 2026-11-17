@@ -240,9 +240,16 @@ impl ReplayEngine {
         lock: &crate::gateway::router::ReplayLock,
         normalized: &NormalizedRequest,
         now_us: u64,
+        client_ip: Option<std::net::IpAddr>,
     ) -> Result<LockedMatch> {
         let script = self.loader.load_latest(&lock.tape_id)?;
-        let key = format!("{}/{}", lock.tape_id, lock.instance_id);
+        // 游标键掺客户端 IP：并发容器（IP 天然唯一）共用同一实例名时各自获得
+        // 独立游标，同一 IP 顺序回放仍复用游标（保留原有语义）。IP 缺失
+        // （单元测试/本地直连）退回纯实例键，行为与改动前一致。
+        let key = match client_ip {
+            Some(ip) => format!("{}/{}#{}", lock.tape_id, lock.instance_id, ip),
+            None => format!("{}/{}", lock.tape_id, lock.instance_id),
+        };
 
         let mut sessions = self
             .locked_sessions
@@ -570,7 +577,7 @@ impl LlmBackend for ReplayEngine {
         if let Some(lock) = ctx.replay_lock.clone() {
             let lock_ref = &lock;
             let now_us = ctx.received_us;
-            let matched = self.locked_match(lock_ref, &normalized, now_us)?;
+            let matched = self.locked_match(lock_ref, &normalized, now_us, ctx.client_ip)?;
             if matched.tier == "miss" {
                 self.telemetry.emit(
                     "replay.match",
@@ -610,6 +617,10 @@ impl LlmBackend for ReplayEngine {
                     "cursor_before": matched.cursor_before,
                     "cursor_after": matched.cursor_after,
                     "chain_root": matched.chain_root,
+                    "cursor_key": match ctx.client_ip {
+                        Some(ip) => format!("{}/{}#{}", lock_ref.tape_id, lock_ref.instance_id, ip),
+                        None => format!("{}/{}", lock_ref.tape_id, lock_ref.instance_id),
+                    },
                 }),
             );
             return self
