@@ -228,10 +228,25 @@ impl ReplayEngine {
     /// 只能显式释放：自动释放（TTL/完成即清）会拆掉耗尽防护（Plan A）——
     /// 该防护依赖已走完的会话持续存在，才能把卡死客户端的循环请求判 miss。
     pub fn release_session(&self, tape_id: &str, instance_id: &str) -> bool {
-        let key = format!("{}/{}", tape_id, instance_id);
+        // IP 掺盐的会话键为 "tape/instance#<ip>"，释放须前缀清扫：
+        // 裸键与全部掺盐键一起移除，避免网关重启前同实例名永远无法重置。
+        let bare = format!("{}/{}", tape_id, instance_id);
+        let salted_prefix = format!("{}/{}#", tape_id, instance_id);
         self.locked_sessions
             .write()
-            .map(|mut sessions| sessions.remove(&key).is_some())
+            .map(|mut sessions| {
+                let mut released = sessions.remove(&bare).is_some();
+                let salted: Vec<String> = sessions
+                    .keys()
+                    .filter(|k| k.starts_with(&salted_prefix))
+                    .cloned()
+                    .collect();
+                released |= !salted.is_empty();
+                for k in salted {
+                    sessions.remove(&k);
+                }
+                released
+            })
             .unwrap_or(false)
     }
 
