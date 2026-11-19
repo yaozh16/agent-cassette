@@ -47,6 +47,8 @@ pub struct ReplayEngine {
     fallback: Option<Arc<dyn LlmBackend>>,
     /// 锁带回放：per-(tape, instance) 游标状态。
     locked_sessions: RwLock<std::collections::HashMap<String, LockedSession>>,
+    /// 回放轨迹导出器（bootstrap 装配；未注入时回放不直推 actrail）。
+    actrail: RwLock<Option<crate::recorder::actrail::ActrailExporter>>,
 }
 
 /// 一条对话链的位置提示：parent 和每个 subagent 各一条。
@@ -176,6 +178,7 @@ impl ReplayEngine {
             probe_sem: Arc::new(Semaphore::new(cfg.probe.max_concurrency)),
             fallback,
             locked_sessions: RwLock::new(std::collections::HashMap::new()),
+            actrail: RwLock::new(None),
         })
     }
 
@@ -227,6 +230,13 @@ impl ReplayEngine {
     ///
     /// 只能显式释放：自动释放（TTL/完成即清）会拆掉耗尽防护（Plan A）——
     /// 该防护依赖已走完的会话持续存在，才能把卡死客户端的循环请求判 miss。
+    /// 注入回放轨迹导出器（bootstrap 装配；未注入时回放不直推 actrail）。
+    pub fn set_actrail(&self, exporter: crate::recorder::actrail::ActrailExporter) {
+        if let Ok(mut slot) = self.actrail.write() {
+            *slot = Some(exporter);
+        }
+    }
+
     pub fn release_session(&self, tape_id: &str, instance_id: &str) -> bool {
         // IP 掺盐的会话键为 "tape/instance#<ip>"，释放须前缀清扫：
         // 裸键与全部掺盐键一起移除，避免网关重启前同实例名永远无法重置。

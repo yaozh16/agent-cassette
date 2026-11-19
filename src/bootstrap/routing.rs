@@ -54,6 +54,15 @@ impl RoutingRuntime {
             Some(forward.clone()),
             &directory,
         )?;
+        // 回放轨迹直推：复用录制 actrail 配置，source 标注 -replay 以便
+        // receiver 端区分两条轨迹，逐轮对比观测回放确定性。
+        {
+            let mut actrail = config.recorder.actrail.clone();
+            if actrail.enabled {
+                actrail.source = format!("{}-replay", actrail.source);
+                replay.set_actrail(crate::recorder::actrail::ActrailExporter::new(actrail));
+            }
+        }
         let update_sink: Arc<dyn ScriptUpdateSink> = replay.clone();
         let replay_engine = replay.clone();
         recording
