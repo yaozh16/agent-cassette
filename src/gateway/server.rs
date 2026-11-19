@@ -35,6 +35,7 @@ pub struct Gateway {
     state: Arc<ControlStateHandle>,
     account_control: Arc<dyn AccountControl>,
     replay_engine: Option<Arc<crate::replay::ReplayEngine>>,
+    vcr: Option<Arc<crate::vcr::VcrService>>,
     listen: String,
     tls_cert: Option<PathBuf>,
     tls_key: Option<PathBuf>,
@@ -61,7 +62,8 @@ impl GatewayServer {
                 });
                 axum::serve(
                     listener,
-                    self.app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                    self.app
+                        .into_make_service_with_connect_info::<std::net::SocketAddr>(),
                 )
                 .await
                 .map_err(|error| {
@@ -174,6 +176,7 @@ impl Gateway {
             state,
             account_control,
             replay_engine: None,
+            vcr: None,
             listen: config.transport.effective_listen_addr(),
             tls_cert,
             tls_key,
@@ -218,6 +221,16 @@ impl Gateway {
 
     pub fn mcp(&self) -> &Arc<McpService> {
         &self.mcp
+    }
+
+    /// bootstrap 装配 VCR 劫持服务（Host 白名单录制/回放外部 HTTP）。
+    pub fn with_vcr(mut self, service: Arc<crate::vcr::VcrService>) -> Self {
+        self.vcr = Some(service);
+        self
+    }
+
+    pub fn vcr(&self) -> Option<&Arc<crate::vcr::VcrService>> {
+        self.vcr.as_ref()
     }
 
     pub fn with_actrail(mut self, handle: Arc<ActrailPreferenceHandle>) -> Self {

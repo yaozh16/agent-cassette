@@ -16,3 +16,4 @@ pub mod replay;
 pub mod script_store;
 pub mod telemetry;
 pub mod upstream;
+pub mod vcr;

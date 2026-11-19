@@ -72,6 +72,10 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
         .route("/internal/telemetry", get(control::get_telemetry))
         .route("/internal/calibration", get(control::get_calibration))
         .route(
+            "/internal/vcr/policy",
+            get(control::get_vcr_policy).put(control::put_vcr_policy),
+        )
+        .route(
             "/internal/actrail-preference",
             get(control::get_actrail_preference).put(control::put_actrail_preference),
         )
@@ -148,6 +152,12 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
                 .delete(crate::mcp::http::handlers::delete_mcp_upstream),
         )
         .merge(crate::mcp::http::routes())
+        // VCR Host 前置分发：路由前拦截命中 [vcr.upstreams] 的外部流量，
+        // 未命中放行 LLM 路由（layer 包裹此前注册的全部路由）
+        .layer(axum::middleware::from_fn_with_state(
+            gateway.clone(),
+            crate::vcr::middleware::host_dispatch,
+        ))
         .with_state(gateway)
         .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024))
 }
@@ -164,7 +174,17 @@ async fn chat_bare(
         .read()
         .map(|policy| policy.mode.as_str().to_string())
         .unwrap_or_else(|_| "replay".to_string());
-    handle_chat(&gateway, &group, &mode, "", None, headers, body, Some(addr.ip())).await
+    handle_chat(
+        &gateway,
+        &group,
+        &mode,
+        "",
+        None,
+        headers,
+        body,
+        Some(addr.ip()),
+    )
+    .await
 }
 
 async fn messages_bare(
@@ -179,7 +199,17 @@ async fn messages_bare(
         .read()
         .map(|policy| policy.mode.as_str().to_string())
         .unwrap_or_else(|_| "replay".to_string());
-    handle_anthropic_messages(&gateway, &group, &mode, "", None, headers, body, Some(addr.ip())).await
+    handle_anthropic_messages(
+        &gateway,
+        &group,
+        &mode,
+        "",
+        None,
+        headers,
+        body,
+        Some(addr.ip()),
+    )
+    .await
 }
 
 async fn chat_mode(
@@ -190,7 +220,17 @@ async fn chat_mode(
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     let group = gateway.router.default_entry();
-    handle_chat(&gateway, &group, &mode, "", None, headers, body, Some(addr.ip())).await
+    handle_chat(
+        &gateway,
+        &group,
+        &mode,
+        "",
+        None,
+        headers,
+        body,
+        Some(addr.ip()),
+    )
+    .await
 }
 
 async fn chat_mode_record_session(
@@ -201,7 +241,17 @@ async fn chat_mode_record_session(
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     let group = gateway.router.default_entry();
-    handle_chat(&gateway, &group, "record", "", Some(session), headers, body, Some(addr.ip())).await
+    handle_chat(
+        &gateway,
+        &group,
+        "record",
+        "",
+        Some(session),
+        headers,
+        body,
+        Some(addr.ip()),
+    )
+    .await
 }
 
 async fn chat_mode_replay_session_instance(
@@ -212,7 +262,16 @@ async fn chat_mode_replay_session_instance(
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     let group = gateway.router.default_entry();
-    handle_replay_locked(&gateway, &group, &session, &instance, headers, body, Some(addr.ip())).await
+    handle_replay_locked(
+        &gateway,
+        &group,
+        &session,
+        &instance,
+        headers,
+        body,
+        Some(addr.ip()),
+    )
+    .await
 }
 
 async fn chat_group(
@@ -223,7 +282,19 @@ async fn chat_group(
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     match gateway.router.get(&group_id) {
-        Some(group) => handle_chat(&gateway, &group, &mode, &group_id, None, headers, body, Some(addr.ip())).await,
+        Some(group) => {
+            handle_chat(
+                &gateway,
+                &group,
+                &mode,
+                &group_id,
+                None,
+                headers,
+                body,
+                Some(addr.ip()),
+            )
+            .await
+        }
         None => (StatusCode::NOT_FOUND, format!("group {group_id} not found")).into_response(),
     }
 }
@@ -276,10 +347,11 @@ async fn handle_chat(
         )
             .into_response();
     }
-    let prepared = match prepare_request(gateway, mode, group_id, session, &headers, &body, client_ip) {
-        Ok(prepared) => prepared,
-        Err(response) => return response,
-    };
+    let prepared =
+        match prepare_request(gateway, mode, group_id, session, &headers, &body, client_ip) {
+            Ok(prepared) => prepared,
+            Err(response) => return response,
+        };
     gateway.telemetry.emit(
         "edge.request",
         &prepared.group_label,
@@ -322,10 +394,11 @@ async fn handle_replay_locked(
             return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
         }
     }
-    let mut prepared = match prepare_request(gateway, "replay", "", None, &headers, &body, client_ip) {
-        Ok(prepared) => prepared,
-        Err(response) => return response,
-    };
+    let mut prepared =
+        match prepare_request(gateway, "replay", "", None, &headers, &body, client_ip) {
+            Ok(prepared) => prepared,
+            Err(response) => return response,
+        };
     prepared.context.replay_lock = Some(super::router::ReplayLock {
         tape_id: tape_id.to_string(),
         instance_id: instance_id.to_string(),
@@ -375,7 +448,15 @@ async fn handle_anthropic_messages(
         Ok(value) => value,
         Err(error) => return anthropic_error(StatusCode::BAD_REQUEST, error.to_string()),
     };
-    let prepared = match prepare_request(gateway, mode, group_id, session, &headers, &openai_body, client_ip) {
+    let prepared = match prepare_request(
+        gateway,
+        mode,
+        group_id,
+        session,
+        &headers,
+        &openai_body,
+        client_ip,
+    ) {
         Ok(prepared) => prepared,
         Err(response) => return response,
     };

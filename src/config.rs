@@ -34,6 +34,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub mcp: McpConfig,
     #[serde(default)]
+    pub vcr: crate::vcr::VcrConfig,
+    #[serde(default)]
     pub service_groups: HashMap<String, ServiceGroupConfig>,
 }
 
@@ -50,6 +52,7 @@ impl Config for AppConfig {
         self.control.validate()?;
         self.telemetry.validate()?;
         self.mcp.validate()?;
+        self.vcr.validate()?;
         for (id, group) in &self.service_groups {
             crate::common::helpers::validate_id(id)?;
             if id == "default" {
@@ -126,6 +129,12 @@ pub fn config_sections() -> Vec<SectionSpec> {
             McpConfig::schema,
             McpConfig::summary(),
             McpConfig::example(),
+        ),
+        SectionSpec::new(
+            "vcr",
+            crate::vcr::VcrConfig::schema,
+            crate::vcr::VcrConfig::summary(),
+            crate::vcr::VcrConfig::example(),
         ),
     ]
 }
@@ -463,6 +472,7 @@ impl Default for AppConfig {
             control: Default::default(),
             telemetry: Default::default(),
             mcp: McpConfig::default(),
+            vcr: Default::default(),
             service_groups: std::collections::HashMap::new(),
         }
     }

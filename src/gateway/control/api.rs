@@ -508,6 +508,39 @@ pub async fn get_actrail_preference(State(gw): State<Arc<Gateway>>) -> Response 
     }
 }
 
+pub async fn get_vcr_policy(State(gw): State<Arc<Gateway>>) -> Response {
+    let Some(vcr) = gw.vcr() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "vcr service not wired".to_string(),
+        )
+            .into_response();
+    };
+    match vcr.policy() {
+        Ok(policy) => Json(policy).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// VCR 运行时策略热更新：record run 前切 `mode=record, session=<tape_id>`，
+/// replay run 前切回 `mode=replay`（session 复用录制磁带名）。
+pub async fn put_vcr_policy(
+    State(gw): State<Arc<Gateway>>,
+    Json(policy): Json<crate::vcr::VcrPolicy>,
+) -> Response {
+    let Some(vcr) = gw.vcr() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "vcr service not wired".to_string(),
+        )
+            .into_response();
+    };
+    match vcr.set_policy(policy) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
+    }
+}
+
 /// AcTrail 偏好热更新：前端录制界面开关，落盘 data/actrail-preference.json。
 pub async fn put_actrail_preference(
     State(gw): State<Arc<Gateway>>,
