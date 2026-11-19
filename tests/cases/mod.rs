@@ -13,3 +13,4 @@ pub mod recorder;
 pub mod replay_lock;
 pub mod replay_proxy;
 pub mod script_editor;
+pub mod vcr;

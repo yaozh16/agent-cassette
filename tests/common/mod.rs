@@ -348,6 +348,7 @@ pub async fn start_gateway_with_api_base(
         api_base,
         None,
         None,
+        None,
     )
     .await
 }
@@ -369,6 +370,7 @@ pub async fn start_gateway_with_actrail(
         "http://127.0.0.1:9/v1",
         Some(actrail_api.to_string()),
         None,
+        None,
     )
     .await
 }
@@ -389,6 +391,29 @@ pub async fn start_gateway_with_mcp(
         "http://127.0.0.1:9/v1",
         None,
         Some(mcp_root.to_path_buf()),
+        None,
+    )
+    .await
+}
+
+/// VCR 变体：装配配置驱动的 VcrService（Host 命中 upstreams 才拦截）。
+pub async fn start_gateway_with_vcr(
+    scripts_root: &std::path::Path,
+    telemetry_path: &std::path::Path,
+    port: u16,
+    scripts: Vec<Script>,
+    vcr: agent_cassette::vcr::VcrConfig,
+) -> String {
+    start_gateway_inner(
+        scripts_root,
+        telemetry_path,
+        port,
+        "direct",
+        scripts,
+        "http://127.0.0.1:9/v1",
+        None,
+        None,
+        Some(vcr),
     )
     .await
 }
@@ -402,6 +427,7 @@ async fn start_gateway_inner(
     api_base: &str,
     actrail_api: Option<String>,
     mcp_root: Option<std::path::PathBuf>,
+    vcr_config: Option<agent_cassette::vcr::VcrConfig>,
 ) -> String {
     // 运行时状态文件与脚本仓库同目录（work 根），测试间隔离。
     let state_file = scripts_root.parent().unwrap().join("control-state.json");
@@ -480,7 +506,7 @@ async fn start_gateway_inner(
         store.clone(),
         group_stores,
         recorder.hook_plan_admin(),
-        Some(sink),
+        Some(sink.clone()),
         Some(default_sink),
     );
     let account_control =
@@ -513,6 +539,15 @@ async fn start_gateway_inner(
             agent_cassette::mcp::McpStore::new(root),
             "recorded".to_string(),
         )),
+        None => gateway,
+    };
+    let gateway = match vcr_config {
+        Some(config) => {
+            let edge = Arc::new(EdgeTelemetry::new(sink.clone()));
+            gateway.with_vcr(Arc::new(
+                agent_cassette::vcr::VcrService::new(config, edge).unwrap(),
+            ))
+        }
         None => gateway,
     };
     let gateway = Arc::new(gateway);
