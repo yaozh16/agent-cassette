@@ -142,3 +142,25 @@ state_file = "data/control-state.json"
 buffer_capacity = 1024
 export_path = "data/telemetry.ndjson"
 flush_interval_ms = 50
+
+[vcr]
+root = "data/vcr"
+max_body_bytes = 10485760
+
+[vcr.upstreams."github.com"]
+origin = "https://github.com"
+
+[vcr.upstreams."raw.githubusercontent.com"]
+origin = "https://raw.githubusercontent.com"
+
+[vcr.upstreams."www.github.com"]
+origin = "https://www.github.com"
+
+[vcr.upstreams."api.github.com"]
+origin = "https://api.github.com"
+
+[vcr.upstreams."pypi.org"]
+origin = "https://pypi.org"
+
+[vcr.upstreams."docs.python.org"]
+origin = "https://docs.python.org"

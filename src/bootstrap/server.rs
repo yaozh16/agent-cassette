@@ -13,6 +13,7 @@ use crate::gateway::auth::create_auth;
 use crate::gateway::telemetry::EdgeTelemetry;
 use crate::gateway::Gateway;
 use crate::telemetry::start_telemetry_in;
+use crate::vcr::VcrService;
 
 use super::policy_state::PolicyState;
 use super::recording::RecordingRuntime;
@@ -72,6 +73,17 @@ impl<'a> ServerBootstrap<'a> {
             create_vault(),
             routing.upstreams.clone(),
         );
+        // VCR：root 相对路径按运行目录解析（与 script_store.root 同约定）
+        let mut vcr_config = self.config.vcr.clone();
+        vcr_config.root = self
+            .operation_directory
+            .resolve(&vcr_config.root)
+            .to_string_lossy()
+            .to_string();
+        let vcr = Arc::new(VcrService::new(
+            vcr_config,
+            Arc::new(EdgeTelemetry::new(telemetry_sink.clone())),
+        )?);
         let gateway = Arc::new(
             Gateway::new_in(
                 &self.config.gateway,
@@ -93,7 +105,8 @@ impl<'a> ServerBootstrap<'a> {
                 crate::mcp::McpStore::new(self.operation_directory.resolve(&self.config.mcp.root)),
                 self.config.mcp.replay_timing.clone(),
             ))
-            .with_replay_engine(routing.replay_engine),
+            .with_replay_engine(routing.replay_engine)
+            .with_vcr(vcr),
         );
 
         let server = gateway.bind().await?;
