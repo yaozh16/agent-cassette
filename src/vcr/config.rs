@@ -60,6 +60,11 @@ pub struct VcrConfig {
     /// 请求/响应体缓冲上限（字节）。
     #[serde(default = "default_max_body_bytes")]
     pub max_body_bytes: usize,
+    /// 录制转发 origin 的超时（毫秒）。超时/失败合成固定体条目落带，
+    /// 保证回放对失败本身逐字节复现（必须小于 agent 客户端自身的 fetch 超时，
+    /// 否则客户端先断、条目不落盘，回放必然分叉）。
+    #[serde(default = "default_origin_timeout_ms")]
+    pub origin_timeout_ms: u64,
     /// Host → 上游注册表；为空时 VCR 不拦截任何流量。
     #[serde(default)]
     pub upstreams: HashMap<String, VcrUpstreamConfig>,
@@ -77,6 +82,10 @@ fn default_max_body_bytes() -> usize {
     16 * 1024 * 1024
 }
 
+fn default_origin_timeout_ms() -> u64 {
+    15_000
+}
+
 impl Default for VcrConfig {
     fn default() -> Self {
         Self {
@@ -84,6 +93,7 @@ impl Default for VcrConfig {
             mode: default_mode(),
             session: String::new(),
             max_body_bytes: default_max_body_bytes(),
+            origin_timeout_ms: default_origin_timeout_ms(),
             upstreams: HashMap::new(),
         }
     }

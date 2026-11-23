@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
@@ -30,12 +30,23 @@ const HOP_HEADERS: [&str; 6] = [
 /// 合成响应时不回放的头（axum 自行设置 content-length；chunked 编码由传输层决定）。
 const SKIP_RESPONSE_HEADERS: [&str; 3] = ["content-length", "transfer-encoding", "connection"];
 
+/// origin 超时的合成响应体（固定常量，录制/回放逐字节一致）。
+const UPSTREAM_TIMEOUT_BODY: &str =
+    r#"{"error":{"message":"vcr upstream timeout","source":"vcr"}}"#;
+/// origin 不可达/中断的合成响应体（固定常量，录制/回放逐字节一致）。
+const UPSTREAM_UNREACHABLE_BODY: &str =
+    r#"{"error":{"message":"vcr upstream unreachable","source":"vcr"}}"#;
+
 pub struct VcrService {
     config: VcrConfig,
     policy: RwLock<VcrPolicy>,
     store: VcrStore,
     client: reqwest::Client,
     telemetry: Arc<EdgeTelemetry>,
+    /// 有序回放游标：(session, host, fingerprint) → 下一个待消费条目下标。
+    /// 同 URL 多次录制（失败→重试成功、内容变化）按录制顺序复现；
+    /// set_policy 切会话即清零（每轮回放从条目 0 开始）。
+    replay_cursor: RwLock<HashMap<(String, String, String), usize>>,
 }
 
 impl VcrService {
@@ -57,6 +68,7 @@ impl VcrService {
             store,
             client,
             telemetry,
+            replay_cursor: RwLock::new(HashMap::new()),
         })
     }
 
@@ -79,10 +91,18 @@ impl VcrService {
 
     pub fn set_policy(&self, policy: VcrPolicy) -> Result<()> {
         policy.validate()?;
-        self.policy
+        {
+            let mut guard = self
+                .policy
+                .write()
+                .map_err(|_| Error::Internal("vcr policy lock poisoned".into()))?;
+            guard.clone_from(&policy);
+        }
+        // 会话/模式切换 = 新一轮回放的开始：游标归零，条目从 0 重新消费。
+        self.replay_cursor
             .write()
-            .map_err(|_| Error::Internal("vcr policy lock poisoned".into()))?
-            .clone_from(&policy);
+            .map_err(|_| Error::Internal("vcr replay cursor lock poisoned".into()))?
+            .clear();
         Ok(())
     }
 
@@ -154,7 +174,7 @@ impl VcrService {
             VcrMode::Replay => {
                 self.telemetry
                     .emit("vcr.replay", "vcr", &policy.session, &request_id, detail);
-                self.replay(&policy.session, host, &fp)
+                self.replay(&policy.session, host, &fp).await
             }
         };
         match result {
@@ -209,11 +229,42 @@ impl VcrService {
         }
         let started = Instant::now();
         let started_at_us = crate::common::helpers::time::SystemClock.now_us();
-        let upstream_response = forward
+        let upstream_response = match forward
+            // origin 超时须小于 agent 客户端 fetch 超时：网关先合成 504 落带，
+            // 客户端才拿得到确定性的 504 而非自身超时文本（后者无法回放复现）。
+            .timeout(Duration::from_millis(self.config.origin_timeout_ms))
             .body(reqwest::Body::from(body))
             .send()
             .await
-            .map_err(|e| Error::Invalid(format!("vcr forward to {url}: {e}")))?;
+        {
+            Ok(response) => response,
+            Err(error) => {
+                // origin 不可达/超时：失败本身录成固定体条目，回放逐字节复现。
+                let (status, failure_body) = if error.is_timeout() {
+                    (504, UPSTREAM_TIMEOUT_BODY)
+                } else {
+                    (502, UPSTREAM_UNREACHABLE_BODY)
+                };
+                let entry = self.failure_entry(
+                    &method,
+                    path,
+                    query,
+                    headers,
+                    upstream.drop_request_headers.as_slice(),
+                    fp,
+                    status,
+                    failure_body,
+                    started.elapsed().as_millis() as u64,
+                    started_at_us,
+                );
+                self.store.append(session, host, &entry)?;
+                return Ok(synthesize(
+                    status,
+                    &entry.response_headers,
+                    Bytes::from(failure_body.to_string()),
+                ));
+            }
+        };
         let timing_ms = started.elapsed().as_millis() as u64;
         let status = upstream_response.status().as_u16();
         let mut response_headers: HashMap<String, String> = HashMap::new();
@@ -227,10 +278,30 @@ impl VcrService {
                 String::from_utf8_lossy(value.as_bytes()).to_string(),
             );
         }
-        let response_body = upstream_response
-            .bytes()
-            .await
-            .map_err(|e| Error::Invalid(format!("vcr read upstream body: {e}")))?;
+        let response_body = match upstream_response.bytes().await {
+            Ok(body) => body,
+            Err(_) => {
+                // origin 中途断流：与不可达同构处理，杜绝可变错误文本入对话。
+                let entry = self.failure_entry(
+                    &method,
+                    path,
+                    query,
+                    headers,
+                    upstream.drop_request_headers.as_slice(),
+                    fp,
+                    502,
+                    UPSTREAM_UNREACHABLE_BODY,
+                    started.elapsed().as_millis() as u64,
+                    started_at_us,
+                );
+                self.store.append(session, host, &entry)?;
+                return Ok(synthesize(
+                    502,
+                    &entry.response_headers,
+                    Bytes::from(UPSTREAM_UNREACHABLE_BODY.to_string()),
+                ));
+            }
+        };
         // 脱敏后的请求头入带（authorization 默认剔除；请求体永不落盘）
         let mut request_headers: HashMap<String, String> = HashMap::new();
         for (name, value) in headers.iter() {
@@ -261,20 +332,93 @@ impl VcrService {
         Ok(synthesize(status, &entry.response_headers, response_body))
     }
 
-    fn replay(&self, session: &str, host: &str, fp: &str) -> Result<Response> {
+    /// origin 失败的合成条目：与真实条目同构落盘，回放按指纹命中后逐字节复现失败。
+    #[allow(clippy::too_many_arguments)]
+    fn failure_entry(
+        &self,
+        method: &Method,
+        path: &str,
+        query: &str,
+        headers: &HeaderMap,
+        drop_request_headers: &[String],
+        fp: &str,
+        status: u16,
+        failure_body: &str,
+        timing_ms: u64,
+        started_at_us: u64,
+    ) -> VcrEntry {
+        let mut request_headers: HashMap<String, String> = HashMap::new();
+        for (name, value) in headers.iter() {
+            let name = name.as_str();
+            if HOP_HEADERS.contains(&name) || drop_request_headers.iter().any(|d| d == name) {
+                continue;
+            }
+            request_headers.insert(
+                name.to_string(),
+                String::from_utf8_lossy(value.as_bytes()).to_string(),
+            );
+        }
+        let mut response_headers: HashMap<String, String> = HashMap::new();
+        response_headers.insert("content-type".to_string(), "application/json".to_string());
+        VcrEntry {
+            fingerprint: fp.to_string(),
+            method: method.as_str().to_string(),
+            path: path.to_string(),
+            query: query.to_string(),
+            request_headers,
+            status,
+            response_headers,
+            body_base64: encode_body(failure_body.as_bytes()),
+            timing_ms,
+            started_at_us: Some(started_at_us),
+        }
+    }
+
+    /// 回放：按录制顺序消费条目；先睡眠录制期的 origin 时延再合成响应。
+    /// 时延保真与内容保真同级——否则回放会话的墙钟剖面失真，且并行
+    /// 工具调用的完成顺序会与录制颠倒（VCR 秒供 vs 真实工具耗时）。
+    async fn replay(&self, session: &str, host: &str, fp: &str) -> Result<Response> {
         let index = self.store.index(session, host)?;
         let entries = index
             .get(fp)
             .ok_or_else(|| Error::Invalid(format!("no vcr entry matched for host {host}")))?;
-        let entry = entries
-            .last()
-            .ok_or_else(|| Error::Internal("vcr entry bucket empty".into()))?;
+        let entry = self.consume_replay_entry(session, host, fp, entries)?;
+        // 含合成 502/504 失败条目：录制时等多久，回放就复现多久
+        tokio::time::sleep(Duration::from_millis(entry.timing_ms)).await;
         let body = decode_body(&entry.body_base64)?;
         Ok(synthesize(
             entry.status,
             &entry.response_headers,
             Bytes::from(body),
         ))
+    }
+
+    /// 有序消费：同 URL 多条目（失败→重试成功、内容变化）按录制顺序回放；
+    /// 消费越界后饱和取末条（对话已在别处分叉时保持与旧语义一致的兜底）。
+    fn consume_replay_entry<'a>(
+        &self,
+        session: &str,
+        host: &str,
+        fp: &str,
+        entries: &'a [VcrEntry],
+    ) -> Result<&'a VcrEntry> {
+        let entry = entries
+            .last()
+            .ok_or_else(|| Error::Internal("vcr entry bucket empty".into()))?;
+        if entries.len() <= 1 {
+            return Ok(entry);
+        }
+        let key = (session.to_string(), host.to_string(), fp.to_string());
+        let mut cursor = self
+            .replay_cursor
+            .write()
+            .map_err(|_| Error::Internal("vcr replay cursor lock poisoned".into()))?;
+        let next = cursor.entry(key).or_insert(0);
+        let picked = &entries[(*next).min(entries.len() - 1)];
+        if *next < entries.len() {
+            *next += 1;
+        }
+        Ok(picked)
     }
 }
 
