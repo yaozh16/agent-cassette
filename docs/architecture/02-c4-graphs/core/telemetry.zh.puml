@@ -1,0 +1,40 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName "WenQuanYi Micro Hei"
+title Agent Cassette —— 核心服务 / 遥测汇聚与导出
+
+ContainerDb(events, "遥测事件", "NDJSON 文件", "调用结果、时序与运行关联")
+System_Ext(analysis, "分析平台", "消费事件与分析实验结果")
+Container_Boundary(core, "核心服务 · agent-cassette") {
+    Component(gateway, "接入与控制 API", "gateway", "接入打点与最近事件查询")
+    Boundary(llm, "LLM 调用", "关联模块") {
+        Component(proxy, "LLM 转发", "proxy", "上报真实请求与响应事件")
+        Component(recorder, "LLM 录制", "recorder", "上报录制与剧本事件")
+        Component(replay, "LLM 响应回放", "replay", "上报匹配与响应时序事件")
+    }
+    Boundary(tool, "E2B 工具调用", "关联模块") {
+        Component(record, "工具录制", "tool/record", "上报调用观测与存储事件")
+        Component(responder, "工具响应回放", "tool/replay", "上报匹配与计划 / 实际输出时间")
+        Component(driver, "工具主动执行", "tool/driver", "上报计划 / 实际发起、首事件、结束与错误")
+    }
+    Boundary(telemetry, "遥测 · telemetry", "模块") {
+        Component(ingest, "事件接收与查询", "Rust / Tokio channel", "TelemetrySink.emit(event)\nIngestor.recent_events(limit)")
+        Component(clock, "时间与会话关联", "Rust", "统一时间基准，关联请求、会话与运行")
+        Component(buffer, "事件缓冲", "Rust / 内存队列", "保留最近事件，按数量或时间批量导出")
+        Component(export, "文件导出", "Rust", "Exporter.export(events)\n批量追加 NDJSON")
+    }
+}
+Rel(gateway, ingest, "接入事件 / 最近事件查询", "TelemetrySink / Ingestor")
+Rel(proxy, ingest, "转发事件", "TelemetrySink.emit")
+Rel(recorder, ingest, "录制事件", "TelemetrySink.emit")
+Rel(replay, ingest, "回放事件", "TelemetrySink.emit")
+Rel(record, ingest, "录制事件", "TelemetrySink.emit")
+Rel(responder, ingest, "响应回放事件", "TelemetrySink.emit")
+Rel(driver, ingest, "主动执行事件", "TelemetrySink.emit")
+Rel(ingest, clock, "收到的事件")
+Rel(clock, buffer, "已关联事件")
+Rel(buffer, export, "事件批次")
+Rel(export, events, "追加事件", "文件 I/O")
+Rel(analysis, events, "读取实验事件", "NDJSON")
+@enduml

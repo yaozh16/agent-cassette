@@ -84,12 +84,19 @@ impl<'a> ServerBootstrap<'a> {
             vcr_config,
             Arc::new(EdgeTelemetry::new(telemetry_sink.clone())),
         )?);
+        let auth = create_auth(&self.config.gateway.auth);
+        let tools = crate::tool::routes(
+            &self.config.tool,
+            &self.operation_directory,
+            auth.clone(),
+            telemetry_sink.clone(),
+        )?;
         let gateway = Arc::new(
             Gateway::new_in(
                 &self.config.gateway,
                 routing.router,
                 routing.groups,
-                create_auth(&self.config.gateway.auth),
+                auth,
                 Arc::new(EdgeTelemetry::new(telemetry_sink)),
                 routing.governance,
                 telemetry.clone(),
@@ -106,6 +113,7 @@ impl<'a> ServerBootstrap<'a> {
                 self.config.mcp.replay_timing.clone(),
             ))
             .with_replay_engine(routing.replay_engine)
+            .with_tool_routes(tools)
             .with_vcr(vcr),
         );
 

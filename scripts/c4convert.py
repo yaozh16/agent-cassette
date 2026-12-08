@@ -12,7 +12,6 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from datetime import datetime
 
 class C4Converter:
     def __init__(self, dsl_dir, suffix=None, png=True, mermaid=False, force=False):
@@ -36,18 +35,18 @@ class C4Converter:
         if self.suffix:
             # 指定了后缀
             pattern = f"*.{self.suffix}"
-            dsl_files = list(self.dsl_dir.glob(pattern))
+            dsl_files = list(self.dsl_dir.rglob(pattern))
         else:
             # 自动检测常见后缀
             dsl_files = []
             non_puml_stems = set()
             for ext in ['dsl', 'workspace', 'c4']:
-                for f in self.dsl_dir.glob(f"*.{ext}"):
+                for f in self.dsl_dir.rglob(f"*.{ext}"):
                     dsl_files.append(f)
-                    non_puml_stems.add(f.stem)
+                    non_puml_stems.add(f.with_suffix(""))
 
-            for f in self.dsl_dir.glob("*.puml"):
-                if f.stem not in non_puml_stems:
+            for f in self.dsl_dir.rglob("*.puml"):
+                if f.with_suffix("") not in non_puml_stems:
                     dsl_files.append(f)
         
         if not dsl_files:
@@ -409,33 +408,39 @@ class C4Converter:
     def generate_index(self):
         """生成索引文件"""
         index_file = self.dsl_dir / "README.md"
-        content = []
-        content.append("# C4 DSL 图表\n")
-        content.append(f"生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-        content.append("## 图表列表\n")
-        
-        for r in self.results:
-            if r["success"]:
-                content.append(f"### {r['base_name']}\n")
-                
-                if "mermaid_file" in r:
-                    mermaid_name = Path(r['mermaid_file']).name
-                    content.append(f"- Mermaid: [`{mermaid_name}`]({mermaid_name})\n")
-                
-            if "image_files" in r and r["image_files"]:
-                for img in r["image_files"]:
-                    img_name = Path(img).name
-                    content.append(f"- 图片: ![{img_name}]({img_name})\n")
-                if "source_file" in r:
-                    source_name = Path(r["source_file"]).name
-                    content.append(f"- PlantUML: [`{source_name}`]({source_name})\n")
-            elif "plantuml_file" in r:
-                puml_name = Path(r['plantuml_file']).name
-                content.append(f"- PlantUML: [`{puml_name}`]({puml_name})\n")
-                
-                content.append("\n")
-        
-        index_file.write_text("\n".join(content))
+        previous = index_file.read_text(encoding="utf-8") if index_file.exists() else ""
+        if previous and "## 图表列表" not in previous.splitlines():
+            return  # 保留按架构层级维护的文档索引。
+        prefix = previous.split("## 图表列表", 1)[0] if previous else "# C4 DSL 图表"
+        prefix = re.sub(r"^生成时间[:：].*\n?", "", prefix, flags=re.MULTILINE)
+        content = [prefix.rstrip(), "## 图表列表"]
+
+        # 保持索引中的章节顺序，并包含子目录及跳过渲染的图表。
+        order = {
+            title: position
+            for position, title in enumerate(re.findall(r"^### (.+)$", previous, re.MULTILINE))
+        }
+        sources = sorted(
+            (path.relative_to(self.dsl_dir) for path in self.dsl_dir.rglob("*.puml")),
+            key=lambda path: (order.get(path.with_suffix("").as_posix(), len(order)), path.as_posix()),
+        )
+        for source in sources:
+            content.extend([
+                f"### {source.with_suffix('').as_posix()}",
+                "<details>\n<summary>展开</summary>",
+            ])
+            for suffix in (".svg", ".png"):
+                image = source.with_suffix(suffix)
+                if (self.dsl_dir / image).exists():
+                    content.append(f"![{image.name}]({image.as_posix()})")
+                    break
+            content.append(f"[{source.name}]({source.as_posix()})")
+            mermaid = source.with_suffix(".mermaid.md")
+            if (self.dsl_dir / mermaid).exists():
+                content.append(f"[{mermaid.name}]({mermaid.as_posix()})")
+            content.append("</details>")
+
+        index_file.write_text("\n\n".join(content) + "\n", encoding="utf-8")
         print(f"\n📄 索引: {index_file}")
 
 def main():

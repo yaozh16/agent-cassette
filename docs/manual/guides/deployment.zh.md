@@ -23,7 +23,7 @@ PID 与日志默认写入 `data/agent-cassette.pid` / `data/agent-cassette.log`�
 
 ```ini
 [Unit]
-Description=AgentCassette
+Description=Agent Cassette
 After=network.target
 
 [Service]
@@ -68,9 +68,9 @@ RUST_LOG=debug ./target/release/agent-cassette config.toml
 
 ## 多实例注意事项
 
-- 剧本目录**共享**时：索引按启动时的文件重建，多实例同时写入需外部协调（当前版本无文件锁）
-- 时钟对齐：跨实例的 `ts_us` 以本机时钟为准，当前版本不做跨实例时钟对齐，对比不同实例的事件前需自行校正
-- 无状态数据面：转发 / 回放本身无共享状态，多实例可水平扩展，共享剧本目录即可
+- 剧本目录共享时，多实例写入需外部协调。同一进程内的写入锁不协调其他进程，其他实例的索引和缓存也不会自动接收写入通知。
+- 时钟对齐：`ts_us` 以本机时钟为准，对比不同实例的事件前需校正时钟偏差。
+- 锁带回放的游标保存在进程内。同一回放实例的请求应路由到同一网关进程。
 
 ## 性能
 

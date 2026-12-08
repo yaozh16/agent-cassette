@@ -1,0 +1,38 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title Agent Cassette —— 核心服务 / 剧本管理面
+
+Container(web, "Web BFF", "agent-cassette-web", "代理剧本管理操作")
+ContainerDb(files, "录放资产 / LLM 剧本", "文件系统", "剧本元数据与节点文件")
+
+Container_Boundary(core, "核心服务 · agent-cassette") {
+    Component(control_api, "控制 API 处理", "gateway/control", "剧本查询、编辑与 HookPlan 操作")
+
+    Component(recorder, "LLM 录制", "Rust", "录制真实会话并生成剧本")
+    Component(script_store, "LLM 剧本访问", "script_store", "ScriptStore\n读写剧本节点、版本与元数据")
+
+    Boundary(script_control, "剧本管理面", "模块") {
+        Component(mgmt_api, "剧本管理 API", "Rust", "接收剧本级 HookPlan；支持为各 HookOperation 配置 Next n step 后 Ready")
+        Component(record_job, "录制任务编排", "Rust", "创建、启停和跟踪录制任务")
+        Component(version_mgr, "剧本版本管理", "Rust", "管理剧本版本、元数据与发布")
+        Component(script_editor, "剧本查看/编辑", "Rust", "读取/更新剧本，严格格式一致性校验与健康检查（缺失/损毁禁止修改）")
+        Component(store_access, "仓库访问", "Rust", "访问剧本仓库的读写接口")
+    }
+}
+
+Rel(web, control_api, "剧本管理请求与结果", "HTTP /internal/scripts*")
+Rel(control_api, mgmt_api, "管理操作与结果", "ScriptControl")
+Rel(mgmt_api, record_job, "提交录制任务")
+Rel(mgmt_api, recorder, "Ready：发布完整 HookPlan；将相对步数固化为 target_step")
+Rel(mgmt_api, version_mgr, "版本/剪裁操作")
+Rel(mgmt_api, script_editor, "查看/编辑剧本")
+Rel(record_job, recorder, "调度录制")
+Rel(version_mgr, store_access, "读写剧本")
+Rel(script_editor, store_access, "读写剧本")
+Rel(script_editor, script_store, "健康检查/严格读取")
+Rel(store_access, script_store, "读写剧本与元数据")
+Rel(script_store, files, "读写剧本资产", "文件 I/O")
+@enduml

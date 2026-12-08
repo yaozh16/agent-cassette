@@ -4,10 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
-const DEFAULT_API_BASE: &str = "http://113.46.219.251:8080/v1";
-const DEFAULT_API_KEY_ENV: &str = "DASHSCOPE_API_KEY";
-const DEFAULT_MODEL: &str = "GLM-5.2";
-const DEFAULT_PROVIDER: &str = "dashscope";
+#[path = "common/provider.rs"]
+mod provider;
 
 fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_agent-cassette")
@@ -27,31 +25,18 @@ fn free_port() -> u16 {
     listener.local_addr().expect("read random port").port()
 }
 
-fn provider_setting(name: &str, default: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| default.to_string())
-}
-
-fn write_config(work: &Path, port: u16) -> PathBuf {
-    let api_base = provider_setting("AGENT_CASSETTE_E2E_API_BASE", DEFAULT_API_BASE);
-    let api_key_env = provider_setting("AGENT_CASSETTE_E2E_API_KEY_ENV", DEFAULT_API_KEY_ENV);
-    let model = provider_setting("AGENT_CASSETTE_E2E_MODEL", DEFAULT_MODEL);
-    let provider = provider_setting("AGENT_CASSETTE_E2E_PROVIDER", DEFAULT_PROVIDER);
-    let key = std::env::var(&api_key_env)
-        .unwrap_or_else(|_| panic!("real Provider e2e requires env {api_key_env}"));
-    assert!(
-        !key.trim().is_empty(),
-        "env {api_key_env} must not be empty"
-    );
-
+fn write_config(
+    work: &Path,
+    port: u16,
+    provider: &agent_cassette::proxy::provider::ProviderConfig,
+) -> PathBuf {
     let mut config: toml::Value =
         toml::from_str(&agent_cassette::config::render_default_toml(false))
             .expect("parse generated config");
     config["gateway"]["transport"]["listen_addr"] =
         toml::Value::String(format!("127.0.0.1:{port}"));
-    config["proxy"]["provider"]["api_base"] = toml::Value::String(api_base);
-    config["proxy"]["provider"]["api_key_env"] = toml::Value::String(api_key_env);
-    config["proxy"]["provider"]["model"] = toml::Value::String(model);
-    config["proxy"]["provider"]["provider"] = toml::Value::String(provider);
+    config["proxy"]["provider"] = toml::Value::try_from(provider).expect("serialize Provider");
+    config["operation_directory"]["root"] = toml::Value::String(work.display().to_string());
     config["script_store"]["root"] =
         toml::Value::String(work.join("scripts").display().to_string());
     config["control"]["state"]["state_file"] =
@@ -137,7 +122,8 @@ async fn post_sse(client: &reqwest::Client, url: &str, request: &serde_json::Val
 async fn repeated_record_preserves_complete_real_provider_sse() {
     let work = temp_dir();
     let port = free_port();
-    let config = write_config(&work, port);
+    let provider = provider::live_provider();
+    let config = write_config(&work, port, &provider);
     let pid_file = work.join("agent-cassette.pid");
     let log_file = work.join("agent-cassette.log");
     let output = run(&[
@@ -161,7 +147,7 @@ async fn repeated_record_preserves_complete_real_provider_sse() {
     wait_ready(&base, &log_file).await;
     let client = reqwest::Client::new();
     let request = serde_json::json!({
-        "model": provider_setting("AGENT_CASSETTE_E2E_MODEL", DEFAULT_MODEL),
+        "model": provider.model,
         "messages": [{
             "role": "user",
             "content": "用一句话介绍你自己"

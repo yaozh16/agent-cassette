@@ -36,7 +36,7 @@ const commandFor = ({ agent, apiBase, model, prompt }) => {
     provider: {
       'agent-cassette': {
         npm: '@ai-sdk/openai-compatible',
-        name: 'AgentCassette',
+        name: 'Agent Cassette',
         options: { baseURL: apiBase, apiKey: 'agent-cassette-local' },
         models: { [model]: { name: model } },
       },
@@ -128,7 +128,7 @@ export default function AgentRunGuide({
     <CollapsibleSection
       title="连接当前端点"
       eyebrow="Agent connection"
-      description="在运行 AgentCassette 的主机上复制执行。命令只对当前进程生效，不会修改 Agent 配置文件。"
+      description="在运行 Agent Cassette 的主机上复制执行。命令只对当前进程生效，不会修改 Agent 配置文件。"
       className="run-guide"
     >
       <div className="form-grid">

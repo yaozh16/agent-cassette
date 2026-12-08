@@ -22,8 +22,6 @@ use agent_cassette::telemetry::start_telemetry;
 
 use crate::common::*;
 
-const REAL_BASE: &str = "http://113.46.219.251:8080/v1";
-
 async fn start_fallback_gateway(
     scripts_root: &std::path::Path,
     telemetry_path: &std::path::Path,
@@ -41,15 +39,13 @@ async fn start_fallback_gateway(
             .join("control-state.json")
             .to_str()
             .unwrap(),
-    )
-    .replace("http://127.0.0.1:9/v1", REAL_BASE)
-        + &format!(
-            r#"
+    ) + &format!(
+        r#"
 [replay.fallback]
 on_miss = "{on_miss}"
 "#
-        );
-    let cfg = parse_config(&toml);
+    );
+    let mut cfg = parse_config(&toml);
     let telemetry = start_telemetry(&cfg.telemetry).unwrap();
     let sink = telemetry.sink();
     let store = create_store(&cfg.script_store).unwrap();
@@ -66,7 +62,12 @@ on_miss = "{on_miss}"
     )
     .unwrap();
     let hook_plan_admin = recorder.hook_plan_admin();
-    let upstreams = create_test_upstreams(scripts_root.parent().unwrap(), &cfg).await;
+    let upstreams = create_test_upstreams(
+        scripts_root.parent().unwrap(),
+        &mut cfg,
+        (on_miss == "forward").then(live_provider),
+    )
+    .await;
     let account_control = create_account_control(
         &AccountControlConfig::default(),
         create_vault(),
@@ -166,7 +167,7 @@ async fn miss_fallback_forwards_to_real_provider() {
 
     let resp = client
         .post(format!("{base}/mode/replay/v1/chat/completions"))
-        .json(&group_chat_body())
+        .json(&chat_body_for_model(&live_provider().model))
         .send()
         .await
         .unwrap();

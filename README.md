@@ -1,16 +1,16 @@
-# AgentCassette
+# Agent Cassette
 
 [English](README.md) | [Chinese](README.zh-CN.md)
 
-> A controllable MockLLM test base for agent cluster load testing — a unified LLM endpoint that forwards, records, replays, shapes, and perturbs traffic. It turns the LLM from an uncontrollable external dependency into a precise, programmable experimental variable.
+> A controllable test base for agent cluster load testing — a unified LLM endpoint that forwards, records, replays, shapes, and perturbs traffic. It turns the LLM from an uncontrollable external dependency into a precise, programmable experimental variable.
 
-<img alt="AgentCassette architecture overview: SUT → unified gateway → core capabilities / runtime modes / data and external dependencies" src="assets/images/agent-cassette-cover.svg" width="100%">
+<img alt="Agent Cassette architecture overview: SUT → unified gateway → core capabilities / runtime modes / data and external dependencies" src="assets/images/agent-cassette-cover.svg" width="100%">
 
-## Why AgentCassette
+## Why Agent Cassette
 
-When building or load-testing agent clusters, the LLM is often the hardest part to control: responses are not reproducible, failure paths are hard to cover, and cost or rate-limit issues are hard to trace. AgentCassette turns these into programmable, observable test variables.
+When building or load-testing agent clusters, the LLM is often the hardest part to control: responses are not reproducible, failure paths are hard to cover, and cost or rate-limit issues are hard to trace. Agent Cassette turns these into programmable, observable test variables.
 
-| What you care about | What AgentCassette gives you |
+| What you care about | What Agent Cassette gives you |
 |---|---|
 | Keep your existing client and avoid changing agent code | An OpenAI / Anthropic-compatible endpoint with one-click switching across forward, record, and replay modes, plus mixed mode |
 | Get stable, reproducible runs | Record a real session once and replay the same responses repeatedly; matching stays stable and cheap as your script count grows |
@@ -53,14 +53,16 @@ Reproduce: `python3 scripts/resource_bench.py` (requires `cargo build --release`
 ```bash
 cargo build --release
 cp config.example.toml config.toml
-export DASHSCOPE_API_KEY=your_key   # self-hosted inference backend; other OpenAI-compatible providers are also supported
-./target/release/agent-cassette config.toml    # run in foreground (default)
-./target/release/agent-cassette -d config.toml # run in background
+# Set proxy.provider in config.toml and export the key under its api_key_env name.
+./target/release/agent-cassette -c config.toml    # run in foreground (default)
+./target/release/agent-cassette -d -c config.toml # run in background
 ./target/release/agent-cassette status         # check background instance status
 ./target/release/agent-cassette stop           # stop background instance
 ```
 
-The default [config.example.toml](config.example.toml) includes a dashscope (self-hosted inference backend) preset. To switch providers, only the `proxy.provider` section needs to be changed.
+Set `provider`, `api_base`, `model`, and `api_key_env` for your upstream in [config.example.toml](config.example.toml) after copying it to `config.toml`.
+
+Real Provider tests use the same `config.toml`. To test a separate upstream, set `AGENT_CASSETTE_E2E_PROVIDER`, `AGENT_CASSETTE_E2E_API_BASE`, `AGENT_CASSETTE_E2E_MODEL`, and `AGENT_CASSETTE_E2E_API_KEY_ENV` together. The last setting names the environment variable holding that upstream’s key.
 
 ## Management Frontend (Optional Deployment)
 
@@ -87,15 +89,15 @@ Manual entry point: [docs/manual/README.md](docs/manual/README.md) — Quick Sta
 
 ## Documentation Index
 
-Before development or merging, please read [docs/architecture/06-coding-plan.zh.md](docs/architecture/06-coding-plan.zh.md) (coding plan: required introduction + read confirmation checklist), then read all documents under `docs/architecture/` according to the checklist:
+Before development, read [AGENTS.md](AGENTS.md) and the architecture, module contracts, and use cases relevant to your change:
 
 | Document | Contents |
 |---|---|
 | [01-project_target.zh.md](docs/architecture/01-project_target.zh.md) | Project goals, scenarios, requirements, and constraints |
 | [02-C4-graphs.zh.md](docs/architecture/02-C4-graphs.zh.md) | C4 architecture diagrams (including all component diagrams under 02-c4-graphs/) |
 | [03-code-layout-design.zh.md](docs/architecture/03-code-layout-design.zh.md) | Code layout and coding conventions |
-| [04-usecases.zh.md](docs/architecture/04-usecases.zh.md) | Key use cases and milestones |
-| [05-roadmap.zh.md](docs/architecture/05-roadmap.zh.md) | Implementation roadmap and provider configuration |
+| [04-usecases.zh.md](docs/architecture/04-usecases.zh.md) | Key use cases, dependencies, and acceptance criteria |
 | [07-runtime-state-persistence.zh.md](docs/architecture/07-runtime-state-persistence.zh.md) | Runtime configuration persistence design (ControlState) |
+| [10-replay-session-lock.zh.md](docs/architecture/10-replay-session-lock.zh.md) | Session identity, per-chain matching, and replay lifecycle |
 
 > Linked architecture and manual documents are currently maintained in Chinese. English translations are welcome.

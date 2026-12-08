@@ -1,23 +1,35 @@
 # 代码布局
 
-> 本文档：定义 src/ 代码目录结构与容器/模块分层，落实模块与目录一一映射、config 嵌套组装、接口级依赖等布局约定
-
-> 边界：本页只描述布局与边界，不含具体实现细节。
+<!--
+本文档：定义 src/ 代码目录结构与进程内模块分层，落实模块与目录一一映射、config 嵌套组装、接口级依赖等布局约定。
+边界：本页只描述布局与边界，不含具体实现细节。
+-->
 
 > 布局约定（与 AGENTS.md 一致）：
 > - 模块路径与目录一一对应（`{A}/{B}/{C}.rs`）；每个目录必须有 `mod.rs`，仅作声明与导出入口（`mod` + `pub use`），业务实现放独立子文件。
 > - 单文件超过 500 行或单目录超过 7 个文件时强制拆分。
 > - 同一抽象的多实现采用 interface + config 结构体 + factory 模式；上层 config 只嵌入子模块 config，不做字段扁平化。
-> - 容器间仅依赖接口（依赖倒置），公共逻辑下沉 `common/`；谨慎 export。
+> - 模块间仅依赖接口（依赖倒置），公共逻辑下沉 `common/`；谨慎 export。
 
 ```text
 src/
-├── lib.rs                    # crate 入口，pub use 各 container 对外接口
+├── lib.rs                    # crate 入口，pub use 各模块对外接口
 ├── config.rs                 # 根配置：AppConfig 强类型装配 + config_sections() section 注册表
 ├── config_loader/            # 根配置文件解析与字段路径诊断
 │   ├── mod.rs                # 配置加载接口导出
 │   └── loader.rs             # TOML 解析、逐层校验与面向用户的错误组装
-├── bootstrap/                # 进程组合根，仅负责装配 container
+├── tool/                     # 工具调用录放
+│   ├── config.rs             # 组合协议和 trace 配置
+│   ├── factory.rs            # 连接执行端口、trace 存储和会话服务
+│   ├── contracts/            # 工具请求、响应流与真实执行端口
+│   ├── protocol/             # E2B 请求转发与 Connect 事件流
+│   │   └── resource/         # 各实例的 PID、文件监听器 ID 与协议字段绑定
+│   ├── trace/                # 调用内容、分段时序与完整性
+│   ├── record/               # 在真实响应流上记录事件
+│   ├── replay/               # 实例内匹配与响应定时
+│   ├── driver/               # 主动调度、取消与结果统计
+│   └── service/              # HTTP 入口与会话生命周期
+├── bootstrap/                # 进程组合根，仅负责装配进程内模块
 │   ├── mod.rs                # ServerBootstrap 导出
 │   ├── server.rs             # 服务启动生命周期与控制面装配
 │   ├── recording.rs          # 剧本仓库、Recorder 与更新 sink 装配
@@ -30,7 +42,7 @@ src/
 │   │   ├── mod.rs            # 配置模块导出
 │   │   ├── trait_impl.rs     # Config trait（from_json/to_json/schema/validate，零 section 感知）
 │   │   └── section.rs        # SectionSpec：config 与 section 路径的唯一映射点
-│   ├── contracts/            # 跨容器共享数据契约
+│   ├── contracts/            # 跨模块共享数据契约
 │   │   ├── mod.rs            # 数据契约导出
 │   │   ├── hook/             # 可持久化 Hook 数据契约
 │   │   │   ├── mod.rs        # HookOperation / HookPlan 契约导出
@@ -75,7 +87,7 @@ src/
 │   │       ├── config.rs     # CliExecuteConfig：程序、权限、超时与输出限制
 │   │       ├── operation.rs  # CLI payload 强类型反序列化与校验
 │   │       └── executor.rs   # 子进程执行实现；curl 只是可执行命令之一
-│   └── telemetry/            # 打点传输（上报 telemetry 容器）
+│   └── telemetry/            # 打点传输（上报 telemetry 模块）
 │       ├── mod.rs            # TelemetrySink trait 导出
 │       ├── config.rs         # SinkConfig
 │       └── sink.rs           # 批量上报实现（发往 telemetry/ingest）
@@ -251,7 +263,7 @@ src/
 │   └── meta.rs               # 元数据与版本索引
 ├── control/                  # 运行/剧本/账号/状态四个管理面
 │   ├── mod.rs                # 导出 RuntimeControl/ScriptControl/AccountControl 接口
-│   ├── group/                # 服务组管理面（M4）
+│   ├── group/                # 服务组管理面
 │   │   ├── mod.rs            # GroupControl 对外接口导出
 │   │   ├── config.rs         # GroupControlConfig，仅组合子模块 Config
 │   │   └── manager.rs        # 组 CRUD、组级策略、候选剧本管理
@@ -332,7 +344,7 @@ src/
     ├── ingest/               # 打点接收
     │   ├── mod.rs            # Ingestor trait, IngestorFactory
     │   ├── config.rs         # IngestConfig
-    │   └── ingestor.rs       # 接收各容器打点
+    │   └── ingestor.rs       # 接收各模块打点
     ├── clock/                # 时钟对齐
     │   ├── mod.rs            # ClockNormalizer trait, ClockNormalizerFactory
     │   ├── config.rs         # ClockConfig
@@ -366,10 +378,10 @@ web/
             └── Telemetry.jsx # 遥测与校准
 ```
 
-## 容器间依赖（接口级）
+## 模块间依赖（接口级）
 
 - `bootstrap` → `upstream` / `proxy` / `replay` / `gateway`（组合根装配，不承载业务规则）
-- `gateway` → `upstream::UpstreamService`（仅控制面管理 API），`gateway` → `proxy` / `replay`（模式路由），`gateway` → `telemetry`（打点）
+- `gateway` → `control/account` → `upstream::UpstreamService`（上游管理 API），`gateway` → `proxy` / `replay`（模式路由），`gateway` → `telemetry`（打点）
 - `gateway`（GroupRouter）→ `script_store`（按组候选剧本范围匹配）
 - `proxy` → `upstream::UpstreamService`（按请求模型解析已验证连接），`proxy` → `recorder`（录制模式输出轨迹），`proxy` → `telemetry`
 - `recorder` / `script_control` → `script_store`（写剧本；组录制同步回全局），`replay` → `script_store`（读剧本）
@@ -380,16 +392,28 @@ web/
 - `control/state` → `control/group` / `control/runtime` / `proxy/governance`（复用配置契约类型，持久化运行期配置快照）
 - `proxy` → `replay`（实现 `ProbeClient` 探针端口；运行时调用方向为 replay → proxy，依赖倒置）
 - `replay` → `proxy`（剧本缺失回退端口：复用 `gateway::router::LlmBackend`，组合根注入 `ForwardBackend`；依赖倒置，replay 不感知 proxy 实现）
-- 各容器 → `common/telemetry`（复用打点传输）→ `telemetry`（汇聚导出）
+- 各模块 → `common/telemetry`（复用打点传输）→ `telemetry`（汇聚导出）
 
-> M4 服务组说明：组是配置 / 剧本隔离单元；端点形态为 `/mode/<mode>/<protocol-suffix>`（默认组）与 `/groups/<group>/<mode>/<protocol-suffix>`（服务组），协议后缀由协议层决定（当前 `v1/chat/completions`）。
+组是配置 / 剧本隔离单元。端点形态为 `/mode/<mode>/<protocol-suffix>`（默认组）与 `/groups/<group>/<mode>/<protocol-suffix>`（服务组），协议后缀由协议层决定。
+
+### Upstream 连接准入
+
+静态 Provider 配置是 Upstream catalog 不存在时的启动候选。注册顺序为：解析凭据引用 → 请求真实模型目录 → 校验默认模型 → 注册连接。验证失败的候选不进入可用连接集合。
+
+Web 和 `/internal/upstreams*` API 通过 `UpstreamService` 管理连接、模型目录和凭据。Proxy 只消费 `ResolvedUpstream`，凭据解析和存储由 Upstream 模块负责。
+
+### 构造与配置
+
+跨模块调用通过公开契约进行，具体实现由组合根装配。同一抽象使用统一的构造入口，调用方只持有需要的接口。
+
+每个模块在自己的 `config.rs` 中定义配置。上层配置嵌入子模块配置并整体传递，公共逻辑放入 `common/` 或 `shared/`。
 
 ## 前端（独立二进制，可选部署）
 
 - 前端位于 `web/` 独立 crate，构建产物独立（`agent-cassette-web`），**不进入 `src/` 核心树**，核心进程不依赖前端；
 - 前端只通过网关控制面 API（`/internal/*`）与后端交互（接口契约见 docs/manual/api.zh.md），部署时前后端可分离（同机或异机）；
 - 剧本管理支持查看/编辑：web 提供 JSON 视图与编辑框，服务端做严格格式一致性校验（缺失/损毁状态禁止修改）；
-- 技术形态：Rust BFF 托管 React/Vite 构建产物，`/api` 同源代理到控制面（免 CORS，未来可叠加鉴权）；
+- 技术形态：Rust BFF 托管 React/Vite 构建产物，`/api` 同源代理到控制面；
 - 边界：前端不含数据面逻辑（录制/回放/匹配/整形均在核心进程），也不直连剧本仓库或遥测文件，一律经控制面 API。
 
 ## 配置生成（内建于 agent-cassette）
@@ -401,3 +425,5 @@ web/
 ## 测试约定
 
 不写模块层级以下的单元测试；测试最小单元是 container 功能。端到端回归测试统一放 `tests/`：入口 `tests/e2e.rs`，用例按主题拆分至 `tests/cases/<case_name>.rs`，共享工具放 `tests/common/`；按 container 走真实使用流程（真实进程、真实端口），禁止任何 Mock。
+
+涉及 Provider 的验证使用调用者明确提供的真实连接，模型 ID 来自该连接实际返回的模型目录。不得根据密钥推断供应商或模型。构建、格式化和提交规范见 [AGENTS.md](../../AGENTS.md)。

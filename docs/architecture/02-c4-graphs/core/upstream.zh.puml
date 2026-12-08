@@ -1,0 +1,31 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName "WenQuanYi Micro Hei"
+title Agent Cassette —— 核心服务 / 上游连接管理
+
+ContainerDb(catalog, "运行状态与上游目录 / Upstream catalog", "JSON 文件", "连接、发现模型、默认项与凭据来源")
+System_Ext(maas, "LLM 服务", "模型目录 API")
+Container_Boundary(core, "核心服务 · agent-cassette") {
+    Component(account, "账号管理服务", "control/account", "AccountControl\n接收 gateway 的连接管理操作")
+    Component(proxy, "LLM 转发", "proxy", "使用解析后的上游连接发起请求")
+    Boundary(upstream, "上游连接管理 · upstream", "模块") {
+        Component(service, "连接管理服务", "Rust", "UpstreamService\nlist / register / replace / remove / set_default / test / resolve_model")
+        Component(admission, "注册准入", "Rust", "验证连接与凭据，确认默认模型后提交")
+        Component(probe, "模型目录探针", "Reqwest", "携带凭据查询模型目录，记录探测耗时")
+        Component(resolver, "模型解析", "Rust", "按连接 ID / 模型 ID、唯一裸模型或默认项解析")
+        Component(storage, "目录文件访问", "Rust", "原子保存 catalog，公开读取结果脱敏")
+    }
+}
+Rel(account, service, "连接管理操作\n返回：记录或测试结果", "UpstreamService")
+Rel(proxy, service, "请求 model\n返回：ResolvedUpstream", "UpstreamService.resolve_model")
+Rel(service, admission, "注册 / 替换输入")
+Rel(admission, probe, "验证真实模型目录")
+Rel(service, probe, "测试已登记连接")
+Rel(probe, maas, "查询模型\n返回：模型目录或错误", "Provider API")
+Rel(admission, storage, "验证成功后提交连接")
+Rel(service, storage, "列举 / 删除 / 默认项管理")
+Rel(service, resolver, "请求模型标识")
+Rel(resolver, storage, "读取已验证连接")
+Rel(storage, catalog, "原子读写", "文件 I/O / Unix 0600")
+@enduml

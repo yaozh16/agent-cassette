@@ -22,8 +22,6 @@ use futures::StreamExt;
 
 use crate::common::*;
 
-const REAL_BASE: &str = "http://113.46.219.251:8080/v1";
-
 async fn start_probe_gateway(
     scripts_root: &std::path::Path,
     telemetry_path: &std::path::Path,
@@ -37,10 +35,8 @@ async fn start_probe_gateway(
         telemetry_path.to_str().unwrap(),
         "direct",
         state.to_str().unwrap(),
-    )
-    .replace("http://127.0.0.1:9/v1", REAL_BASE)
-        + &format!(
-            r#"
+    ) + &format!(
+        r#"
 [replay.probe]
 enabled = true
 mode = "{probe_mode}"
@@ -51,8 +47,8 @@ timeout_ms = 15000
 on_error = "fallback_direct"
 max_concurrency = 16
 "#
-        );
-    let cfg = parse_config(&toml);
+    );
+    let mut cfg = parse_config(&toml);
     let telemetry = start_telemetry(&cfg.telemetry).unwrap();
     let sink = telemetry.sink();
     let store = create_store(&cfg.script_store).unwrap();
@@ -74,7 +70,12 @@ max_concurrency = 16
         probe: cfg.replay.probe.clone(),
         ..RuntimePolicy::default()
     }));
-    let upstreams = create_test_upstreams(scripts_root.parent().unwrap(), &cfg).await;
+    let upstreams = create_test_upstreams(
+        scripts_root.parent().unwrap(),
+        &mut cfg,
+        Some(live_provider()),
+    )
+    .await;
     let proxy = create_proxy(
         &cfg.proxy,
         upstreams.clone(),
@@ -159,7 +160,7 @@ async fn stream_probe_once(client: &reqwest::Client, url: &str) -> (u64, Vec<Str
     let start = std::time::Instant::now();
     let resp = client
         .post(url)
-        .json(&group_chat_body())
+        .json(&chat_body_for_model(&live_provider().model))
         .send()
         .await
         .unwrap();

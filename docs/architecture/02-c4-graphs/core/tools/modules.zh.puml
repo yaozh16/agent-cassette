@@ -1,0 +1,39 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title Agent Cassette —— 核心服务 / E2B 工具调用
+
+System_Ext(sandbox, "E2B 沙箱平台", "平台生命周期 API 与沙箱进程 / 文件 / 事件流")
+ContainerDb(files, "录放资产 / 工具 trace", "文件系统", "manifest、事件、完整 payload")
+Container_Boundary(core, "核心服务 · agent-cassette") {
+    Component(gateway, "接入与路由", "gateway", "转交工具原生请求与控制操作")
+    Component(telemetry, "遥测汇聚", "telemetry", "按运行、实例和调用关联观测事件")
+    Boundary(tool, "E2B 工具调用 · tool", "模块分组") {
+        Component(service, "工具会话与运行管理", "tool/service", "绑定 Agent 端点，选择录放模式，管理压测运行")
+        Component(record, "工具录制", "tool/record", "中继真实调用，记录请求、响应事件和观测时刻")
+        Component(replay, "工具响应回放", "tool/replay", "匹配 Agent 请求，按录制或设定的时延返回结果")
+        Component(driver, "工具主动执行", "tool/driver", "按 trace 调度请求，以真实沙箱的响应测量执行耗时")
+        Component(protocol, "E2B 适配与转发", "tool/protocol", "转换 E2B 请求与事件流，绑定沙箱资源并执行真实调用")
+        Component(store, "工具 trace 访问", "tool/trace", "保存调用内容与时序，向两种回放提供同一份 trace")
+    }
+}
+
+Rel(gateway, service, "请求 / 控制操作\n返回：原生响应 / 管理结果")
+Rel(service, record, "record 请求\n返回：实时事件流")
+Rel(service, replay, "replay 请求\n返回：定时事件流")
+Rel(service, driver, "启动、查询或取消运行")
+Rel(service, protocol, "协议转换，forward 真实执行\n返回：请求 / 响应 / 事件流")
+Rel(service, store, "完成录制、查询 trace")
+Rel(record, protocol, "真实请求\n返回：真实事件流")
+Rel(driver, protocol, "调度后的请求\n返回：真实事件流")
+Rel(record, store, "观测事件\n返回：写入确认")
+Rel(replay, store, "读取录制调用与响应")
+Rel(driver, store, "读取请求序列与依赖")
+Rel(protocol, sandbox, "E2B 请求\n返回：结果、错误与事件流", "E2B 协议")
+Rel(store, files, "读写 trace 与 payload", "文件 I/O")
+Rel(record, telemetry, "录制与存储事件")
+Rel(replay, telemetry, "匹配与响应时序事件")
+Rel(driver, telemetry, "计划 / 实际发起、首事件、结束与错误")
+@enduml

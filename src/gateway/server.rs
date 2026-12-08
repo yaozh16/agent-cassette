@@ -35,6 +35,7 @@ pub struct Gateway {
     state: Arc<ControlStateHandle>,
     account_control: Arc<dyn AccountControl>,
     replay_engine: Option<Arc<crate::replay::ReplayEngine>>,
+    tool_routes: axum::Router,
     vcr: Option<Arc<crate::vcr::VcrService>>,
     listen: String,
     tls_cert: Option<PathBuf>,
@@ -49,6 +50,33 @@ pub struct GatewayServer {
 }
 
 impl GatewayServer {
+    pub(crate) async fn bind_routes(
+        app: Router,
+        listen: &str,
+        cert: Option<&std::path::Path>,
+        key: Option<&std::path::Path>,
+    ) -> Result<Self> {
+        let listener = TcpListener::bind(listen).await?;
+        let address = display_address(listener.local_addr()?);
+        let tls_acceptor = match (cert, key) {
+            (Some(cert), Some(key)) => Some(transport::https::load_acceptor(cert, key)?),
+            _ => None,
+        };
+        let scheme = if tls_acceptor.is_some() {
+            "https"
+        } else {
+            "http"
+        };
+        let endpoint = format!("{scheme}://{address}");
+        tracing::info!(url = %endpoint, "gateway listening");
+        Ok(GatewayServer {
+            app,
+            listener,
+            endpoint,
+            tls_acceptor,
+        })
+    }
+
     pub fn endpoint(&self) -> &str {
         &self.endpoint
     }
@@ -176,6 +204,7 @@ impl Gateway {
             state,
             account_control,
             replay_engine: None,
+            tool_routes: axum::Router::new(),
             vcr: None,
             listen: config.transport.effective_listen_addr(),
             tls_cert,
@@ -224,6 +253,11 @@ impl Gateway {
     }
 
     /// bootstrap 装配 VCR 劫持服务（Host 白名单录制/回放外部 HTTP）。
+    pub(crate) fn with_tool_routes(mut self, routes: axum::Router) -> Self {
+        self.tool_routes = routes;
+        self
+    }
+
     pub fn with_vcr(mut self, service: Arc<crate::vcr::VcrService>) -> Self {
         self.vcr = Some(service);
         self
@@ -263,26 +297,14 @@ impl Gateway {
     }
 
     pub async fn bind(self: Arc<Self>) -> Result<GatewayServer> {
-        let app = routes::build(self.clone());
-        let listener = TcpListener::bind(&self.listen).await?;
-        let address = display_address(listener.local_addr()?);
-        let tls_acceptor = match (&self.tls_cert, &self.tls_key) {
-            (Some(cert), Some(key)) => Some(transport::https::load_acceptor(cert, key)?),
-            _ => None,
-        };
-        let scheme = if tls_acceptor.is_some() {
-            "https"
-        } else {
-            "http"
-        };
-        let endpoint = format!("{scheme}://{address}");
-        tracing::info!(url = %endpoint, "gateway listening");
-        Ok(GatewayServer {
+        let app = routes::build(self.clone()).merge(self.tool_routes.clone());
+        GatewayServer::bind_routes(
             app,
-            listener,
-            endpoint,
-            tls_acceptor,
-        })
+            &self.listen,
+            self.tls_cert.as_deref(),
+            self.tls_key.as_deref(),
+        )
+        .await
     }
 }
 

@@ -41,12 +41,12 @@
     <circle cx="35" cy="16" r="5" fill="none" stroke="#F59E0B" stroke-width="2"/>
     <line x1="12" y1="26" x2="42" y2="26" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/>
   </g>
-  <text x="126" y="66" font-size="27" font-weight="800" fill="#0F172A">AgentCassette</text>
-  <text x="126" y="90" font-size="13" fill="#64748B">面向 Agent 集群负载测试的 MockLLM 测试基座</text>
+  <text x="126" y="66" font-size="27" font-weight="800" fill="#0F172A">Agent Cassette</text>
+  <text x="126" y="90" font-size="13" fill="#64748B">面向 Agent 集群负载测试的录制与回放服务</text>
   <g filter="url(#shB)">
     <rect x="1716" y="44" width="144" height="32" rx="16" fill="#FFFFFF" stroke="#E3E8EF"/>
     <circle cx="1736" cy="60" r="4" fill="#10B981"/>
-    <text x="1750" y="64.5" font-size="11.5" fill="#475569">架构总览 · v1.0</text>
+    <text x="1750" y="64.5" font-size="11.5" fill="#475569">架构总览</text>
   </g>
 
   <!-- ===== 01 被测系统 ===== -->
@@ -333,6 +333,6 @@
 
   <!-- ===== 页脚 ===== -->
   <line x1="60" y1="1024" x2="1860" y2="1024" stroke="#E2E8F0"/>
-  <text x="60" y="1046" font-size="11" fill="#94A3B8">AgentCassette · MockLLM 测试基座 — 架构总览</text>
+  <text x="60" y="1046" font-size="11" fill="#94A3B8">Agent Cassette · 架构总览</text>
   <text x="1860" y="1046" font-size="11" fill="#94A3B8" text-anchor="end">数据流向：自上而下 · 虚线为辅助 / 外部链路</text>
 </svg>

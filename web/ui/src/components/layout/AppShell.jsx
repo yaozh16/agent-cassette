@@ -21,7 +21,7 @@ export default function AppShell({ tabs, activeTab, onTabChange, error, children
         <div className="brand">
           <div className="brand__mark" aria-hidden="true"><span /></div>
           <div>
-            <div className="brand__name">AgentCassette</div>
+            <div className="brand__name">Agent Cassette</div>
             <div className="brand__meta">实验控制台</div>
           </div>
         </div>

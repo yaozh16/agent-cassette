@@ -68,10 +68,14 @@ async fn put_select(client: &reqwest::Client, base: &str, select: &str) {
     assert_eq!(resp.status(), 204, "policy put failed");
 }
 
-async fn replay_once(client: &reqwest::Client, base: &str) -> Vec<String> {
+async fn replay_once(
+    client: &reqwest::Client,
+    base: &str,
+    body: &serde_json::Value,
+) -> Vec<String> {
     let resp = client
         .post(format!("{base}/mode/replay/v1/chat/completions"))
-        .json(&group_chat_body())
+        .json(body)
         .send()
         .await
         .unwrap();
@@ -79,12 +83,17 @@ async fn replay_once(client: &reqwest::Client, base: &str) -> Vec<String> {
     chunk_contents(&resp.text().await.unwrap())
 }
 
-async fn record_session(client: &reqwest::Client, base: &str, session: &str) {
+async fn record_session(
+    client: &reqwest::Client,
+    base: &str,
+    session: &str,
+    body: &serde_json::Value,
+) {
     let resp = client
         .post(format!(
             "{base}/mode/record/sessions/{session}/v1/chat/completions"
         ))
-        .json(&group_chat_body())
+        .json(body)
         .send()
         .await
         .unwrap();
@@ -111,7 +120,10 @@ async fn same_key_multiple_scripts_select_latest_by_default() {
     let client = reqwest::Client::new();
 
     // 默认 select=latest：取 created_at_us 更大的 bbb
-    assert_eq!(replay_once(&client, &base).await, vec!["BBB"]);
+    assert_eq!(
+        replay_once(&client, &base, &group_chat_body()).await,
+        vec!["BBB"]
+    );
 
     // telemetry 应记录 candidates=2 与 select=latest
     let events: serde_json::Value = client
@@ -154,12 +166,15 @@ async fn select_policy_hot_swaps_and_stays_deterministic() {
 
     // 热切 first：取 created_at_us 更小的 aaa
     put_select(&client, &base, "first").await;
-    assert_eq!(replay_once(&client, &base).await, vec!["AAA"]);
+    assert_eq!(
+        replay_once(&client, &base, &group_chat_body()).await,
+        vec!["AAA"]
+    );
 
     // seed：同种子重复请求结果一致（可复现）
     put_select(&client, &base, "seed").await;
-    let first = replay_once(&client, &base).await;
-    let second = replay_once(&client, &base).await;
+    let first = replay_once(&client, &base, &group_chat_body()).await;
+    let second = replay_once(&client, &base, &group_chat_body()).await;
     assert_eq!(first, second, "seed 选择应可复现");
 
     // 兼容读取旧值 seeded，但策略快照只输出规范值 seed。
@@ -176,8 +191,8 @@ async fn select_policy_hot_swaps_and_stays_deterministic() {
 
     // weighted：同种子重复请求结果一致（weight 9:1，固定种子下选择确定）
     put_select(&client, &base, "weighted").await;
-    let w1 = replay_once(&client, &base).await;
-    let w2 = replay_once(&client, &base).await;
+    let w1 = replay_once(&client, &base, &group_chat_body()).await;
+    let w2 = replay_once(&client, &base, &group_chat_body()).await;
     assert_eq!(w1, w2, "weighted 选择应可复现");
 }
 
@@ -211,7 +226,10 @@ async fn select_only_uses_candidates_from_one_structured_key_equivalence_class()
     let client = reqwest::Client::new();
 
     // 两个 structured key 都得到 10 分，但策略只能在稳定首胜 key 的两个跨剧本候选中选择。
-    assert_eq!(replay_once(&client, &base).await, vec!["BBB"]);
+    assert_eq!(
+        replay_once(&client, &base, &group_chat_body()).await,
+        vec!["BBB"]
+    );
     let events: serde_json::Value = client
         .get(format!("{base}/internal/telemetry?limit=100"))
         .send()
@@ -232,27 +250,29 @@ async fn recording_new_session_after_first_replay_joins_hot_candidate_index() {
     let work = temp_dir("keylist-live-record");
     let scripts = work.join("scripts");
     let telemetry_path = work.join("telemetry.ndjson");
-    let base = start_gateway_with_api_base(
+    let provider = live_provider();
+    let body = chat_body_for_model(&provider.model);
+    let base = start_gateway_with_provider(
         &scripts,
         &telemetry_path,
         free_port(),
         "direct",
         vec![],
-        "http://113.46.219.251:8080/v1",
+        Some(provider),
     )
     .await;
     let client = reqwest::Client::new();
 
     // 用户真实时序：先录制第一个 session，再首次回放建立只有一个候选的热索引。
-    record_session(&client, &base, "live-first").await;
-    assert!(!replay_once(&client, &base).await.is_empty());
+    record_session(&client, &base, "live-first", &body).await;
+    assert!(!replay_once(&client, &base, &body).await.is_empty());
 
     // 热索引已存在后再录制同请求的新 session；它必须立即成为第二个候选。
-    record_session(&client, &base, "live-second").await;
+    record_session(&client, &base, "live-second", &body).await;
     put_select(&client, &base, "first").await;
-    assert!(!replay_once(&client, &base).await.is_empty());
+    assert!(!replay_once(&client, &base, &body).await.is_empty());
     put_select(&client, &base, "latest").await;
-    assert!(!replay_once(&client, &base).await.is_empty());
+    assert!(!replay_once(&client, &base, &body).await.is_empty());
 
     let events: serde_json::Value = client
         .get(format!("{base}/internal/telemetry?limit=100"))

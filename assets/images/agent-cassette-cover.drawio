@@ -7,10 +7,10 @@
         <mxCell id="21" style="icon=logo" vertex="1" parent="1">
           <mxGeometry x="60" y="44" width="60" height="26" as="geometry" />
         </mxCell>
-        <mxCell id="22" value="AgentCassette" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=27;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+        <mxCell id="22" value="Agent Cassette" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=27;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
           <mxGeometry x="126" y="39" width="700" height="27" as="geometry" />
         </mxCell>
-        <mxCell id="23" value="面向 Agent 集群负载测试的 MockLLM 测试基座" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=13;fontColor=#64748B;" vertex="1" parent="1">
+        <mxCell id="23" value="面向 Agent 集群负载测试的录制与回放服务" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=13;fontColor=#64748B;" vertex="1" parent="1">
           <mxGeometry x="126" y="77" width="800" height="20" as="geometry" />
         </mxCell>
         <mxCell id="24" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E3E8EF;shadow=1;" vertex="1" parent="1">
@@ -19,7 +19,7 @@
         <mxCell id="25" style="ellipse;fillColor=#10B981;strokeColor=none;" vertex="1" parent="1">
           <mxGeometry x="1732" y="56" width="8" height="8" as="geometry" />
         </mxCell>
-        <mxCell id="26" value="架构总览 · v1.0" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+        <mxCell id="26" value="架构总览" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
           <mxGeometry x="1748" y="53" width="100" height="14" as="geometry" />
         </mxCell>
         <mxCell id="s1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#E3E8EF;shadow=1;badge=01 被测系统 · SUT;" vertex="1" parent="1">
@@ -331,7 +331,7 @@
         <mxCell id="fl" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#E2E8F0;strokeColor=none;" vertex="1" parent="1">
           <mxGeometry x="60" y="1024" width="1800" height="1" as="geometry" />
         </mxCell>
-        <mxCell id="ft1" value="AgentCassette · MockLLM 测试基座 — 架构总览" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11;fontColor=#94A3B8;" vertex="1" parent="1">
+        <mxCell id="ft1" value="Agent Cassette · 架构总览" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=11;fontColor=#94A3B8;" vertex="1" parent="1">
           <mxGeometry x="60" y="1035" width="600" height="12" as="geometry" />
         </mxCell>
         <mxCell id="ft2" value="数据流向：自上而下 · 虚线为辅助 / 外部链路" style="text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=middle;fontSize=11;fontColor=#94A3B8;" vertex="1" parent="1">

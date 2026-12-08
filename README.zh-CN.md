@@ -1,18 +1,16 @@
-# AgentCassette
+# Agent Cassette
 
 [English](README.md) | 简体中文
 
-> 面向 Agent 集群负载测试的 MockLLM 测试基座：把 LLM 从不可控的外部依赖，变成精确可控、可编程的实验变量。
->
-> A controllable MockLLM test base for agent cluster load testing — a unified LLM endpoint that forwards, records, replays, shapes, and perturbs traffic.
+> 面向 Agent 集群负载测试的录制与回放服务：把 LLM 从不可控的外部依赖，变成精确可控、可编程的实验变量。
 
-<img alt="AgentCassette 架构总览：SUT → 统一网关 → 核心能力 / 运行模式 / 数据与外部依赖" src="assets/images/agent-cassette-cover.svg" width="100%">
+<img alt="Agent Cassette 架构总览：SUT → 统一网关 → 核心能力 / 运行模式 / 数据与外部依赖" src="assets/images/agent-cassette-cover.svg" width="100%">
 
-## 为什么需要 AgentCassette
+## 为什么需要 Agent Cassette
 
-构建或压测 Agent 集群时，LLM 往往是最难控制的一环：响应不可复现、异常路径难覆盖、成本与限流难追踪。AgentCassette 把这些都变成可编程、可观测的测试变量。
+构建或压测 Agent 集群时，LLM 往往是最难控制的一环：响应不可复现、异常路径难覆盖、成本与限流难追踪。Agent Cassette 把这些都变成可编程、可观测的测试变量。
 
-| 你关心的问题 | AgentCassette 能提供什么 |
+| 你关心的问题 | Agent Cassette 能提供什么 |
 |---|---|
 | 想复用现有客户端，不想改 Agent 代码 | 提供 OpenAI / Anthropic 兼容端点，可在 forward、record、replay 之间一键切换，也可混合使用 |
 | 需要一个测试能稳定复现 | 录制一次真实会话后即可反复回放同一响应；剧本数量增加时仍保持稳定匹配和低开销 |
@@ -55,14 +53,16 @@
 ```bash
 cargo build --release
 cp config.example.toml config.toml
-export DASHSCOPE_API_KEY=your_key   # 自建推理后端，也可换用其它 OpenAI 兼容 provider
-./target/release/agent-cassette config.toml    # 前台运行（默认）
-./target/release/agent-cassette -d config.toml # 后台运行
+# 填写 config.toml 的 proxy.provider，并将该上游的密钥导出到 api_key_env 指定的环境变量。
+./target/release/agent-cassette -c config.toml    # 前台运行（默认）
+./target/release/agent-cassette -d -c config.toml # 后台运行
 ./target/release/agent-cassette status         # 查看后台实例状态
 ./target/release/agent-cassette stop           # 停止后台实例
 ```
 
-默认配置 [config.example.toml](config.example.toml) 已内置 dashscope（自建推理后端）预设，切换 provider 只需修改 `proxy.provider` 段。
+从 [config.example.toml](config.example.toml) 复制配置后，在 `config.toml` 中填写目标上游的 `provider`、`api_base`、`model` 和 `api_key_env`。
+
+真实 Provider 测试读取同一份 `config.toml`。要单独指定测试上游，同时设置 `AGENT_CASSETTE_E2E_PROVIDER`、`AGENT_CASSETTE_E2E_API_BASE`、`AGENT_CASSETTE_E2E_MODEL` 和 `AGENT_CASSETTE_E2E_API_KEY_ENV`。最后一项填写存放该上游密钥的环境变量名。
 
 ## 管理前端（可选部署）
 
@@ -89,15 +89,13 @@ web 仅反代 `/internal/*` 控制面路径（白名单），数据面保持仅�
 
 ## 文档入口
 
-开发/合入前请先通读 [docs/architecture/06-coding-plan.zh.md](docs/architecture/06-coding-plan.zh.md)（编码计划：必读引导 + 已读确认清单），并按清单通读 `docs/architecture/` 下全部文档：
+开发前阅读 [AGENTS.md](AGENTS.md)，以及相关架构图、模块契约和用例：
 
 | 文档 | 内容 |
 |---|---|
 | [01-project_target.zh.md](docs/architecture/01-project_target.zh.md) | 项目目标、场景、需求与约束 |
 | [02-C4-graphs.zh.md](docs/architecture/02-C4-graphs.zh.md) | C4 架构图（含 02-c4-graphs/ 全部组件图） |
 | [03-code-layout-design.zh.md](docs/architecture/03-code-layout-design.zh.md) | 代码布局与编码约定 |
-| [04-usecases.zh.md](docs/architecture/04-usecases.zh.md) | 关键用例与里程碑 |
-| [05-roadmap.zh.md](docs/architecture/05-roadmap.zh.md) | 编码路线图与 Provider 配置 |
+| [04-usecases.zh.md](docs/architecture/04-usecases.zh.md) | 关键用例、依赖与验收条件 |
 | [07-runtime-state-persistence.zh.md](docs/architecture/07-runtime-state-persistence.zh.md) | 运行时配置持久化设计（ControlState） |
-| [09-egress-replay-roadmap.zh.md](docs/architecture/09-egress-replay-roadmap.zh.md) | 全出口确定性回放：场景清单与风险登记（暂缓决策记录） |
 | [10-replay-session-lock.zh.md](docs/architecture/10-replay-session-lock.zh.md) | 回放锁带：游标按序匹配设计 |

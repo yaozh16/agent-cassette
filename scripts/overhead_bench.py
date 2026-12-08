@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MockLLM 测试基座 —— 框架开销指标基准脚本。
+"""Agent Cassette —— 框架开销指标基准脚本。
 
 测量维度（对照 docs/architecture/01-project_target.zh.md 性能需求）：
   1. 回放档端到端开销（0 整形）：首 chunk 延迟 / 全响应延迟 p50/p99
@@ -73,8 +73,13 @@ def write_script(root, script_id, prefix, chunks, ttft_ms=0, tpot_ms=5):
         ],
         "request_raw": None,
     }
-    with open(os.path.join(d, "v1.json"), "w") as f:
+    nodes = script.pop("nodes")
+    script["meta"]["node_count"] = len(nodes)
+    with open(os.path.join(d, "v1.meta.json"), "w") as f:
         json.dump(script, f)
+    with open(os.path.join(d, "v1.nodes.jsonl"), "w") as f:
+        for node in nodes:
+            f.write(json.dumps(node) + "\n")
 
 
 def make_config(port, script_root, telemetry_path, ttft, tpot, mode="direct"):
@@ -98,7 +103,7 @@ enabled = false
 provider = "dashscope"
 model = "GLM-5.2"
 api_base = "http://127.0.0.1:9/v1"
-api_key_env = "DASHSCOPE_API_KEY"
+api_key_env = "UNUSED"
 [proxy.trajectory]
 [proxy.telemetry]
 
@@ -113,7 +118,7 @@ provider = "openai"
 [replay]
 seed = 42
 [replay.matcher]
-strategy = "max_match"
+select = "latest"
 [replay.shaping]
 mode = "{mode}"
 [replay.shaping.direct]
@@ -132,7 +137,6 @@ tokens_per_ms = 100.0
 separated = false
 [replay.fault]
 enabled = false
-[replay.telemetry]
 
 [script_store]
 root = "{script_root}"
@@ -208,7 +212,7 @@ def start_server(config_text, workdir):
     with open(cfg_path, "w") as f:
         f.write(config_text)
     proc = subprocess.Popen(
-        [BIN, cfg_path],
+        [BIN, "--config", cfg_path],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         cwd=workdir,
@@ -271,8 +275,12 @@ def main():
         print(f"binary not found: {BIN}\nrun: cargo build --release")
         return 1
     workdir = tempfile.mkdtemp(prefix="agent-cassette-bench-")
+    # Replay uses the local script store and an empty upstream catalog.
+    os.makedirs(os.path.join(workdir, "data"))
+    with open(os.path.join(workdir, "data", "upstreams.json"), "w") as catalog:
+        json.dump({"entries": []}, catalog)
     print("=" * 78)
-    print("MockLLM 框架开销指标（replay 档，release 构建）")
+    print("Agent Cassette 框架开销指标（replay 档，release 构建）")
     print("=" * 78)
 
     results = {}

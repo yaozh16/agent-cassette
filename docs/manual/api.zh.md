@@ -6,6 +6,8 @@
 |---|---|---|
 | POST | `/mode/<mode>/v1/chat/completions` | 默认组模式端点（mode = forward / record / replay / mixed） |
 | POST | `/mode/record/sessions/<session>/v1/chat/completions` | 默认组录制：URL 中的 session 决定剧本 id（懒创建） |
+| POST | `/mode/replay/sessions/<tape>/<instance>/v1/chat/completions` | 默认组锁带回放：固定磁带，按实例与客户端 IP 隔离链内进度，见[匹配契约](../architecture/10-replay-session-lock.zh.md) |
+| DELETE | `/internal/replay/sessions/<tape>/<instance>` | 释放该磁带和实例的全部回放游标，含所有客户端 IP 对应的进度；重复释放返回 `released=false` |
 | POST | `/groups/<group>/<mode>/v1/chat/completions` | 服务组模式端点（同上，按组隔离） |
 | POST | `/groups/<group>/record/sessions/<session>/v1/chat/completions` | 服务组录制：URL 中的 session 决定剧本 id |
 | POST | `/v1/chat/completions` | 兼容别名：默认组 + 策略默认模式 |
@@ -36,6 +38,49 @@
 | DELETE | `/internal/upstreams/{id}` | 删除 Upstream；删除默认项时自动选择下一可用项 |
 | PUT | `/internal/upstreams/{id}/default` | 将已启用 Upstream 设为默认连接 |
 | POST | `/internal/upstreams/{id}/test` | 使用后端凭据真实读取模型目录并返回耗时 |
+
+## E2B 工具调用
+
+使用 `agent-cassette -c config.toml tool` 可以单独启动工具服务，只需配置沙箱和监听地址。完整网关也提供相同端点。
+
+```toml
+[gateway.transport]
+listen_addr = "127.0.0.1:8080"
+
+[[tool.protocol.targets]]
+sandbox_url = "http://127.0.0.1:49983"
+# token_env = "E2B_ENVD_ACCESS_TOKEN"
+```
+
+每个目标指向一个已分配沙箱的 envd 根地址。服务在真实调用时从可选的 `token_env` 环境变量读取访问令牌。录制及转发使用第一个目标。单独做响应回放时可以省略目标配置。请求体上限为 64 MiB，服务收齐请求体后转发。响应按块中继，录制器在单次调用结束时将请求、响应内容和各块的时间偏移写入 `tool.trace.root`。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| POST | `/internal/tool/sessions` | 传入 `{"mode":"record"}` 或 `{"mode":"forward"}`，取得会话 ID 和端点前缀 |
+| 任意 | `/tool/{id}/{path}` | 在端点前缀后附加 envd 原生路径及查询参数，发送工具请求 |
+| DELETE | `/internal/tool/sessions/{id}` | 关闭会话。录制会话在所有响应完整送达后封存 trace |
+| GET | `/internal/tool/traces/{id}` | 查询开始时刻、调用数和完整性。中断的 trace 标记为 `complete=false`，发起回放返回 HTTP 409 |
+| POST | `/internal/tool/sessions` | 传入 `{"mode":"replay","trace_id":"…"}` 创建响应回放会话。可选 `event_interval_ms` 指定模拟时延，缺省使用录制时延 |
+| POST | `/internal/tool/runs` | 传入 `{"trace_id":"…","instances":2,"concurrency":2}`，按录制的开始时刻执行。可选 `fixed_interval_ms` 指定同一实例连续请求的计划发起间隔 |
+| GET / DELETE | `/internal/tool/runs/{id}` | 查询运行统计或请求取消 |
+
+Agent 使用会话端点作为沙箱地址。例如录制 `GET /tool/{id}/files?path=/tmp/report` 后，关闭录制会话，再对回放会话端点发送同一文件读取请求，即可取回录制内容。每个回放会话独立消费 trace，相同请求按录制顺序匹配，未命中返回 HTTP 404。
+
+Python SDK 可以直接连接上述数据端点。下面的 `session` 是创建录制或回放会话时返回的 JSON 对象。
+
+```python
+from e2b import Sandbox
+
+sandbox = Sandbox.connect(
+    session["id"],
+    debug=True,
+    sandbox_url="http://127.0.0.1:8080" + session["endpoint"],
+    http_version="1.1",
+)
+result = sandbox.commands.run("pwd")
+```
+
+主动执行按实例序号循环分配配置的沙箱。同一实例按开始顺序发起调用，录制时重叠的响应流可以并行消费。进程 PID 和文件监听器 ID 在各实例中独立绑定。所有实例共用 `concurrency` 并发额度。每个实例需要独立文件系统时，为每个实例配置独立的目标。运行统计中的 `execution_us` 和 `dispatch_late_us` 分别是执行耗时与调度延迟的累计值。遥测按运行 ID、实例序号和调用序号关联。取消运行会停止调度并关闭在途 HTTP 请求，目标沙箱由分配方管理。
 
 ## Upstream 管理
 
@@ -115,7 +160,6 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 ### 错误
 
 - `400`：请求体非法 / 被限流
-- `401`：鉴权失败（预留，当前版本不校验）
 - `404`：模式未启用（`mode_enable`）或服务组不存在
 - `502`：回放无匹配剧本（`no script node matched`）或真实 Provider 转发失败
 
@@ -198,7 +242,7 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 `v1.nodes.jsonl` 每行一个节点（追加录制时直接 append 一行）：
 
 ```json
-{"match_key": {"type": "prefix", "value": "用一句话介绍你自己"}, "response": {"chunks": [{"delta": "你好", "ts_ms": 10}, {"delta": "，我是 AgentCassette。", "ts_ms": 30}], "ttft_ms": 10, "output_duration_us": 20000, "output_tokens": 3, "tpot_ms": 10.0, "finish_reason": "stop"}, "weight": 1.0}
+{"match_key": {"type": "prefix", "value": "用一句话介绍你自己"}, "response": {"chunks": [{"delta": "你好", "ts_ms": 10}, {"delta": "，我是 Agent Cassette。", "ts_ms": 30}], "ttft_ms": 10, "output_duration_us": 20000, "output_tokens": 3, "tpot_ms": 10.0, "finish_reason": "stop"}, "weight": 1.0}
 ```
 
 ### match_key 三种形态
@@ -213,11 +257,11 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 
 `output_tokens` 优先取自 Provider 流末尾的 usage，`output_duration_us` 是首个到末个有效输出的到达时间。`tpot_ms = output_duration_us / (output_tokens - 1) / 1000`。Provider 未返回可靠 token 数或输出不足两个 token 时，三者中的不可用指标会省略，不再用 chunk 数估算 TPOT。
 
-### 版本
+### 剧本存储与更新
 
 - 同 session 录制**就地追加节点，版本不变**；版本号由手动导入 / 管理路径递增
 - 手工放置剧本：把 `v1.meta.json` 与 `v1.nodes.jsonl` 放入 `<root>/<id>/` 后重启服务（启动时重建索引）
-- 跨 Provider 导入导出（openai / anthropic / custom 格式）为库级控制接口，当前版本未暴露 HTTP，属预留能力
+- 跨 Provider 导入导出使用 `POST /internal/scripts` 和 `GET /internal/scripts/{id}/export?provider=<provider>`，支持 openai、anthropic 和 custom 格式。
 - web 编辑剧本走 `GET/PUT /internal/scripts/{id}`：GET 返回持久 revision 的 ETag，PUT 通过 `If-Match` 条件写防止覆盖并发录制；**就地更新不换版本**，服务端校验 id / version / node_count / match_key / weight 等一致性，写入后重读确认可加载；修改自动 bump revision，回放索引下次请求重建，**无需重启**；缺失（404）与损毁（409）状态禁止修改
 
 ## 遥测事件

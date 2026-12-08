@@ -93,7 +93,7 @@ recording = false
 provider = "dashscope"
 model = "GLM-5.2"
 api_base = "http://127.0.0.1:9/v1"
-api_key_env = "DASHSCOPE_API_KEY"
+api_key_env = "UNUSED"
 [proxy.trajectory]
 [proxy.telemetry]
 
@@ -108,7 +108,7 @@ provider = "openai"
 [replay]
 seed = 42
 [replay.matcher]
-strategy = "prefix"
+select = "latest"
 [replay.shaping]
 mode = "direct"
 [replay.shaping.direct]
@@ -127,7 +127,6 @@ tokens_per_ms = 100.0
 separated = false
 [replay.fault]
 enabled = false
-[replay.telemetry]
 
 [script_store]
 root = "{script_root}"
@@ -177,6 +176,10 @@ def main():
         print(f"binary not found: {BIN}\nrun: cargo build --release")
         return 1
     workdir = tempfile.mkdtemp(prefix="agent-cassette-res-")
+    # Replay uses the local script store and an empty upstream catalog.
+    os.makedirs(os.path.join(workdir, "data"))
+    with open(os.path.join(workdir, "data", "upstreams.json"), "w") as catalog:
+        json.dump({"entries": []}, catalog)
     scripts = os.path.join(workdir, "scripts")
     os.makedirs(scripts)
     script_count = 100
@@ -189,7 +192,8 @@ def main():
         f.write(make_config(port, scripts, telemetry_path))
 
     proc = subprocess.Popen(
-        [BIN, cfg_path],
+        [BIN, "--config", cfg_path],
+        cwd=workdir,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

@@ -1,91 +1,181 @@
-# C4 DSL 图表
+# Agent Cassette 架构图
 
->本文档：C4 DSL 图表清单与索引（puml 源文件 + png 渲染产物）。边界：仅记录生成结果与文件位置，图表语义以对应 puml 源文件为准。
+## 系统上下文
 
-生成时间: 2026-08-25 09:20:00
+<details>
+<summary>展开架构图</summary>
 
-## 图表列表
+![系统上下文](context.zh.svg)
 
-### 03-component-11-upstream.zh
+[查看源文件](context.zh.puml)
 
-- 图片: ![03-component-11-upstream.zh.png](03-component-11-upstream.zh.png)
+</details>
 
-- PlantUML: [`03-component-11-upstream.zh.puml`](03-component-11-upstream.zh.puml)
+## 容器
 
-### 03-component-07-telemetry.zh
+<details>
+<summary>展开应用与存储</summary>
 
-- 图片: ![03-component-07-telemetry.zh.png](03-component-07-telemetry.zh.png)
+![应用与存储](containers.zh.svg)
 
-- PlantUML: [`03-component-07-telemetry.zh.puml`](03-component-07-telemetry.zh.puml)
+[查看源文件](containers.zh.puml)
 
-### 03-component-04-proxy.zh
+</details>
 
-- 图片: ![03-component-04-proxy.zh.png](03-component-04-proxy.zh.png)
+### 核心服务
 
-- PlantUML: [`03-component-04-proxy.zh.puml`](03-component-04-proxy.zh.puml)
+<details>
+<summary>展开组件总览</summary>
 
-### 03-component-02-runtime-control.zh
+![组件总览](core/overview.zh.svg)
 
-- 图片: ![03-component-02-runtime-control.zh.png](03-component-02-runtime-control.zh.png)
+[查看源文件](core/overview.zh.puml)
 
-- PlantUML: [`03-component-02-runtime-control.zh.puml`](03-component-02-runtime-control.zh.puml)
+</details>
 
-### 03-component-01-unified-gateway.zh
+#### 接入网关
 
-- 图片: ![03-component-01-unified-gateway.zh.png](03-component-01-unified-gateway.zh.png)
+<details>
+<summary>展开协议接入与路由</summary>
 
-- PlantUML: [`03-component-01-unified-gateway.zh.puml`](03-component-01-unified-gateway.zh.puml)
+![协议接入与路由](core/gateway/overview.zh.svg)
 
-### 03-component-05-replay-01-latency-schedule
+[查看源文件](core/gateway/overview.zh.puml)
 
-- 图片: ![03-component-05-replay-01-latency-schedule.png](03-component-05-replay-01-latency-schedule.png)
+</details>
 
-- PlantUML: [`03-component-05-replay-01-latency-schedule.puml`](03-component-05-replay-01-latency-schedule.puml)
+##### 服务组路由与隔离
 
-### 03-component-05-replay.zh
+<details>
+<summary>展开架构图</summary>
 
-- 图片: ![03-component-05-replay.zh.png](03-component-05-replay.zh.png)
+![服务组路由与隔离](core/gateway/service-groups.zh.svg)
 
-- PlantUML: [`03-component-05-replay.zh.puml`](03-component-05-replay.zh.puml)
+[查看源文件](core/gateway/service-groups.zh.puml)
 
-### 01-context.zh
+</details>
 
-- 图片: ![01-context.zh.png](01-context.zh.png)
+#### LLM 调用
 
-- PlantUML: [`01-context.zh.puml`](01-context.zh.puml)
+##### 真实转发
 
-### 03-component-03-script-control.zh
+<details>
+<summary>展开架构图</summary>
 
-- 图片: ![03-component-03-script-control.zh.png](03-component-03-script-control.zh.png)
+![真实转发](core/llm/forward.zh.svg)
 
-- PlantUML: [`03-component-03-script-control.zh.puml`](03-component-03-script-control.zh.puml)
+[查看源文件](core/llm/forward.zh.puml)
 
-### 02-container.zh
+</details>
 
-- 图片: ![02-container.zh.png](02-container.zh.png)
+##### 会话录制
 
-- PlantUML: [`02-container.zh.puml`](02-container.zh.puml)
+<details>
+<summary>展开架构图</summary>
 
-### 03-component-08-account-control.zh
+![会话录制](core/llm/record.zh.svg)
 
-- 图片: ![03-component-08-account-control.zh.png](03-component-08-account-control.zh.png)
+[查看源文件](core/llm/record.zh.puml)
 
-- PlantUML: [`03-component-08-account-control.zh.puml`](03-component-08-account-control.zh.puml)
+</details>
 
-### 03-component-06-recorder.zh
+##### 响应回放
 
-- 图片: ![03-component-06-recorder.zh.png](03-component-06-recorder.zh.png)
+<details>
+<summary>展开匹配与响应</summary>
 
-- PlantUML: [`03-component-06-recorder.zh.puml`](03-component-06-recorder.zh.puml)
+![匹配与响应](core/llm/replay/overview.zh.svg)
 
-### 03-component-09-service-group.zh
+[查看源文件](core/llm/replay/overview.zh.puml)
 
-- 图片: ![03-component-09-service-group.zh.png](03-component-09-service-group.zh.png)
+</details>
 
-- PlantUML: [`03-component-09-service-group.zh.puml`](03-component-09-service-group.zh.puml)
+###### 时延调度
 
-### 03-component-10-web-ui.zh
+<details>
+<summary>展开架构图</summary>
 
-- 图片: ![03-component-10-web-ui.zh.png](03-component-10-web-ui.zh.png)
+![时延调度](core/llm/replay/latency.zh.svg)
 
-- PlantUML: [`03-component-10-web-ui.zh.puml`](03-component-10-web-ui.zh.puml)
+[查看源文件](core/llm/replay/latency.zh.puml)
+
+</details>
+
+#### E2B 工具调用
+
+<details>
+<summary>展开转发、录制、响应回放与主动执行</summary>
+
+![转发、录制、响应回放与主动执行](core/tools/modules.zh.svg)
+
+[查看源文件](core/tools/modules.zh.puml)
+
+</details>
+
+#### 控制面
+
+##### 运行策略
+
+<details>
+<summary>展开架构图</summary>
+
+![运行策略](core/control/runtime.zh.svg)
+
+[查看源文件](core/control/runtime.zh.puml)
+
+</details>
+
+##### 剧本管理
+
+<details>
+<summary>展开架构图</summary>
+
+![剧本管理](core/control/scripts.zh.svg)
+
+[查看源文件](core/control/scripts.zh.puml)
+
+</details>
+
+##### 账号管理
+
+<details>
+<summary>展开架构图</summary>
+
+![账号管理](core/control/accounts.zh.svg)
+
+[查看源文件](core/control/accounts.zh.puml)
+
+</details>
+
+#### 上游连接管理
+
+<details>
+<summary>展开架构图</summary>
+
+![上游连接管理](core/upstream.zh.svg)
+
+[查看源文件](core/upstream.zh.puml)
+
+</details>
+
+#### 遥测汇聚与导出
+
+<details>
+<summary>展开架构图</summary>
+
+![遥测汇聚与导出](core/telemetry.zh.svg)
+
+[查看源文件](core/telemetry.zh.puml)
+
+</details>
+
+### 浏览器管理界面
+
+<details>
+<summary>展开界面组件与 Web BFF</summary>
+
+![界面组件与 Web BFF](web/components.zh.svg)
+
+[查看源文件](web/components.zh.puml)
+
+</details>

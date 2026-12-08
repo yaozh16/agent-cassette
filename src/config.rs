@@ -34,6 +34,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub mcp: McpConfig,
     #[serde(default)]
+    pub tool: crate::tool::ToolConfig,
+    #[serde(default)]
     pub vcr: crate::vcr::VcrConfig,
     #[serde(default)]
     pub service_groups: HashMap<String, ServiceGroupConfig>,
@@ -125,6 +127,12 @@ pub fn config_sections() -> Vec<SectionSpec> {
             TelemetryConfig::example(),
         ),
         SectionSpec::new(
+            "tool",
+            crate::tool::ToolConfig::schema,
+            "E2B tool trace",
+            "",
+        ),
+        SectionSpec::new(
             "mcp",
             McpConfig::schema,
             McpConfig::summary(),
@@ -163,7 +171,7 @@ pub fn render_default_toml(annotate: bool) -> String {
 /// 生成配置文档（markdown 表格，字段/类型/默认/说明来自 schema）。
 pub fn render_config_docs_md() -> String {
     let mut out = String::from(
-        "# 配置参考\n\n> 本文档由 agent-cassette gen-config 从配置 schema 自动生成，请勿手改。\n\n",
+        "# 配置参考\n\n<!--\n由 agent-cassette gen-config 从配置 schema 自动生成，请修改 schema 后重新生成。\n-->\n\n",
     );
     for spec in config_sections() {
         let schema: serde_json::Value = (spec.schema)().into();
@@ -472,6 +480,7 @@ impl Default for AppConfig {
             control: Default::default(),
             telemetry: Default::default(),
             mcp: McpConfig::default(),
+            tool: Default::default(),
             vcr: Default::default(),
             service_groups: std::collections::HashMap::new(),
         }

@@ -159,4 +159,4 @@
 - 禁止 Rail 与 Inspector 各自保存选择状态。
 - 禁止使用数组下标作为稳定 Entry identity。
 - 禁止用换行撑高 Chunk block；换行必须切分为同色子块。
-- 禁止在剧本级或 Entry 级重新引入完整请求快照；未来 Hook 计划也不得误画成某个已有 Entry 的组成部分。
+- 禁止在剧本级或 Entry 级重新引入完整请求快照；Hook 计划不得画成某个 Entry 的组成部分。

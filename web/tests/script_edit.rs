@@ -72,8 +72,8 @@ recording = false
 [proxy.provider]
 provider = "dashscope"
 model = "GLM-5.2"
-api_base = "http://113.46.219.251:8080/v1"
-api_key_env = "DASHSCOPE_API_KEY"
+api_base = "http://127.0.0.1:9/v1"
+api_key_env = "UNUSED"
 [recorder]
 [recorder.format]
 provider = "openai"
@@ -126,6 +126,8 @@ async fn web_proxy_preserves_etag_for_conditional_script_edit() {
     std::env::set_var("XDG_RUNTIME_DIR", &runtime_dir);
     let core_port = free_port();
     let web_port = free_port();
+    std::fs::create_dir_all(work.join("data")).unwrap();
+    std::fs::write(work.join("data/upstreams.json"), r#"{"entries":[]}"#).unwrap();
     let cfg = config(&work, core_port);
     let directory =
         create_operation_directory(&OperationDirectoryConfig { root: work.clone() }).unwrap();

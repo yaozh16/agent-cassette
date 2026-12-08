@@ -1,8 +1,7 @@
 //! 负载画像 sidecar：AcTrail 行为观测的磁带存档形状。
 //!
 //! 时间轴约定：`t0_us` 为 trace 首事件绝对时刻（epoch 微秒），spans 内
-//! `start_us` / `end_us` 为相对 t0 的偏移。字段全部松散解析（serde default），
-//! 旧版 sidecar（无 agent_spans / tool_type）可无损读取。
+//! `start_us` / `end_us` 为相对 t0 的偏移。字段全部松散解析（serde default）。
 
 use serde::{Deserialize, Serialize};
 

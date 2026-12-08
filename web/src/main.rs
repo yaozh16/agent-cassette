@@ -1,4 +1,4 @@
-//! AgentCassette 管理前端（独立二进制，可选部署）。
+//! Agent Cassette 管理前端（独立二进制，可选部署）。
 //!
 //! 职责：托管 React 构建产物（web/dist），并把同源 /api 代理到核心控制面 API。
 //! 默认前台运行；`-d` 后台启动，`stop` / `status` 管理后台实例。
@@ -35,7 +35,7 @@ struct ConnectionInfo {
 #[command(
     name = "agent-cassette-web",
     version,
-    about = "AgentCassette management UI (static assets + /api proxy to the control plane)",
+    about = "Agent Cassette management UI (static assets + /api proxy to the control plane)",
     subcommand_precedence_over_arg = true
 )]
 struct Cli {

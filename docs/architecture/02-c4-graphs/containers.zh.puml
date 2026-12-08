@@ -1,0 +1,44 @@
+@startuml
+!include <C4/C4_Container>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title Agent Cassette —— 容器图（C4 第②层）
+
+Person(operator, "实验与平台用户", "配置实验、管理录放数据与上游连接")
+System_Ext(agent, "Agent 集群", "发起 LLM 与工具调用")
+System_Ext(client, "实验客户端", "通过 API 配置录放会话、启动或取消沙箱压测")
+
+System_Boundary(agent_cassette, "Agent Cassette") {
+    Container(browser, "管理界面", "React / 浏览器", "管理服务组、策略、剧本、上游连接与观测数据")
+    Container(web, "Web BFF", "Rust / agent-cassette-web", "托管前端资源，发现核心服务并代理控制 API")
+    Container(core, "核心服务", "Rust / Tokio / agent-cassette", "LLM 与工具调用的转发、录制和响应回放\n按工具 trace 驱动真实沙箱调用\n提供控制 API 与遥测")
+    ContainerDb(assets, "录放资产", "文件系统", "LLM 剧本、E2B 工具 trace、MCP 与 HTTP 录放数据\n各自保留格式和逻辑目录")
+    ContainerDb(state, "运行状态与上游目录", "JSON 文件", "运行策略、服务组、上游连接与凭据配置")
+    ContainerDb(events, "遥测事件", "NDJSON 文件", "请求与事件时间、调用结果、运行关联信息")
+}
+
+System_Ext(maas, "LLM 服务", "OpenAI / Anthropic / 自建推理服务")
+System_Ext(sandbox, "E2B 沙箱平台", "录制时执行真实请求\n主动回放时作为被测沙箱集群")
+System_Ext(hook, "Hook 目标", "命令行进程或外部端点")
+System_Ext(analysis, "分析平台", "消费遥测事件，分析实验结果")
+
+Rel(operator, browser, "配置与查询", "浏览器交互")
+Rel(browser, web, "请求资源和管理操作\n返回：页面资源、JSON", "HTTP：静态资源 / /api/*")
+Rel(web, core, "代理控制操作\n返回：配置、数据与状态", "HTTP /internal/*")
+Rel(agent, core, "请求：LLM / 工具调用\n返回：响应、错误或事件流", "Provider API / E2B 协议")
+Rel(client, core, "创建会话、管理 trace、启动 / 查询 / 取消运行", "HTTP /internal/*")
+Rel(core, maas, "真实推理、模型发现\n返回：模型目录或响应流", "HTTP / SSE")
+Rel(core, sandbox, "转发或按 trace 调用\n返回：真实结果与事件流", "E2B 平台 API / 沙箱协议")
+Rel(core, hook, "执行剧本关联操作\n返回：执行结果", "子进程 / HTTP")
+Rel(core, assets, "录制写入、回放读取、资产管理", "文件 I/O")
+Rel(core, state, "装载与持久化", "文件 I/O")
+Rel(core, events, "追加调用与时序事件", "文件 I/O")
+Rel(analysis, events, "读取实验事件", "NDJSON")
+
+Lay_R(browser, web)
+Lay_R(agent, client)
+Lay_R(maas, sandbox)
+Lay_R(assets, state)
+Lay_R(state, events)
+@enduml

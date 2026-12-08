@@ -1,43 +1,39 @@
 # 用例列举
-> 本文档记录需要达成功能的典型关键用例
+
+<!--
+本文档记录需要达成功能的典型关键用例。
+-->
 
 ## 用例索引
 
-| 用例 | 里程碑 | 场景 | 需求 | 关键容器 | 依赖与优先级 |
-|---|---|---|---|---|---|
-| UC-01 统一端点与透明转发 | M1 | S2 | FR-01/02/09 | gateway、proxy | 无依赖，链路地基 |
-| UC-02 会话录制与轨迹观测 | M1 | S2/S3 | FR-10/11 | proxy（trajectory）、recorder（session） | 依赖 UC-01 转发链路 |
-| UC-03 剧本构建与入库 | M1 | S3 | FR-11/12 | recorder（builder/trim）、script_store | 依赖 UC-02 轨迹 |
-| UC-04 全量打点与会话关联导出 | M1 | 横切 | FR-13 | common/telemetry、telemetry | 随链路交付，数据面一次做对 |
-| UC-05 纯 mock 确定性回放压测 | M2 | S1 | FR-01/02/03/04/08 | gateway、replay、script_store | 依赖 M1 剧本产出 |
-| UC-06 延迟整形回放 | M2 | S1 | FR-02/05 | replay（shaping） | 依赖 UC-05，扩展 shaping |
-| UC-07 扰动与故障注入 | M2 | S1/S2 | FR-07 | replay（fault） | 依赖 UC-05 回放链路，独立 fault 模块 |
-| UC-08 运行中动态调参 | M3 | S1/S2 | FR-06 | control/runtime、gateway、proxy、replay | 依赖运行控制面，数据面热更新 |
-| UC-09 负载感知容量耦合整形 | M3 | S1 | FR-05 | replay（shaping/model） | 依赖 UC-06 整形接口，扩展 model |
-| UC-10 混合整形 | M3 | S2 | FR-02/05/07 | gateway（stream）、proxy、replay | 依赖 UC-01 + UC-06/07 |
-| UC-11 剧本版本与跨 Provider 管理 | M3 | S3 | FR-12 | control/script、recorder（format/version）、script_store | 依赖 UC-03 |
-| UC-12 自校准与保真度报告 | M3 | S1/S3 | FR-14 | replay、telemetry | 依赖 UC-04 打点 + UC-01 真实链路 |
-| UC-13 账号池与治理策略管理 | M3 | S2 | FR-09 | control/account、proxy | 低优先级，初期简化（单账号/静态配置） |
-| UC-14 服务组生命周期与隔离 | M4 | S1/S2/S3 | FR-15 | control/group、gateway、script_store | 依赖 M1~M3 全部链路，路由层改造 |
-| UC-15 多组并行对照实验 | M4 | S1/S2 | FR-02/06/15 | gateway、control/group、replay | 依赖 UC-14 |
-| UC-16 探针同步回放（replay-proxy） | M3 | S1/S2 | FR-02/05/13 | replay（probe/shaping）、proxy | 依赖 UC-05 回放链路 + UC-01 Provider 通路 |
-| UC-17 剧本缺失回退转发 | M3 | S1/S2 | FR-01/02/09 | replay（fallback）、gateway、proxy | 依赖 UC-05 回放链路 + UC-01 转发链路 |
-| UC-18 剧本同 key 多候选与选择策略 | M3 | S1 | FR-03/04 | replay（matcher） | 依赖 UC-05 回放链路 |
-| UC-19 剧本查看与编辑（一致性校验） | M3 | S3 | FR-12 | control/script、gateway、web | 依赖 UC-03 剧本入库 |
-
-## 里程碑说明
-
-- **M1 转发与剧本生产链路（剧本源）**：打通"统一端点 → 真实转发 → 会话录制 → 剧本构建入库"，打点随链路一次做对；产出可复用剧本，是回放压测的前提。本阶段先以单 Provider、单账号直连运行，不做复杂访问治理。
-- **M2 回放压测（核心场景）**：基于 M1 剧本交付确定性回放、延迟整形与扰动注入，支撑 S1 纯 mock 压测。
-- **M3 动态与进阶闭环**：运行控制面、模型化整形、混合整形、剧本跨 Provider 管理、自校准与账号治理；低优先级项初期简化，不阻塞主链路。
-- **M4 服务组隔离（多组并行）**：模式以路径共存（`/mode/<mode>/...`），服务组以 `groups/<group>/<mode>/...` 提供配置 / 剧本隔离；组级热调参、组剧本集与录制同步，支撑同一进程内多 cohort 并行对照实验。
+| 用例 | 场景 | 需求 | 关键容器 | 运行依赖 |
+|---|---|---|---|---|
+| UC-01 统一端点与透明转发 | S2 | FR-01/02/09 | gateway、proxy | 真实 Upstream 连接 |
+| UC-02 会话录制与轨迹观测 | S2/S3 | FR-10/11 | proxy（trajectory）、recorder（session） | 依赖 UC-01 转发链路 |
+| UC-03 剧本构建与入库 | S3 | FR-11/12 | recorder（builder/trim）、script_store | 依赖 UC-02 轨迹 |
+| UC-04 全量打点与会话关联导出 | 横切 | FR-13 | common/telemetry、telemetry | 各模块输出遥测事件 |
+| UC-05 纯 mock 确定性回放压测 | S1 | FR-01/02/03/04/08 | gateway、replay、script_store | 依赖 UC-03 剧本资产 |
+| UC-06 延迟整形回放 | S1 | FR-02/05 | replay（shaping） | 依赖 UC-05，扩展 shaping |
+| UC-07 扰动与故障注入 | S1/S2 | FR-07 | replay（fault） | 依赖 UC-05 回放链路，独立 fault 模块 |
+| UC-08 运行中动态调参 | S1/S2 | FR-06 | control/runtime、gateway、proxy、replay | 依赖运行控制面，数据面热更新 |
+| UC-09 负载感知容量耦合整形 | S1 | FR-05 | replay（shaping/model） | 依赖 UC-06 整形接口，扩展 model |
+| UC-10 混合整形 | S2 | FR-02/05/07 | gateway（stream）、proxy、replay | 依赖 UC-01 + UC-06/07 |
+| UC-11 剧本版本与跨 Provider 管理 | S3 | FR-12 | control/script、recorder（format/version）、script_store | 依赖 UC-03 |
+| UC-12 自校准与保真度报告 | S1/S3 | FR-14 | replay、telemetry | 依赖 UC-04 打点 + UC-01 真实链路 |
+| UC-13 账号池与治理策略管理 | S2 | FR-09 | control/account、proxy | 依赖访问治理接口 |
+| UC-14 服务组生命周期与隔离 | S1/S2/S3 | FR-15 | control/group、gateway、script_store | 依赖组路由、策略与剧本存储 |
+| UC-15 多组并行对照实验 | S1/S2 | FR-02/06/15 | gateway、control/group、replay | 依赖 UC-14 |
+| UC-16 探针同步回放（replay-proxy） | S1/S2 | FR-02/05/13 | replay（probe/shaping）、proxy | 依赖 UC-05 回放链路 + UC-01 Provider 通路 |
+| UC-17 剧本缺失回退转发 | S1/S2 | FR-01/02/09 | replay（fallback）、gateway、proxy | 依赖 UC-05 回放链路 + UC-01 转发链路 |
+| UC-18 剧本同 key 多候选与选择策略 | S1 | FR-03/04 | replay（matcher） | 依赖 UC-05 回放链路 |
+| UC-19 剧本查看与编辑（一致性校验） | S3 | FR-12 | control/script、gateway、web | 依赖 UC-03 剧本入库 |
 
 ## UC-14 服务组生命周期与隔离
 
 - **场景**：S1/S2/S3（管理面 + 数据面）
 - **目标**：以"服务组"为配置 / 剧本隔离单元，组内拥有独立的模式端点、策略与剧本集；Agent 绑定组端点后不再变更。
 - **主流程**：创建服务组（`POST /internal/groups`，可选名称）→ 生成组 id → 组剧本目录默认复制全局剧本集 → 组策略初始化继承全局 → Agent 配置组端点 `/groups/<group>/<mode>/v1/chat/completions` → 测试者经 `PUT /internal/groups/<group>/policy` 热调该组 → 删除组时不影响全局剧本。
-- **端点形态**：默认组兼容旧路径 `/mode/<mode>/v1/chat/completions`（裸路径 `/v1/chat/completions` 为默认组 + 默认模式别名）；`/v1/chat/completions` 属协议后缀，随协议层替换扩展。
+- **端点形态**：默认组使用路径 `/mode/<mode>/v1/chat/completions`（裸路径 `/v1/chat/completions` 为默认组 + 默认模式别名）；`/v1/chat/completions` 属协议后缀，随协议层替换扩展。
 - **剧本隔离**：组创建时复制全局剧本集；组内录制写组目录并同步写回全局（全局为 master）；组回放仅在该组候选剧本范围内匹配。
 - **验收**：两组同一进程内以不同模式并存互不影响；组级策略变更不影响其它组；组删除后全局剧本完好。
 
@@ -62,14 +58,14 @@
 - **目标**：回放阶段无匹配节点，或索引已命中并选定候选后该剧本二次加载失败时，按策略把请求原样转交真实转发服务，由真实 MaaS 响应；默认保持 502 语义。索引构建、仓库枚举或批量加载失败不属于 miss，直接返回仓库错误。
 - **前置**：proxy 转发链路可用（真实 Provider 通路，UC-01）；回放引擎已注入转发后端（组合根接线）。
 - **主流程**：Agent 请求 replay / replay-proxy 路径 → `ensure_global()` 成功 → 匹配无候选，或选中候选后的单剧本二次加载失败 → 按 `replay.fallback.on_miss` 决策：`forward` 时打点 `replay.fallback` 并调用转发后端原样转发（不裁剪 / 不探针 / 不强制录制）→ 真实响应流回传 SUT；`error` 时保持错误响应。
-- **验收**：默认配置下 miss 仍 502（现状回归）；`on_miss=forward` 时 `no_match` 请求经真实转发返回且请求体原样；狭义二次加载失败打点 reason=`load_error`；索引/仓库级加载错误不回退；转发事件可按 `request_id` 关联；运行期可热切 `forward` ↔ `error`；默认组与服务组行为一致。
+- **验收**：默认配置下 miss 返回 502；`on_miss=forward` 时 `no_match` 请求经真实转发返回且请求体原样；狭义二次加载失败打点 reason=`load_error`；索引/仓库级加载错误不回退；转发事件可按 `request_id` 关联；运行期可热切 `forward` ↔ `error`；默认组与服务组行为一致。
 
 ## UC-18 剧本同 key 多候选与选择策略
 
 - **场景**：S1（回放增强）
-- **目标**：同一 match_key 存在多个跨剧本候选时，按可配置策略（`latest` / `first` / `weighted` / `seed`）确定性选择剧本响应，替代现状"id 序覆盖"的隐式行为；单候选行为与现状一致。
+- **目标**：同一 match_key 存在多个跨剧本候选时，按可配置策略（`latest` / `first` / `weighted` / `seed`）确定性选择剧本响应。单候选直接回放。
 - **主流程**：Agent 请求 replay 路径 → 匹配器定位 key 等价类并返回候选列表（同 key 跨剧本，按 `(created_at_us, id)` 稳定排序）→ 按 `replay.matcher.select` 策略选择剧本节点（`weighted` / `seed` 由种子控制）→ 正常回放；`replay.match` 打点记录 `candidates` 与 `select`。
-- **验收**：同 key 多剧本按策略选择且同种子可复现；默认 `latest` 语义明确；单候选与现状一致；运行期可热切 select 策略；打点含 candidates/select；空候选仍走 miss 回退（UC-17）。
+- **验收**：同 key 多剧本按策略选择且同种子可复现；默认 `latest` 语义明确；单候选直接回放；运行期可热切 select 策略；打点含 candidates/select；空候选仍走 miss 回退（UC-17）。
 
 ## UC-19 剧本查看与编辑（一致性校验）
 
@@ -81,10 +77,10 @@
 ## UC-01 统一端点与透明转发
 
 - **场景**：S2（链路基础）
-- **目标**：打通"SUT → 统一端点 → 真实 MaaS"的透明代理通路，作为会话录制的轨迹来源；访问治理先取最小形态。
-- **前置**：至少一个可用 Provider 账号（初期直连单账号，不引入账号池），连接经启动配置（`api_base` + `api_key_env`）提供，无需自建部署。
-- **主流程**：SUT 经统一 LLM 端点发起请求 → 网关鉴权限流（最小化）→ 模式路由（初期仅转发档）→ Provider 适配转发并维持 SSE 会话 → 响应流回传 SUT。
-- **验收**：SUT 零侵入透明转发；流式响应完整无损；请求/响应可被后续录制链路镜像。
+- **目标**：打通"SUT → 统一端点 → 真实 MaaS"的透明代理通路，作为会话录制的轨迹来源。
+- **前置**：UpstreamService 中存在通过模型目录验证的可用连接。连接可经启动配置注册，或通过控制面管理。
+- **主流程**：SUT 经统一 LLM 端点发起请求 → 网关访问控制与限流 → 转发模式路由→ Provider 适配转发并维持 SSE 会话 → 响应流回传 SUT。
+- **验收**：SUT 零侵入透明转发；流式响应完整无损；请求与响应可交给录制链路。
 
 ## UC-02 会话录制与轨迹观测
 
@@ -99,7 +95,7 @@
 - **目标**：把录制轨迹转换为可复用、可回放的结构化剧本并版本化入库。
 - **主流程**：会话轨迹 → 剧本构建器生成结构化剧本 → 工具集剪切与归一化 → schema 与引用完整性校验 → 写入 script_store 并版本化登记。
 - **验收**：剧本可被回放引擎直接加载与匹配；非法或不完整剧本被拒绝；版本可追溯。
-- **备注**：正式剧本源为录制（UC-02）；回放链路早期冒烟可临时用手工/合成剧本，但手工导入不构成独立前置用例。
+- **数据来源**：录制产生会话轨迹（UC-02），剧本构建器将其转换为回放资产。
 
 ## UC-04 全量打点与会话关联导出
 
@@ -107,12 +103,11 @@
 - **目标**：每请求/每 chunk 精确时间戳、会话关联 ID、匹配决策、整形实际值，标准格式导出。
 - **主流程**：各容器上报打点 → 打点导出器接收 → 时钟对齐 → 会话关联 → 缓冲削峰 → 标准格式导出。
 - **验收**：数据面全采、分析面不补采；跨实例时钟可对齐；导出格式稳定版本化。
-- **演进**：M1 起随链路交付（先最小可用：接收 + 导出），时钟对齐与会话关联随链路完善。
 
 ## UC-05 纯 mock 确定性回放压测
 
 - **场景**：S1（核心）
-- **目标**：不依赖真实模型，用 M1 产出的剧本驱动 mock 对 Agent 编排层做纯负载压测，测量编排层开销上限。
+- **目标**：不依赖真实模型，用剧本仓库中的剧本驱动 mock 对 Agent 编排层做纯负载压测，测量编排层开销上限。
 - **前置**：剧本仓库中已存在版本化剧本（来源：UC-03）；运行策略为回放档（纯 mock）。
 - **主流程**：SUT 经统一 LLM 端点发起请求 → 网关鉴权限流 → 模式路由至回放引擎 → 匹配器基于请求自身内容定位剧本位置（无会话游标、Agent 零侵入）→ 按剧本逐 chunk 确定性回放（随机行为由种子控制）→ 全量打点导出。
 - **验收**：≥1,000 并发长驻留会话下行为确定可复现；每次请求独立完成匹配；打点含匹配决策与整形实际值；mock 自身抖动低于被测信号一个数量级。
@@ -172,4 +167,3 @@
 - **目标**：管理员管理 MaaS 账号池、凭据、配额与访问策略。
 - **主流程**：账号管理 API 维护账号与凭据 → 配置配额/限流/计费策略 → 健康检查 → 下发至真实转发服务。
 - **验收**：凭据加密保存；账号健康状态可见；策略变更下发后即时生效。
-- **优先级**：低。M1 阶段以单账号直连替代，本用例不阻塞主链路。

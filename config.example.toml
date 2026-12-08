@@ -257,6 +257,18 @@ export_path = "data/telemetry.ndjson"
 # default: 50
 flush_interval_ms = 50
 
+# tool: E2B tool trace
+[tool]
+
+[tool.protocol]
+# 会话使用首个端点。主动执行按实例序号循环分配端点。
+# default: []
+targets = []
+
+[tool.trace]
+# default: "data/tool"
+root = "data/tool"
+
 # mcp: MCP stdio 网关：录制直通观测 + 回放内容寻址
 #   [mcp]
 #   root = "data/mcp"

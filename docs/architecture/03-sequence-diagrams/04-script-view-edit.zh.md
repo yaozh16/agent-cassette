@@ -1,26 +1,12 @@
 # 剧本查看与编辑（Script View / Edit with Validation）时序图
 
-> 本文档：用序列图说明 web 前端查看 / 编辑剧本的功能设计——现状只读、目标查看编辑流程与一致性校验 / 健康检查决策，用于对齐 control/script 校验端口与 web UI 剧本管理视图。
+<!--
+本文档：用序列图说明 Web 前端查看和编辑剧本的流程，以及 control/script 的一致性校验和健康检查契约。
+-->
+
 > 图中调用均为伪代码，仅表达接口语义（如 `GET /internal/scripts/{id}`、`validate(script)`），不代表真实函数签名。
 
-## ① 现状：web 只读元数据，改文件需重启
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant User as 剧本工程师
-    participant Web as Web UI
-    participant Gw as 控制面 API
-
-    User->>Web: 打开"剧本 / Sessions"
-    Web->>Gw: GET /internal/scripts
-    Gw-->>Web: ScriptMeta 列表（id / 版本 / 节点数）
-    Web-->>User: 只读表格（无法查看内容 / 修改）
-
-    Note over User,Gw: 修改剧本只能手工改 meta/nodes 文件并重启服务（启动重建索引）
-```
-
-## ② 目标：查看 / 编辑 + 一致性校验
+## ① 查看、编辑与条件写入
 
 ```mermaid
 sequenceDiagram
@@ -57,7 +43,7 @@ sequenceDiagram
     Note over Store,Replay: revision 变化 → 回放索引自动重建，无需重启
 ```
 
-## ③ 决策细节
+## ② 校验与错误响应
 
 ```mermaid
 flowchart TD
@@ -88,4 +74,4 @@ flowchart TD
 - 并发安全：录制通过 `merge_script_live` 在仓库层 per-id 锁内完成“读当前值 → 合并 → 写回”，编辑通过同一把锁执行条件替换，meta 内持久 revision 随每次写入递增，Web 通过 ETag / If-Match 拒绝陈旧编辑，避免"编辑 write_meta/write_nodes 整写"与"录制 append_nodes 追加"交错丢节点；组内录制同步回全局的写入同样走该锁；
 - 写后重读确认可加载，保证"修改后还能加载"；写入走 `replace_script`（per-id 锁内校验 revision + 原子 rename + bump revision），重读成功后通过 `ScriptUpdateSink` 更新缓存，回放索引下次请求自动重建，无需重启；
 - 打点：成功编辑发射 `script_updated`（script_id / version / nodes / source=web_edit）；
-- 边界：v1 仅支持全局剧本编辑，组内副本不同步（组创建时复制全局，录制同步回全局机制不变）。
+- 边界：编辑对象为全局剧本，组内副本不同步（组创建时复制全局，组录制同步回全局）。

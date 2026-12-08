@@ -1,0 +1,30 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName "WenQuanYi Micro Hei"
+title Agent Cassette —— 核心服务 / 运行控制
+
+Container(client, "Web BFF", "agent-cassette-web", "代理运行策略与服务组管理请求")
+ContainerDb(files, "运行状态与上游目录 / 控制状态", "JSON 文件", "持久化策略、服务组与治理配置")
+Container_Boundary(core, "核心服务 · agent-cassette") {
+    Component(api, "控制 API 处理", "gateway/control", "GET / PUT /internal/policy\nGET / PUT /internal/groups/{group}/policy")
+    Boundary(runtime, "运行策略与状态 · control", "模块分组") {
+        Component(groups, "服务组管理", "control/group", "GroupControl\n管理服务组、候选剧本与组级策略")
+        Component(policy, "运行策略访问", "control/runtime", "RuntimePolicy / PolicyStore\n通过共享句柄读取与替换策略")
+        Component(state, "控制状态访问", "control/state", "ControlStateHandle.snapshot / update\n加载快照，原子写入状态文件")
+    }
+    Component(router, "LLM 模式路由", "gateway/router", "读取服务组策略，选择请求后端")
+    Component(replay, "LLM 响应回放", "replay", "读取整形、扰动与匹配配置")
+    Component(governance, "访问治理", "proxy/governance", "治理配置更新与请求限额")
+}
+Rel(client, api, "查询 / 更新策略\n返回：配置或状态", "HTTP /internal/*")
+Rel(api, groups, "组级操作", "GroupControl")
+Rel(api, policy, "默认组策略读写", "共享 RuntimePolicy")
+Rel(groups, policy, "组级策略读写", "共享 RuntimePolicy")
+Rel(api, state, "保存控制变更", "ControlStateHandle.update")
+Rel(groups, state, "保存服务组变更", "ControlStateHandle.update")
+Rel(api, governance, "更新治理配置", "Governance.update")
+Rel(router, policy, "读取模式配置", "进程内共享句柄")
+Rel(replay, policy, "读取回放配置", "进程内共享句柄")
+Rel(state, files, "启动装载 / 更新保存", "文件 I/O")
+@enduml

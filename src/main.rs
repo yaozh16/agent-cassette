@@ -13,7 +13,7 @@ use agent_cassette::config::AppConfig;
 #[command(
     name = "agent-cassette",
     version,
-    about = "Controllable MockLLM test base (unified LLM endpoint: forward / record / replay)",
+    about = "Agent Cassette: record, forward and replay LLM calls",
     subcommand_precedence_over_arg = true
 )]
 struct Cli {
@@ -52,6 +52,8 @@ impl Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Serve only E2B tool sessions and runs (foreground)
+    Tool,
     /// Start the service
     Start,
     /// Regenerate config.example.toml and the configuration doc from schema
@@ -194,6 +196,9 @@ async fn run() -> Result<()> {
             )));
         }
     };
+    if matches!(cli.command, Some(Command::Tool)) {
+        return agent_cassette::bootstrap::serve_tools(&raw).await;
+    }
     let cfg = AppConfig::from_toml_str(&raw)?;
     let operation_directory = create_operation_directory(&cfg.operation_directory)?;
     let pid_file = operation_directory.resolve(cli.pid_file());

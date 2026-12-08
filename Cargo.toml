@@ -16,6 +16,7 @@ bytes = "1"
 sha2 = "0.10"
 clap = { version = "4", features = ["derive"] }
 futures = "0.3"
+prost = { version = "0.14", default-features = false, features = ["std"] }
 fs2 = "0.4"
 hyper = { version = "1", features = ["full"] }
 hyper-util = { version = "0.1", features = ["tokio", "server-auto"] }
@@ -34,4 +35,4 @@ tower = { version = "0.5", features = ["util"] }
 toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "serde"] }

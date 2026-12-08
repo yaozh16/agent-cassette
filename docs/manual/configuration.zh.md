@@ -1,6 +1,8 @@
 # 配置参考
 
-> 本文档由 agent-cassette gen-config 从配置 schema 自动生成，请勿手改。
+<!--
+由 agent-cassette gen-config 从配置 schema 自动生成，请修改 schema 后重新生成。
+-->
 
 ## operation_directory
 
@@ -56,7 +58,7 @@
 | `recorder.hook.execution.cli.enabled` | `boolean` | `true` |  |
 | `recorder.hook.execution.cli.timeout_ms` | `integer` | `30000` |  |
 | `recorder.hook.store.path` | `string` | `"data/hook-plans.json"` |  |
-| `recorder.session.retain_request_raw` | `boolean` | `false` | 是否在剧本 meta 中保留原始 LLM 请求；默认关闭（与新版一致），开启后供 actrail-kv 等外部链路消费。 |
+| `recorder.session.retain_request_raw` | `boolean` | `false` | 是否在剧本 meta 中保留原始 LLM 请求，默认关闭。 |
 | `recorder.actrail.enabled` | `boolean` | `false` | 录制成功后是否把原始请求直推 actrail-kv receiver。 |
 | `recorder.actrail.receiver_url` | `string` | `""` | actrail-kv-receiver base URL；启用时必须填写。 |
 | `recorder.actrail.endpoint_key` | `string` | `"llm-primary"` | 写入 `X-Actrail-Endpoint-Key` 的逻辑路由标识。 |
@@ -132,3 +134,12 @@
 | `telemetry.buffer_capacity` | `integer` | `1024` |  |
 | `telemetry.export_path` | `string` | `"data/telemetry.ndjson"` |  |
 | `telemetry.flush_interval_ms` | `integer` | `50` |  |
+
+## tool
+
+> E2B tool trace
+
+| 字段 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `tool.protocol.targets` | `array` | `[]` | 会话使用首个端点。主动执行按实例序号循环分配端点。 |
+| `tool.trace.root` | `string` | `"data/tool"` |  |

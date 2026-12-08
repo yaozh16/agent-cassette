@@ -1,0 +1,38 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title Agent Cassette —— 核心服务 / 服务组路由与隔离
+
+Container(web, "Web BFF", "agent-cassette-web", "代理服务组与策略管理")
+System_Ext(agent, "被测 Agent", "绑定组模式端点，一经绑定不再变更")
+ContainerDb(files, "录放资产 / LLM 剧本", "文件系统", "剧本元数据与节点文件")
+
+Container_Boundary(core, "核心服务 · agent-cassette") {
+    Boundary(gateway, "统一接入网关", "模块") {
+        Component(group_router, "GroupRouter（两级路由）", "Rust", "解析 /groups/<group>/<mode>/... 与 /mode/<mode>/...；group 解析 → mode 分发 → 协议处理器，未命中回落默认组")
+        Component(protocol, "协议处理器", "Rust", "v1/chat/completions（OpenAI 兼容；协议后缀可插拔）")
+        Component(group_api, "服务组控制 API", "Rust", "组 CRUD、组级策略热调、候选剧本管理（/internal/groups...）")
+    }
+
+    Component(proxy, "LLM 转发", "Rust", "forward / record / mixed 后端")
+    Component(replay, "LLM 响应回放", "Rust", "replay / replay-proxy 后端，按组策略整形、故障注入与探针同步")
+    Component(script_store, "LLM 剧本访问", "script_store", "ScriptStore\n读写剧本节点、版本与元数据")
+    Component(recorder, "录制服务", "Rust", "组内录制 → 写组目录并同步回全局")
+    Component(telemetry, "全量打点导出", "Rust", "事件带 group 字段，按组聚合分析")
+}
+
+Rel(web, group_api, "服务组管理请求与结果", "HTTP /internal/groups*")
+Rel(group_api, group_router, "下发组策略与候选集")
+Rel(agent, group_router, "请求组模式端点")
+Rel(group_router, protocol, "协议分发")
+Rel(group_router, proxy, "forward / record / mixed")
+Rel(group_router, replay, "replay")
+Rel(group_router, script_store, "按组候选剧本范围匹配")
+Rel(replay, script_store, "读组剧本")
+Rel(recorder, script_store, "组录制写组目录 + 同步全局")
+Rel(proxy, recorder, "录制轨迹")
+Rel(group_router, telemetry, "上报打点（含 group）")
+Rel(script_store, files, "读写剧本资产", "文件 I/O")
+@enduml

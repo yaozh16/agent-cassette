@@ -1,0 +1,49 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName "WenQuanYi Micro Hei"
+skinparam legendFontColor #334155
+skinparam legendBackgroundColor #F1F5F9
+skinparam legendBorderColor #CBD5E1
+
+title Agent Cassette —— 核心服务 / 接入与路由
+
+System_Ext(agent, "Agent / API 客户端", "发送 LLM、E2B 或控制请求")
+Container(web, "Web BFF", "Rust / agent-cassette-web", "代理管理操作")
+Container_Boundary(core, "核心服务 · agent-cassette") {
+    Boundary(gateway, "接入与路由 · gateway", "模块") {
+        Component(transport, "HTTP / HTTPS 监听", "gateway/transport", "接收请求，终止 TLS，保持响应流")
+        Component(control_api, "控制 API 处理", "gateway/control", "接收 /internal/* 请求\n调用管理模块，返回 JSON / 状态码")
+        Component(auth, "调用鉴权与限流", "gateway/auth", "Auth\n校验数据请求并返回许可 / 拒绝")
+        Component(llm, "LLM 协议与模式路由", "gateway/protocol + router", "解析 Provider 请求与服务组\n调用 LlmBackend，编码 SSE 响应")
+        Component(tool, "工具端点路由", "gateway", "按绑定端点识别 session\n通过 ToolEndpoint 转交原生请求与响应流")
+    }
+    Boundary(llm_peers, "LLM 请求处理", "关联模块") {
+        Component(proxy, "LLM 转发", "proxy", "LlmBackend\nforward / record 请求 → 真实响应流")
+        Component(replay, "LLM 响应回放", "replay", "LlmBackend\nreplay 请求 → 录制响应流")
+    }
+    Boundary(tool_peers, "工具请求处理", "关联模块") {
+        Component(service, "工具会话与运行管理", "tool/service", "分派工具请求，管理会话、trace 和压测运行")
+    }
+    Component(control, "运行与资产管理", "control", "策略、服务组、剧本与上游管理")
+    Component(telemetry, "遥测汇聚", "telemetry", "TelemetrySink.emit(TelemetryEvent)")
+}
+
+Rel(agent, transport, "请求\n返回：协议响应", "HTTP / HTTPS")
+Rel(web, transport, "管理操作\n返回：JSON / 状态", "HTTP /internal/*")
+Rel(transport, control_api, "控制请求", "进程内路由")
+Rel(transport, auth, "数据请求", "Auth")
+Rel(auth, llm, "许可后的 LLM 请求", "进程内调用")
+Rel(auth, tool, "许可后的 E2B 请求", "进程内调用")
+Rel(llm, proxy, "forward / record\n返回：真实流", "LlmBackend")
+Rel(llm, replay, "replay\n返回：回放流", "LlmBackend")
+Rel(tool, service, "按绑定端点转交原生请求并取得响应流")
+Rel(control_api, control, "策略、服务组、剧本与上游操作\n返回：管理结果", "公开管理接口")
+Rel(control_api, service, "session / trace / run 操作\n返回：绑定、元数据或状态", "ToolControl")
+Rel(transport, telemetry, "接入与响应事件", "TelemetrySink.emit")
+
+legend bottom
+  工具端点与 LLM 端点复用监听和鉴权，分别处理各自的协议与响应流。
+  LLM 模式路由只调用 LlmBackend。工具路由只调用 ToolEndpoint，内部执行模块见工具模块图。
+endlegend
+@enduml

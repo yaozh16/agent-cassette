@@ -1,6 +1,5 @@
 # 磁带数据格式说明
 
-> 适用版本：agent-cassette-yzh（schema v1）· 更新：2026-10-29（画像字段与行为 sidecar）
 > 相关文档：[concepts.zh.md](concepts.zh.md)（概念总览）、[api.zh.md](api.zh.md)（控制 API）
 
 ---
@@ -103,7 +102,7 @@ http://<gateway>:8080/mode/record/sessions/<session>/v1/chat/completions
     "cached_tokens": 512,
     "output_tokens": 369,
     "output_duration_us": 4125211, // 输出阶段真实时长
-    "finish_reason": "tool_calls", // 终止语义（末帧带工具调用时为 tool_calls；可缺省=旧磁带）
+    "finish_reason": "tool_calls", // 终止语义（末帧带工具调用时为 tool_calls）
     "started_at_us": 1793150059388433, // 请求到达网关的绝对时刻（epoch 微秒；仅画像用）
     "total_duration_us": 4602521      // 请求发出到流结束总耗时（微秒；仅画像用）
   },
@@ -112,10 +111,9 @@ http://<gateway>:8080/mode/record/sessions/<session>/v1/chat/completions
 }
 ```
 
-**字段演进**：`started_at_us` / `total_duration_us` 为 2026-10-29 新增（负载画像
-时间轴的数据源：LLM 片优先取磁带节点绝对时刻合成，网关与 actraild 同主机内核
-时钟对齐）。仅画像消费、回放不读取。schema 未启用 `deny_unknown_fields`，
-旧磁带缺省时画像按明细列出但不参与分位数/并发统计。
+`started_at_us` / `total_duration_us` 为负载画像时间轴提供数据。
+LLM 片优先取磁带节点绝对时刻合成，网关与 actraild 同主机内核时钟对齐。
+这两个字段仅供画像消费，回放不读取。
 
 **为什么有 `weight`**：录制/回放环境差异可能催生同前缀的多条响应（如不同任务阶段
 的相似请求）。匹配器先取**最长前缀命中集合**，再按 `weight` 加权随机选一（seed 由
@@ -183,9 +181,7 @@ AcTrail 观测的 agent 行为摘要。两条产生路径，落盘格式一致�
 }
 ```
 
-兼容性：字段松散解析，旧版 sidecar（无 `agent_spans` / `tool_type`）可无损读取
-（type 缺省 `other`，agent 泳道为空）。sidecar 随磁带目录删除级联清理，不参与
-版本 / 索引 / 修订。
+sidecar 随磁带目录删除级联清理，不参与版本、索引和修订。
 
 **归因分类（消费侧）**：sidecar 是原始观测存档，不做写入期清洗；画像端点
 （第 5 节）在计算时对 `tool_spans` 重新归因，只有真实工具执行进入 tool

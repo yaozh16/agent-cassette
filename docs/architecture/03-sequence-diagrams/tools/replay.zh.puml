@@ -1,0 +1,84 @@
+@startuml
+skinparam defaultFontName "WenQuanYi Micro Hei"
+skinparam sequenceMessageAlign center
+hide footbox
+title Agent Cassette —— 工具响应回放与主动执行时序
+
+participant "Agent / 实验客户端" as caller
+box "核心服务 · agent-cassette" #EEF5FC
+participant "接入与路由\ngateway" as gateway
+participant "工具会话与运行管理\ntool/service" as service
+participant "工具响应回放\ntool/replay" as responder
+participant "工具主动执行\ntool/driver" as driver
+participant "E2B 适配与转发\ntool/protocol" as protocol
+participant "工具 trace 访问\ntool/trace" as store
+end box
+participant "E2B 沙箱平台" as sandbox
+
+group 响应回放：真实 Agent 发请求，Agent Cassette 模拟沙箱
+    caller -> gateway : E2B 原生请求
+    gateway -> service : ToolEndpoint.handle(binding, request)
+    service -> protocol : ProtocolAdapter.decode(request, bindings)
+    protocol --> service : ToolRequest
+    service -> responder : Responder.respond(context, request)
+    responder -> store : open(trace)
+    store --> responder : TraceReader
+    responder -> responder : 按实例、sandbox / lane 匹配并原子消费调用
+    alt 匹配成功
+        loop 录制事件
+            responder -> responder : 按录制偏移或模拟时延等待
+            responder --> service : ToolEvent
+            service -> protocol : ProtocolAdapter.encode(event, bindings)
+            protocol --> service : 原生响应（实例虚拟资源 ID）
+            service --> gateway : WireResponse 流
+            gateway --> caller : 回放事件
+        end
+    else miss / trace 耗尽
+        responder --> service : 显式错误
+        service --> gateway : 协议错误
+        gateway --> caller : 错误响应
+    end
+end
+
+group 主动执行：实验客户端启动运行，Agent Cassette 模拟 Agent
+    caller -> gateway : POST /internal/tool/runs：RunSpec
+    gateway -> service : ToolControl.start(spec)
+    service -> driver : Driver.start(spec)
+    driver -> store : open(trace)
+    store --> driver : TraceReader
+    driver --> service : RunId
+    service --> gateway : RunId
+    gateway --> caller : RunId
+    par 执行调度
+    loop 调用到期、显式依赖满足且并发额度可用
+        driver -> driver : 按录制 start offset 或 fixed_interval 调度
+        driver -> protocol : SandboxExecution.execute(context, request)
+        protocol -> sandbox : 使用本轮资源 ID 和凭据真实调用
+        loop 实际响应事件
+            sandbox --> protocol : 真实结果、错误与事件流
+            protocol -> protocol : 更新本轮资源绑定
+            protocol --> driver : ToolEvent
+            driver -> driver : 更新进度，记录实际时刻与执行结果
+        end
+    end
+    else 运行期间查询或取消
+    caller -> gateway : GET / DELETE /internal/tool/runs/{id}
+    gateway -> service : ToolControl.status / cancel(id)
+    service -> driver : Driver.status / cancel(id)
+    driver --> service : RunStatus
+    service --> gateway : RunStatus
+    gateway --> caller : RunStatus
+    end
+end
+
+note over responder, driver
+  请求按 operation、逻辑资源与规范化参数匹配，同键调用按开始顺序 FIFO 消费。
+  响应回放使用 recorded 或 simulated 响应时序，不调用真实沙箱。
+  主动执行使用 recorded 或 fixed_interval 请求节奏，真实沙箱决定响应耗时。
+  固定间隔约束同 lane 的计划发起时间。依赖或并发额度不足时延后，并记录迟到量。
+  每个实例独立维护资源绑定与调用进度，资源可在首事件产生后供后续调用使用。
+  时序图表示单次调用的因果关系，主动执行允许多个调用并发在途。
+  cancel 停止发起并取消在途请求，仅清理本运行创建的资源。
+  两条流程均通过 TelemetrySink.emit 记录计划与实际时刻、错误和完成状态。
+end note
+@enduml
