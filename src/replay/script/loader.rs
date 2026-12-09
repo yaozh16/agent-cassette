@@ -1,34 +1,58 @@
+//! 回放侧拥有剧本缓存，变更通知只刷新时间，真正访问时才加载。
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use crate::common::contracts::script::Script;
-use crate::common::helpers::error::Result;
+use crate::common::helpers::error::{Error, Result};
+use crate::common::helpers::time::{Clock, SystemClock};
 use crate::script_store::ScriptStore;
 
-/// 剧本缓存上限：超出后逐出任意条目（下次访问从磁盘重载）。
+/// 剧本缓存容量不限制仓库中的剧本数量，淘汰后可从磁盘重载。
 const CACHE_CAP: usize = 4096;
+pub(crate) type Revision = (u64, u64);
+type Cache = HashMap<String, (Revision, Arc<Script>)>;
 
 pub struct ScriptLoader {
     store: Arc<dyn ScriptStore>,
-    cache: Arc<RwLock<HashMap<String, Arc<Script>>>>,
+    cache: RwLock<Cache>,
+    last_update: AtomicU64,
 }
 
 impl ScriptLoader {
     pub fn new(store: Arc<dyn ScriptStore>) -> Self {
         Self {
             store,
-            cache: Arc::new(RwLock::new(HashMap::new())),
+            cache: RwLock::new(HashMap::new()),
+            last_update: AtomicU64::new(0),
         }
     }
 
     pub fn load_latest(&self, id: &str) -> Result<Arc<Script>> {
-        if let Some(script) = self.cache.read().ok().and_then(|c| c.get(id).cloned()) {
-            return Ok(script);
+        let revision = self.revision();
+        if let Some((cached, script)) = self.cache.read().ok().and_then(|c| c.get(id).cloned()) {
+            if cached == revision {
+                return Ok(script);
+            }
+        }
+        // 只有加载者串行。标脏不等待此锁，也不做磁盘 I/O。
+        let mut cache = self
+            .cache
+            .write()
+            .map_err(|_| Error::Internal("script cache lock poisoned".into()))?;
+        let revision = self.revision();
+        if let Some((cached, script)) = cache.get(id) {
+            if *cached == revision {
+                return Ok(Arc::clone(script));
+            }
         }
         let script = Arc::new(self.store.get_script(id, None)?);
-        if let Ok(mut cache) = self.cache.write() {
-            cache.insert(id.to_string(), Arc::clone(&script));
-            evict(&mut cache);
+        // 保存加载开始时的时间。中途发生变更时，下一次访问仍会发现过期。
+        cache.insert(id.to_string(), (revision, Arc::clone(&script)));
+        if cache.len() > CACHE_CAP {
+            if let Some(key) = cache.keys().next().cloned() {
+                cache.remove(&key);
+            }
         }
         Ok(script)
     }
@@ -37,30 +61,20 @@ impl ScriptLoader {
         Ok(self.store.list_meta()?.into_iter().map(|m| m.id).collect())
     }
 
-    /// 仓库写入代际号（O(1)），用于全局索引失效检测。
-    pub fn revision(&self) -> Result<u64> {
-        Ok(self.store.revision())
+    pub(crate) fn revision(&self) -> Revision {
+        (
+            self.store.revision(),
+            self.last_update.load(Ordering::Acquire),
+        )
     }
 
-    pub fn invalidate(&self, id: &str) {
-        if let Ok(mut cache) = self.cache.write() {
-            cache.remove(id);
-        }
-    }
-
-    /// 就地更新缓存条目（录制追加节点后由回放引擎调用，免磁盘重读）。
-    pub fn update_cache(&self, script: Arc<Script>) {
-        if let Ok(mut cache) = self.cache.write() {
-            cache.insert(script.meta.id.clone(), script);
-            evict(&mut cache);
-        }
-    }
-}
-
-fn evict(cache: &mut HashMap<String, Arc<Script>>) {
-    if cache.len() > CACHE_CAP {
-        if let Some(key) = cache.keys().next().cloned() {
-            cache.remove(&key);
-        }
+    pub(crate) fn mark_dirty(&self) {
+        let now = SystemClock.now_us();
+        // 同一微秒内的多个通知也推进时间，系统时钟回拨不会使标脏失效。
+        let _ = self
+            .last_update
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |previous| {
+                Some(now.max(previous + 1))
+            });
     }
 }

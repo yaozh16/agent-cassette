@@ -13,7 +13,7 @@ aside li { margin: 10px 0; }
 main { min-width: 0; padding: 28px 36px; background: white; border: 1px solid #d8e0ea; border-radius: 12px; overflow-wrap: anywhere; }
 h1 { margin-top: 0; font-size: 1.9rem; }
 h2 { margin-top: 2em; border-bottom: 1px solid #d8e0ea; padding-bottom: 8px; }
-h1, h2, h3 { line-height: 1.4; scroll-margin-top: 24px; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.4; scroll-margin-top: 24px; }
 pre { padding: 18px; overflow: auto; background: #172033; color: #e8efff; border-radius: 8px; }
 code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; }
 :not(pre) > code { background: #eef4ff; padding: 2px 4px; border-radius: 4px; }
@@ -22,4 +22,4 @@ th, td { border: 1px solid #d8e0ea; padding: 10px 14px; text-align: left; }
 th { background: #f3f6fa; }
 blockquote { margin-left: 0; padding: 4px 18px; border-left: 4px solid #2856b6; color: #526077; }
 img, svg { max-width: 100%; height: auto; }
-@media (max-width: 760px) { .layout { grid-template-columns: 1fr; padding: 0 12px; gap: 16px; } aside nav { position: static; max-height: none; } aside ul { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 0; } aside li { margin: 0; } main { padding: 20px; } }
+@media (max-width: 760px) { .layout { grid-template-columns: 1fr; padding: 0 12px; gap: 16px; } aside nav { position: static; max-height: none; } aside ul { margin-bottom: 0; } aside li { margin: 8px 0; } main { padding: 20px; } }

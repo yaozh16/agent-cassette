@@ -45,6 +45,23 @@ export class HelpSite {
     return `/${outputPath(target).split('/').map(encodeURIComponent).join('/')}${suffix}`;
   }
 
+  tableOfContents(headings) {
+    const root = { level: 1, children: [] };
+    const parents = [root];
+    // 按标题层级归入最近的上级，跳级标题也保留实际的父子关系。
+    for (const heading of headings) {
+      const level = Number(heading.level.slice(1));
+      if (level === 1) continue;
+      while (parents.at(-1).level >= level) parents.pop();
+      const node = { ...heading, level, children: [] };
+      parents.at(-1).children.push(node);
+      parents.push(node);
+    }
+    const render = (nodes) => `<ul>${nodes.map(({ title, id, children }) =>
+      `<li><a href="#${escape(id)}">${escape(title)}</a>${children.length ? render(children) : ''}</li>`).join('')}</ul>`;
+    return render(root.children);
+  }
+
   async render(source, file) {
     const tokens = this.markdown.parse(source, {});
     const slugger = new GithubSlugger();
@@ -68,13 +85,12 @@ export class HelpSite {
       body = body.slice(0, match.index) + `${match[1]}="${escape(value)}"` + body.slice(match.index + match[0].length);
     }
     const title = headings[0]?.title || '使用帮助';
-    const toc = headings.filter(({ level }) => level === 'h2').map(({ title, id }) =>
-      `<li><a href="#${escape(id)}">${escape(title)}</a></li>`).join('');
+    const toc = this.tableOfContents(headings);
     return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)} · Agent Cassette</title><link rel="stylesheet" href="/help/style.css"></head>
 <body><header><a href="/help/">Agent Cassette · 使用帮助</a><a href="/overview">返回控制台</a></header>
-<div class="layout"><aside><nav aria-label="帮助导航"><a href="/help/">使用手册首页</a><ul>${toc}</ul></nav></aside>
+<div class="layout"><aside><nav aria-label="帮助导航"><a href="/help/">使用手册首页</a>${toc}</nav></aside>
 <main>${body}</main></div></body></html>`;
   }
 }

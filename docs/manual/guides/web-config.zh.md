@@ -4,11 +4,16 @@
 
 ## 第一步：启动控制台
 
-在项目根目录执行（首次需先构建前端与 BFF）：
+本地需要 Node.js、npm 和前端依赖。首次准备前端依赖时，在项目根目录执行：
 
 ```bash
-cd web/ui && npm ci && npm run build
-cd ../.. && cargo build --release -p agent-cassette-web
+npm --prefix web/ui ci
+```
+
+构建 Web 服务和静态资源：
+
+```bash
+cargo build --release -p agent-cassette-web
 ```
 
 随后分别启动核心服务与控制台：
@@ -49,7 +54,13 @@ Web 默认监听 `127.0.0.1:8081`。使用 `--listen` 或 `AGENT_CASSETTE_WEB_AD
 
 <!-- 帮助构建契约：正文只维护在 docs/manual/。Vite 从手册首页递归转换引用的 Markdown，复制引用资源，并输出到 web/dist/help/。 -->
 
-运行 `npm run build` 时，帮助页面与控制台一起生成到 `web/dist`。发布时携带整个目录。修改 Markdown 后重新构建即可更新帮助内容。`npm run dev` 也提供 `/help/` 预览。
+在前端依赖已安装的环境中，运行以下命令即可构建 Web 服务，并自动将帮助页面与控制台生成到 `web/dist`：
+
+```bash
+cargo build --release -p agent-cassette-web
+```
+
+修改 Markdown 后再次执行该命令，Cargo 会自动重新生成静态帮助。构建脚本使用本地 Node.js、npm 和前端依赖，不安装或下载依赖。发布时携带 Web 二进制和整个 `web/dist` 目录。`npm run dev` 也提供 `/help/` 预览。
 
 ## Upstream 管理标签
 

@@ -1,5 +1,6 @@
+//! 提交本次录制节点，并通知回放缓存按需刷新。
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use crate::common::contracts::hook::HookOperation;
 use crate::common::contracts::protocol::{LlmRequest, ToolCall};
@@ -16,9 +17,6 @@ use super::super::format::ProviderFormatter;
 use super::super::telemetry::RecorderTelemetry;
 use super::super::trim::ToolTrim;
 use super::super::SessionRecording;
-
-/// per-session 锁条目上限：超出后逐出一条（仅影响并发录制窗口，无正确性影响）。
-const SESSION_LOCKS_CAP: usize = 8192;
 
 #[derive(Debug, Clone)]
 pub struct ChunkRecord {
@@ -65,8 +63,6 @@ pub struct SessionRecorder {
     sinks: Arc<RwLock<HashMap<String, Arc<dyn ScriptUpdateSink>>>>,
     actrail: ActrailExporter,
     retain_request_raw: bool,
-    /// per-session 互斥：稳定同 session 录制顺序；仓库 merge 事务负责防止并发写丢节点。
-    session_locks: Arc<Mutex<HashMap<String, Arc<Mutex<()>>>>>,
 }
 
 impl SessionRecorder {
@@ -87,7 +83,6 @@ impl SessionRecorder {
             sinks,
             actrail: ActrailExporter::new(cfg.actrail.clone()),
             retain_request_raw: cfg.session.retain_request_raw,
-            session_locks: Arc::new(Mutex::new(HashMap::new())),
         }))
     }
 
@@ -99,27 +94,9 @@ impl SessionRecorder {
         }
         script = self.trimmer.trim(script)?;
         script = self.formatter.format(script)?;
-        let id = script.meta.id.clone();
-        let session_guard = {
-            let mut map = self
-                .session_locks
-                .lock()
-                .map_err(|_| Error::Internal("session locks poisoned".into()))?;
-            map.entry(id.clone())
-                .or_insert_with(|| Arc::new(Mutex::new(())))
-                .clone()
-        };
-        if let Ok(mut map) = self.session_locks.lock() {
-            if map.len() > SESSION_LOCKS_CAP {
-                if let Some(key) = map.keys().next().cloned() {
-                    map.remove(&key);
-                }
-            }
-        }
-        let _guard = session_guard
-            .lock()
-            .map_err(|_| Error::Internal("session lock poisoned".into()))?;
-        script = self.store.merge_script_live(&script)?;
+        // 每个仓库只合并本次录制的节点，不传播其他并发请求的旧快照。
+        let incoming = script;
+        let script = self.store.merge_script_live(&incoming)?;
         self.telemetry.emit(
             "script_produced",
             &group,
@@ -133,7 +110,7 @@ impl SessionRecorder {
         );
         if let Ok(sinks) = self.sinks.read() {
             if let Some(s) = sinks.get("default") {
-                s.on_script_updated(None, Arc::new(script.clone()));
+                s.on_script_updated();
             }
         }
         if !group.is_empty() {
@@ -144,7 +121,7 @@ impl SessionRecorder {
                 .get(&group)
                 .cloned();
             if let Some(store) = group_store {
-                let synced = store.merge_script_live(&script)?;
+                let synced = store.merge_script_live(&incoming)?;
                 self.telemetry.emit(
                     "group_script_synced",
                     &group,
@@ -158,7 +135,7 @@ impl SessionRecorder {
                 );
                 if let Ok(sinks) = self.sinks.read() {
                     if let Some(s) = sinks.get(&group) {
-                        s.on_script_updated(None, Arc::new(synced.clone()));
+                        s.on_script_updated();
                     }
                 }
             }

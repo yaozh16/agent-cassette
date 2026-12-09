@@ -201,7 +201,12 @@ src/
 │       └── emitter.rs        # 打点发射（复用 common 传输）
 ├── replay/                   # 回放引擎
 │   ├── mod.rs                # ReplayEngine 导出
-│   ├── engine.rs             # 编排：匹配→候选选择→加载→HookExecution→整形→注入→回放；miss 可转发
+│   ├── engine/               # 回放编排与按需缓存刷新
+│   │   ├── mod.rs            # 引擎接口导出
+│   │   ├── instance.rs       # 装配、索引缓存与 last_update 通知
+│   │   ├── locked.rs         # 锁带会话和链内匹配
+│   │   ├── dispatch.rs       # 匹配、Hook、整形与探针编排
+│   │   └── stream.rs         # 响应帧、流构造与计数
 │   ├── config.rs             # ReplayConfig，仅组合子模块 Config
 │   ├── matcher/              # 请求匹配（节点语义 → key 等价类 → select 选择）
 │   │   ├── mod.rs            # 声明与导出
@@ -239,9 +244,9 @@ src/
 │   │   ├── mid_stream.rs     # mid-stream 停顿注入
 │   │   └── reset.rs          # 连接重置注入
 │   ├── script/               # 剧本加载
-│   │   ├── mod.rs            # ScriptLoader trait, ScriptLoaderFactory
+│   │   ├── mod.rs            # 剧本加载模块声明与导出
 │   │   ├── config.rs         # ScriptLoaderConfig
-│   │   └── loader.rs         # 加载并反序列化 request → (response, optional HookOperation)
+│   │   └── loader.rs         # last_update 标脏、按访问加载剧本缓存
 │   ├── fallback/             # 剧本缺失回退转发（miss → 真实转发链路）
 │   │   ├── mod.rs            # 声明与导出（FallbackConfig / 决策入口）
 │   │   ├── config.rs         # FallbackOnMiss（error/forward）与 FallbackConfig
@@ -423,3 +428,7 @@ Web 和 `/internal/upstreams*` API 通过 `UpstreamService` 管理连接、模�
 不写模块层级以下的单元测试；测试最小单元是 container 功能。端到端回归测试统一放 `tests/`：入口 `tests/e2e.rs`，用例按主题拆分至 `tests/cases/<case_name>.rs`，共享工具放 `tests/common/`；按 container 走真实使用流程（真实进程、真实端口），禁止任何 Mock。
 
 涉及 Provider 的验证使用调用者明确提供的真实连接，模型 ID 来自该连接实际返回的模型目录。不得根据密钥推断供应商或模型。构建、格式化和提交规范见 [AGENTS.md](../../AGENTS.md)。
+
+<!-- 录制与缓存契约 -->
+
+录制器只提交本次请求的节点，各仓库在自己的写事务中合并。服务组接收本次节点，不接收全局合并后的全量快照。提交成功后仅通知对应回放缓存刷新 last_update。回放缓存按访问时的更新时间与仓库修订号判断是否过期，由回放侧从仓库加载并构建索引。通知不读盘、不传剧本快照、不启动后台刷新。加载使用开始时的更新时间，加载期间的更新会让这次缓存保持过期，供下一次访问刷新。

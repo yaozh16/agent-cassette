@@ -1,7 +1,5 @@
 //! 剧本仓库（版本化文件存储 / 元数据）。
 
-use std::sync::Arc;
-
 use crate::common::contracts::script::{Script, ScriptMeta};
 use crate::common::helpers::error::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -23,7 +21,7 @@ pub use meta::*;
 
 pub trait ScriptStore: Send + Sync {
     fn put_script(&self, script: &Script) -> Result<()>;
-    /// 录制实时写入：不递增回放索引 revision（回放侧由 ScriptUpdateSink 就地插入索引）。
+    /// 录制实时写入：由 ScriptUpdateSink 通知回放缓存更新时间。
     fn put_script_live(&self, script: &Script) -> Result<()> {
         self.put_script(script)
     }
@@ -107,8 +105,7 @@ pub struct ScriptHealth {
     pub error: Option<String>,
 }
 
-/// 剧本就地更新通知：录制追加/更新节点后，把写入前后的剧本推给回放侧，
-/// 回放引擎据此计算真实增量并就地更新内存索引，无需指纹重建。
+/// 剧本变更通知：只刷新回放缓存的 last_update，不传递或加载剧本快照。
 pub trait ScriptUpdateSink: Send + Sync {
-    fn on_script_updated(&self, previous: Option<Arc<Script>>, script: Arc<Script>);
+    fn on_script_updated(&self);
 }

@@ -1,6 +1,9 @@
 - `README.md` <!-- Agent Cassette -->
 - `README.zh-CN.md` <!-- Agent Cassette -->
 - `docs/`
+  - `decisions/`
+    - `verifications/`
+      - `denied_and_approved.md` <!-- 限制与校验的依据、用户决定和处理范围 -->
   - `architecture/`
     - `01-project_target.zh.md` <!-- 项目目标 -->
     - `02-C4-graphs.zh.md` <!-- C4架构图 -->
@@ -26,7 +29,7 @@
   - `e2b/`
     - `ARCHITECTURE.md` <!-- E2B 沙箱录制/回放架构 -->
   - `manual/`
-    - `README.md` <!-- 使用手册与 Web 静态帮助首页 -->
+    - `README.md` <!-- 使用手册与 Web 静态帮助首页，按录制、回放和配置任务提供入口 -->
     - `api.zh.md` <!-- API 参考 -->
     - `concepts.zh.md` <!-- 核心概念 -->
     - `configuration.zh.md` <!-- 配置参考 -->
@@ -40,7 +43,7 @@
       - `tool-recording.zh.md` <!-- E2B 工具请求录制与响应回放 -->
       - `replay-migration.zh.md` <!-- 回放迁移：无 LLM 环境离线验证 -->
       - `shaping-faults.zh.md` <!-- 整形与故障注入 -->
-      - `web-config.zh.md` <!-- 使用 Web 界面配置 -->
+      - `web-config.zh.md` <!-- Web 构建、静态帮助访问与界面配置 -->
     - `quickstart.zh.md` <!-- 快速开始 -->
     - `tape-format.zh.md` <!-- 磁带数据格式说明 -->
     - `troubleshooting.zh.md` <!-- 故障排查 -->

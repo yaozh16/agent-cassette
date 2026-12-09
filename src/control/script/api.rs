@@ -1,3 +1,4 @@
+//! 剧本管理操作与提交后的缓存失效通知。
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
@@ -68,10 +69,7 @@ impl ScriptControl {
             .store()
             .replace_script(id, expected_revision, &script)?;
         if let Some(sink) = &self.update_sink {
-            sink.on_script_updated(
-                Some(Arc::new(current.script.clone())),
-                Arc::new(updated.script.clone()),
-            );
+            sink.on_script_updated();
         }
         if let Some(sink) = &self.sink {
             sink.emit(crate::common::contracts::telemetry::event::TelemetryEvent {

@@ -98,21 +98,6 @@ impl GlobalIndex {
         }
     }
 
-    /// 录制热更新：同步当前剧本的全部 key；同 key / 同剧本候选就地更新，新 key 追加。
-    /// 新 session 的首个节点也通过这里进入已构建的全局索引。
-    pub fn upsert_nodes(&mut self, script: &Script) {
-        let id = &script.meta.id;
-        for (node_idx, node) in script.nodes.iter().enumerate() {
-            self.insert(
-                id,
-                script.meta.created_at_us,
-                node_idx,
-                node.weight,
-                &node.match_key,
-            );
-        }
-    }
-
     fn best_structured(&self, req: &NormalizedRequest) -> Vec<Candidate> {
         let mut best: Option<i32> = None;
         let mut out: Vec<Candidate> = Vec::new();

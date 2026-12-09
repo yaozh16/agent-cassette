@@ -344,7 +344,7 @@ async fn session_script_appends_nodes_live() {
         client_ip: None,
     };
 
-    // 先在空仓库上建立热索引，再录入首个剧本；首个节点也必须实时进入索引。
+    // 先在空仓库上建立热索引，再录入首个剧本；下一次回放必须能访问首个节点。
     let empty_request = LlmRequest {
         model: "GLM-5.2".to_string(),
         messages: vec![ChatMessage {
@@ -362,7 +362,7 @@ async fn session_script_appends_nodes_live() {
         "录制前的空索引不应命中"
     );
 
-    // 第一次录制（node1）应立即更新已经建立的空索引。
+    // 第一次录制（node1）标脏后，下次访问应刷新空索引。
     recorder
         .record_trajectory(traj("alpha", "A"))
         .await
@@ -370,7 +370,7 @@ async fn session_script_appends_nodes_live() {
     let text = replay_text(&replay_backend, ctx("s1"), "alpha").await;
     assert!(text.contains("A"), "首次回放应命中 node1: {text}");
 
-    // 同 session 追加 node2：应实时插入索引，无需重建
+    // 同 session 追加 node2：下次回放按需刷新索引
     recorder.record_trajectory(traj("beta", "B")).await.unwrap();
     let loaded = store.get_script("s1", None).unwrap();
     assert_eq!(loaded.meta.version, 1);
@@ -381,7 +381,7 @@ async fn session_script_appends_nodes_live() {
     assert!(text.contains("A"), "原节点仍可回放: {text}");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_same_session_record_keeps_all_nodes() {
     let work = temp_dir("concurrent-record");
     let scripts = work.join("scripts");
@@ -451,7 +451,7 @@ async fn concurrent_same_session_record_keeps_all_nodes() {
     assert_eq!(
         script.nodes.len(),
         20,
-        "同 session 并发录制不应丢节点（per-session 互斥）"
+        "同 session 并发录制不应丢节点（仓库合并事务）"
     );
 }
 
