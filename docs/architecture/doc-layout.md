@@ -18,7 +18,7 @@
     - `04-usecases.zh.md` <!-- 用例列举 -->
     - `07-runtime-state-persistence.zh.md` <!-- 运行时配置持久化设计（ControlState） -->
     - `08-web/`
-      - `01-controls-layout.zh.md` <!-- Web UI 控件依赖布局 -->
+      - `01-controls-layout.zh.md` <!-- Web UI 页面层级、作用域与操作流程 -->
       - `01-controls/`
         - `01-script-mapping-explorer.zh.md` <!-- 请求映射浏览器控件规范 -->
       - `02-themes/`
@@ -43,7 +43,7 @@
       - `tool-recording.zh.md` <!-- E2B 工具请求录制与响应回放 -->
       - `replay-migration.zh.md` <!-- 回放迁移：无 LLM 环境离线验证 -->
       - `shaping-faults.zh.md` <!-- 整形与故障注入 -->
-      - `web-config.zh.md` <!-- Web 构建、静态帮助访问与界面配置 -->
+      - `web-config.zh.md` <!-- Web 构建、服务组工作空间、资产和观测操作 -->
     - `quickstart.zh.md` <!-- 快速开始 -->
     - `tape-format.zh.md` <!-- 磁带数据格式说明 -->
     - `troubleshooting.zh.md` <!-- 故障排查 -->

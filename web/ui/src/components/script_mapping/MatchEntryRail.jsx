@@ -55,13 +55,13 @@ export default function MatchEntryRail({ records, selectedKey, onSelect }) {
                   </span>
                   <span className="entry-response-summary">
                     <span>TTFT <strong>{response.ttft_ms ?? '-'} ms</strong></span>
-                    <span>Chunk <strong>{response.chunks?.length ?? 0}</strong></span>
-                    <span>Finish <strong>{response.finish_reason || '-'}</strong></span>
+                    <span>片段 <strong>{response.chunks?.length ?? 0}</strong></span>
+                    <span>结束原因 <strong>{response.finish_reason || '-'}</strong></span>
                   </span>
                   {(node.hook || hasToolCalls(node)) && (
                     <span className="entry-capability-badges">
-                      {node.hook && <span>Hook</span>}
-                      {hasToolCalls(node) && <span>Tool Call</span>}
+                      {node.hook && <span>钩子</span>}
+                      {hasToolCalls(node) && <span>工具调用</span>}
                     </span>
                   )}
                 </span>

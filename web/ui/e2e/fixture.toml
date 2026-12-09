@@ -1,0 +1,59 @@
+
+[operation_directory]
+root = "__ROOT__"
+[gateway]
+[gateway.auth]
+enabled = false
+[gateway.router]
+default_mode = "replay"
+[gateway.transport]
+listen_addr = "127.0.0.1:__PORT__"
+[proxy]
+[proxy.forward]
+recording = false
+[proxy.governance]
+[proxy.provider]
+provider = "dashscope"
+model = "GLM-5.2"
+api_base = "http://127.0.0.1:9/v1"
+api_key_env = "UNUSED"
+[recorder]
+[recorder.format]
+provider = "openai"
+[recorder.hook]
+[recorder.hook.execution]
+[recorder.hook.execution.cli]
+[recorder.hook.store]
+[recorder.trim]
+[replay]
+[replay.fallback]
+[replay.fault]
+[replay.hook]
+[replay.hook.execution]
+[replay.hook.execution.cli]
+[replay.matcher]
+select = "latest"
+[replay.probe]
+[replay.shaping]
+mode = "direct"
+[replay.shaping.direct]
+ttft_ms = 1
+tpot_ms = 1
+[replay.shaping.model]
+[replay.shaping.model.base]
+ttft_ms = 600
+tpot_ms = 17
+[replay.shaping.model.kv]
+[replay.shaping.model.pd]
+[replay.shaping.model.prefix]
+[replay.shaping.model.queue]
+[script_store]
+root = "data/scripts"
+[control]
+[control.runtime]
+[control.script]
+[control.account]
+[control.state]
+state_file = "data/control-state.json"
+[telemetry]
+export_path = "data/telemetry.ndjson"

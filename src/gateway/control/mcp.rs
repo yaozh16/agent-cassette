@@ -49,3 +49,8 @@ pub async fn get_mcp_tape(
         Err(e) => (StatusCode::NOT_FOUND, e.to_string()).into_response(),
     }
 }
+
+/// MCP 目录查询契约；不以空列表伪装尚未提供的枚举能力。
+pub async fn get_mcp_catalog() -> Response {
+    Json(serde_json::json!({"status": "unsupported"})).into_response()
+}

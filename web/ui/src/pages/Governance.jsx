@@ -1,18 +1,19 @@
-// 治理与计费页。
+// 全局访问与治理配置，累计用量由独立设置页展示。
 import { useEffect, useState } from 'react';
+import useUnsaved from '../components/navigation/Unsaved';
 import SchemaForm from '../components/SchemaForm';
 import { api } from '../api';
 import Button from '../components/primitives/Button';
-import Panel, { PageHeader } from '../components/primitives/Panel';
-import { MetricCard } from '../components/primitives/Status';
+import Panel from '../components/primitives/Panel';
 
 export default function Governance({ schemas, onError }) {
   const [governance, setGovernance] = useState(null);
-  const [billing, setBilling] = useState(null);
+  const [saved,setSaved]=useState(null);
+  const [message,setMessage]=useState('');
+  useUnsaved(saved !== null && JSON.stringify(saved)!==JSON.stringify(governance));
 
   const load = async () => {
-    setGovernance(await api('/internal/governance'));
-    setBilling(await api('/internal/billing'));
+    const value=await api('/internal/governance');setGovernance(value);setSaved(value);
   };
 
   useEffect(() => {
@@ -26,6 +27,7 @@ export default function Governance({ schemas, onError }) {
         body: JSON.stringify(governance),
       });
       await load();
+      setMessage('治理策略已保存');
     } catch (e) {
       onError(String(e));
     }
@@ -33,20 +35,8 @@ export default function Governance({ schemas, onError }) {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Governance"
-        title="治理与计费"
-        description="集中维护运行期治理策略，并跟踪当前进程的累计用量。"
-      />
-      <div className="metric-grid">
-        <MetricCard
-          label="累计计费 token"
-          value={(billing?.billed_tokens ?? 0).toLocaleString()}
-          detail="当前进程累计值"
-          tone="info"
-        />
-      </div>
-      <Panel title="治理策略" description="保存后由控制面下发到运行中的数据面。">
+      {message && <p role="status">{message}</p>}
+      <Panel title="治理策略">
       {governance && (
         <div>
           {schemas && (

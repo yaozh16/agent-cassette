@@ -35,23 +35,6 @@ impl<S> Drop for CountedStream<S> {
     }
 }
 
-pub(super) fn cfg_model_from_policy() -> crate::replay::shaping::model::config::ModelConfig {
-    crate::replay::shaping::model::config::ModelConfig {
-        base: crate::replay::shaping::config::DirectConfig {
-            ttft_ms: 50,
-            tpot_ms: 20,
-        },
-        queue: crate::replay::shaping::model::config::QueueConfig { limit: 100 },
-        kv: crate::replay::shaping::model::config::KvConfig {
-            cache_hit_rate: 0.5,
-        },
-        prefix: crate::replay::shaping::model::config::PrefixConfig {
-            tokens_per_ms: 100.0,
-        },
-        pd: crate::replay::shaping::model::config::PdConfig { separated: false },
-    }
-}
-
 pub(super) fn model_config_from_policy(
     mp: &crate::control::runtime::policy::ModelShapePolicy,
 ) -> crate::replay::shaping::model::config::ModelConfig {

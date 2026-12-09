@@ -36,15 +36,15 @@ export default function MappingInspector({ record, canPrevious, canNext, onPrevi
         <section className="mapping-section mapping-section--hook" aria-labelledby="hook-operation-title">
           <div className="mapping-section__header">
             <div>
-              <div className="mapping-section__eyebrow">Optional Hook</div>
-              <h4 id="hook-operation-title">请求前 HookOperation</h4>
+              <div className="mapping-section__eyebrow">可选钩子</div>
+              <h4 id="hook-operation-title">请求前操作</h4>
             </div>
             <div className="action-group">
               <StatusBadge tone="info">{node.hook.kind}</StatusBadge>
               <StatusBadge>v{node.hook.version}</StatusBadge>
             </div>
           </div>
-          <ExpandableJson label="查看 Hook payload" value={node.hook.payload} />
+          <ExpandableJson label="查看钩子载荷" value={node.hook.payload} />
         </section>
       )}
 

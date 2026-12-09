@@ -1,12 +1,12 @@
+import RadioGroup from './forms/RadioGroup';
+// Hook 草稿与加载或发布后的快照比较，撤回编辑恢复为未修改状态。
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import Button from './primitives/Button';
 import CodeBlock from './primitives/CodeBlock';
 import CollapsibleSection from './primitives/CollapsibleSection';
 
-const HOOK_OPERATION_KINDS = [
-  { value: 'cli_execute', label: 'CLI 命令执行' },
-];
+const HOOK_OPERATION_KINDS = [{ value: 'cli_execute', label: 'CLI 命令执行' }];
 
 const newEntry = () => ({
   next_n_steps: '1',
@@ -30,21 +30,30 @@ const parsePositiveInteger = (value, field) => {
   return parsed;
 };
 
-export default function HookPlanEditor({ screenplayId, onError }) {
+export default function HookPlanEditor({ screenplayId, onError, onDirty }) {
   const [entries, setEntries] = useState([newEntry()]);
+  const [savedEntries, setSavedEntries] = useState([newEntry()]);
+  useEffect(() => {
+    onDirty?.(JSON.stringify(entries) !== JSON.stringify(savedEntries));
+  }, [entries, savedEntries, onDirty]);
+  useEffect(() => () => onDirty?.(false), [onDirty]);
   const [published, setPublished] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const endpoint = `/internal/scripts/${encodeURIComponent(screenplayId)}/hook-plan`;
 
+  const acceptPlan = (plan) => {
+    const draft = plan.entries.length
+      ? plan.entries.map((entry) => draftEntry(entry, plan.current_step))
+      : [newEntry()];
+    setPublished(plan);
+    setEntries(draft);
+    setSavedEntries(draft);
+  };
+
   const load = async () => {
     const plan = await api(endpoint);
-    setPublished(plan);
-    setEntries(
-      plan.entries.length
-        ? plan.entries.map((entry) => draftEntry(entry, plan.current_step))
-        : [newEntry()],
-    );
+    acceptPlan(plan);
   };
 
   useEffect(() => {
@@ -52,12 +61,7 @@ export default function HookPlanEditor({ screenplayId, onError }) {
     api(endpoint)
       .then((plan) => {
         if (!active) return;
-        setPublished(plan);
-        setEntries(
-          plan.entries.length
-            ? plan.entries.map((entry) => draftEntry(entry, plan.current_step))
-            : [newEntry()],
-        );
+        acceptPlan(plan);
       })
       .catch((error) => {
         if (active) onError(String(error));
@@ -68,19 +72,27 @@ export default function HookPlanEditor({ screenplayId, onError }) {
   }, [screenplayId]);
 
   const updateEntry = (index, field, value) => {
-    setEntries((current) => current.map((entry, entryIndex) => (
-      entryIndex === index ? { ...entry, [field]: value } : entry
-    )));
+    setEntries((current) =>
+      current.map((entry, entryIndex) =>
+        entryIndex === index ? { ...entry, [field]: value } : entry,
+      ),
+    );
   };
 
   const publish = async () => {
     try {
       const body = {
         entries: entries.map((entry, index) => ({
-          next_n_steps: parsePositiveInteger(entry.next_n_steps, `第 ${index + 1} 项 Next n step`),
+          next_n_steps: parsePositiveInteger(
+            entry.next_n_steps,
+            `第 ${index + 1} 项请求序号`,
+          ),
           operation: {
             kind: entry.kind.trim(),
-            version: parsePositiveInteger(entry.version, `第 ${index + 1} 项 version`),
+            version: parsePositiveInteger(
+              entry.version,
+              `第 ${index + 1} 项 version`,
+            ),
             payload: JSON.parse(entry.payload),
           },
         })),
@@ -89,9 +101,11 @@ export default function HookPlanEditor({ screenplayId, onError }) {
         throw new Error('HookOperation kind 不能为空');
       }
       setBusy(true);
-      const plan = await api(endpoint, { method: 'PUT', body: JSON.stringify(body) });
-      setPublished(plan);
-      setEntries(plan.entries.map((entry) => draftEntry(entry, plan.current_step)));
+      const plan = await api(endpoint, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      });
+      acceptPlan(plan);
       onError('');
     } catch (error) {
       onError(String(error));
@@ -115,9 +129,10 @@ export default function HookPlanEditor({ screenplayId, onError }) {
 
   return (
     <CollapsibleSection
+      defaultOpen={true}
       title="Hook 计划"
-      eyebrow="Recording automation"
-      description="面向下一次录制安排请求前操作；目标请求会在 Hook 完成后再转发。"
+      eyebrow="录制自动化"
+      description="在指定请求前执行操作。"
       className="hook-editor"
     >
       <div className="hook-editor__toolbar">
@@ -128,56 +143,49 @@ export default function HookPlanEditor({ screenplayId, onError }) {
           <strong>{published?.current_step ?? '加载中…'}</strong>
         </div>
         <div className="action-group hook-editor__actions">
-          <Button onClick={() => setEntries((current) => [...current, newEntry()])} disabled={busy}>
+          <Button
+            onClick={() => {
+              setEntries((current) => [...current, newEntry()]);
+            }}
+            disabled={busy}
+          >
             添加操作
           </Button>
-          <Button onClick={publish} disabled={busy || entries.length === 0} variant="primary">
+          <Button
+            onClick={publish}
+            disabled={busy || entries.length === 0}
+            variant="primary"
+          >
             {busy ? '处理中…' : 'Ready：发布完整计划'}
           </Button>
-          <Button onClick={clear} disabled={busy} variant="danger">清空计划</Button>
+          <Button onClick={clear} disabled={busy} variant="danger">
+            清空计划
+          </Button>
         </div>
       </div>
-      <p className="small">
-        Next n step 以点击 Ready 时的当前 step 为基准；目标请求到达前先执行 Hook，完成后才转发并开始录制上游耗时。
-      </p>
+
       {entries.map((entry, index) => (
         <div key={index} className="hook-editor__entry">
           <div className="hook-editor__row">
             <b>#{index + 1}</b>
             <label>
-              Next n step{' '}
+              发布后第 N 次请求{' '}
               <input
                 type="number"
                 min="1"
                 value={entry.next_n_steps}
-                onChange={(event) => updateEntry(index, 'next_n_steps', event.target.value)}
+                onChange={(event) =>
+                  updateEntry(index, 'next_n_steps', event.target.value)
+                }
                 className="input-xs"
               />
             </label>
-            <label>
-              kind{' '}
-              <select
-                value={entry.kind}
-                onChange={(event) => updateEntry(index, 'kind', event.target.value)}
-                className="input-sm"
-              >
-                {HOOK_OPERATION_KINDS.map((kind) => (
-                  <option key={kind.value} value={kind.value}>{kind.label}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              version{' '}
-              <select
-                value={entry.version}
-                onChange={(event) => updateEntry(index, 'version', event.target.value)}
-                className="input-xs"
-              >
-                <option value="1">v1</option>
-              </select>
-            </label>
+            <RadioGroup label="操作类型" value={entry.kind} onChange={value => updateEntry(index, 'kind', value)} options={HOOK_OPERATION_KINDS} />
+            <RadioGroup label="版本" value={entry.version} onChange={value => updateEntry(index, 'version', value)} options={[{value:'1',label:'v1'}]} />
             <Button
-              onClick={() => setEntries((current) => current.filter((_, i) => i !== index))}
+              onClick={() => {
+                setEntries((current) => current.filter((_, i) => i !== index));
+              }}
               disabled={busy}
               variant="danger"
             >
@@ -189,7 +197,9 @@ export default function HookPlanEditor({ screenplayId, onError }) {
             <textarea
               rows={4}
               value={entry.payload}
-              onChange={(event) => updateEntry(index, 'payload', event.target.value)}
+              onChange={(event) =>
+                updateEntry(index, 'payload', event.target.value)
+              }
             />
           </label>
         </div>

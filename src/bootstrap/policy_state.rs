@@ -23,6 +23,7 @@ impl PolicyState {
         if snapshot.is_empty() {
             snapshot = ControlState::seed(
                 seed.clone(),
+                config.gateway.router.mode_enable.clone(),
                 config.service_groups.clone(),
                 config.proxy.governance.clone(),
             );

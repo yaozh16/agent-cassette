@@ -331,6 +331,9 @@ impl GroupControl {
     }
 
     pub fn get_candidates(&self, id: &str) -> Result<Vec<String>> {
+        if id == "default" {
+            return Ok(Vec::new());
+        }
         self.candidates
             .read()
             .map_err(|_| Error::Internal("candidates lock poisoned".into()))?
@@ -362,6 +365,9 @@ impl GroupControl {
     }
 
     pub fn put_modes(&self, id: &str, modes: ModeEnable) -> Result<()> {
+        if id == "default" {
+            return self.router.default_entry().set_modes(modes);
+        }
         self.router
             .get(id)
             .ok_or_else(|| Error::NotFound(format!("group {id}")))?
@@ -373,8 +379,38 @@ impl GroupControl {
         self.global_store.list_meta()
     }
 
+    /// 读取组内实际副本，不受回放候选范围影响。
+    pub fn get_group_script(
+        &self,
+        group: &str,
+        id: &str,
+    ) -> Result<crate::common::contracts::script::Script> {
+        let store = if group == "default" {
+            Arc::clone(&self.global_store)
+        } else {
+            self.candidate_stores
+                .read()
+                .map_err(|_| Error::Internal("candidate stores lock poisoned".into()))?
+                .get(group)
+                .ok_or_else(|| Error::NotFound(format!("group {group}")))?
+                .inner()
+        };
+        match store.script_health(id)?.status {
+            crate::script_store::ScriptHealthStatus::Missing => {
+                Err(Error::NotFound(format!("script {id}")))
+            }
+            crate::script_store::ScriptHealthStatus::Corrupted => {
+                Err(Error::Conflict(format!("script {id} corrupted")))
+            }
+            crate::script_store::ScriptHealthStatus::Ok => store.get_script_strict(id, None),
+        }
+    }
+
     /// 服务组内剧本列表（组目录全量，不按候选过滤）。
     pub fn list_group_scripts(&self, id: &str) -> Result<Vec<ScriptMeta>> {
+        if id == "default" {
+            return self.global_store.list_meta();
+        }
         self.candidate_stores
             .read()
             .map_err(|_| Error::Internal("candidate stores lock poisoned".into()))?

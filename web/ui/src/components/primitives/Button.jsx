@@ -6,9 +6,11 @@ export default function Button({
   type = 'button',
   className = '',
   title,
+  ...props
 }) {
   return (
     <button
+      {...props}
       type={type}
       className={`button button--${variant} ${className}`.trim()}
       onClick={onClick}

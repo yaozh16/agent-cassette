@@ -85,6 +85,7 @@ function CommandCard({ agent, command }) {
 
 export default function AgentRunGuide({
   groupId = 'default',
+  mode,
   screenplayId = '',
   initialModel = '',
   initialPrompt = '',
@@ -92,8 +93,7 @@ export default function AgentRunGuide({
   onError,
 }) {
   const [endpoint, setEndpoint] = useState('');
-  const [mode, setMode] = useState(screenplayId ? 'replay' : 'record');
-  const [session, setSession] = useState(screenplayId || 'demo-session');
+  const session = screenplayId;
   const [model, setModel] = useState(initialModel || 'agent-cassette');
   const [prompt, setPrompt] = useState(initialPrompt || '请检查当前项目并简要说明其结构。');
 
@@ -106,10 +106,6 @@ export default function AgentRunGuide({
   useEffect(() => {
     setModel(initialModel || 'agent-cassette');
   }, [groupId, initialModel]);
-
-  useEffect(() => {
-    if (screenplayId) setSession(screenplayId);
-  }, [screenplayId]);
 
   const apiBase = endpoint && (mode === 'replay' || session)
     ? endpointPath({ endpoint, groupId, mode, screenplayId: session })
@@ -126,46 +122,34 @@ export default function AgentRunGuide({
 
   return (
     <CollapsibleSection
-      title="连接当前端点"
-      eyebrow="Agent connection"
-      description="在运行 Agent Cassette 的主机上复制执行。命令只对当前进程生效，不会修改 Agent 配置文件。"
+      defaultOpen={true}
+      title="生成接入命令"
+      eyebrow="Agent 接入"
+      description="在 Agent Cassette 所在主机执行。"
       className="run-guide"
     >
       <div className="form-grid">
         <label className="filter-control">
-          模式
-          <select value={mode} onChange={(event) => setMode(event.target.value)}>
-            <option value="record">录制</option>
-            <option value="replay">回放</option>
-          </select>
-        </label>
-        {mode === 'record' && (
-          <label className="filter-control">
-            剧本 / session
-            <input value={session} onChange={(event) => setSession(event.target.value)} />
-          </label>
-        )}
-        <label className="filter-control">
-          model
+          模型
           <input value={model} onChange={(event) => setModel(event.target.value)} />
         </label>
       </div>
       <label className="filter-control command-card">
-        prompt
+        提示词
         <input
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
         />
       </label>
       <div className="run-guide__endpoint">
-        OpenAI-compatible base URL：<code>{apiBase || '正在发现核心服务…'}</code>
+        接入 URL：<code>{apiBase || '正在发现核心服务…'}</code>
       </div>
       {modeDisabled && (
         <InlineNotice tone="warning">
-          当前 Group 尚未启用 {mode} 模式，请先在下方启用并保存。
+          当前组尚未启用 {mode} 模式，请在运行配置中启用并保存。
         </InlineNotice>
       )}
-      {commands && (
+      {commands && !modeDisabled && (
         <>
           <CommandCard agent="xiaoo" command={commands.xiaoo} />
           <CommandCard agent="opencode" command={commands.opencode} />

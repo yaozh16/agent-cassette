@@ -7,27 +7,28 @@ use axum::Json;
 
 use crate::common::config::Config;
 use crate::common::contracts::hook::HookPlanDraft;
-use crate::common::contracts::profile::ToolSidecar;
 use crate::common::contracts::script::Script;
 use crate::common::helpers::error::Error;
-use crate::common::helpers::time::{Clock, SystemClock};
 use crate::config::AppConfig;
 use crate::control::group::CreateGroupRequest;
 use crate::control::runtime::policy::RuntimePolicy;
-use crate::profile::build_profile;
-use crate::proxy::governance::GovernanceConfig;
-use crate::recorder::actrail::capture_sidecar;
-use crate::replay::calibrate::{run_timing_calibration, CalibrationConfig};
 use crate::script_store::ScriptHealthStatus;
-use crate::upstream::UpstreamInput;
 
 use super::super::Gateway;
-use super::actrail::ActrailPreference;
+use super::resources::SIDECAR_TOOL;
 
 /// 配置 root schema（AppConfig::schema()）：web 按 `#/$defs/<Type>` 取子 schema 动态渲染。
-pub async fn get_schema() -> Response {
+pub async fn get_schema(State(gw): State<Arc<Gateway>>) -> Response {
     static SCHEMA: OnceLock<serde_json::Value> = OnceLock::new();
     let schema = SCHEMA.get_or_init(|| serde_json::Value::from(AppConfig::schema()));
+    // 每个服务实例从实际引擎补充启动值，不修改缓存的静态 schema。
+    let mut schema = schema.clone();
+    if let Some(engine) = gw.replay_engine() {
+        schema["$defs"]["RuntimePolicy"]["properties"]["matcher_select"]["x-startup-value"] =
+            serde_json::json!(engine.startup_selection());
+        schema["$defs"]["RuntimePolicy"]["properties"]["model"]["x-startup-value"] =
+            serde_json::json!(engine.startup_model());
+    }
     Json(schema).into_response()
 }
 
@@ -437,7 +438,9 @@ pub async fn put_group_modes(
 ) -> Response {
     match gw.groups().put_modes(&group, req.mode_enable.clone()) {
         Ok(()) => match gw.state().update(|s| {
-            if let Some(g) = s.groups.get_mut(&group) {
+            if group == "default" {
+                s.default_mode_enable = Some(req.mode_enable);
+            } else if let Some(g) = s.groups.get_mut(&group) {
                 g.mode_enable = req.mode_enable;
             }
         }) {
@@ -445,268 +448,5 @@ pub async fn put_group_modes(
             Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
         },
         Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
-    }
-}
-
-pub async fn get_governance(State(gw): State<Arc<Gateway>>) -> Response {
-    Json(gw.governance().config()).into_response()
-}
-
-pub async fn put_governance(
-    State(gw): State<Arc<Gateway>>,
-    Json(cfg): Json<GovernanceConfig>,
-) -> Response {
-    match gw.governance().update(cfg.clone()) {
-        Ok(()) => match gw.state().update(|s| s.governance = Some(cfg)) {
-            Ok(()) => StatusCode::NO_CONTENT.into_response(),
-            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-        },
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
-    }
-}
-
-pub async fn get_billing(State(gw): State<Arc<Gateway>>) -> Response {
-    Json(serde_json::json!({
-        "billed_tokens": gw.governance().billed_tokens(),
-        "config": gw.governance().config(),
-    }))
-    .into_response()
-}
-
-#[derive(serde::Deserialize)]
-pub struct TelemetryQuery {
-    #[serde(default)]
-    limit: Option<usize>,
-}
-
-pub async fn get_telemetry(
-    State(gw): State<Arc<Gateway>>,
-    Query(query): Query<TelemetryQuery>,
-) -> Response {
-    Json(
-        gw.telemetry_reader()
-            .recent_events(query.limit.unwrap_or(100)),
-    )
-    .into_response()
-}
-
-/// 运行一次自校准（FR-14），返回定时误差报告。
-pub async fn get_calibration() -> Response {
-    let report = run_timing_calibration(&CalibrationConfig {
-        samples: 50,
-        interval_ms: 1,
-    })
-    .await;
-    Json(report).into_response()
-}
-
-/// AcTrail 同步抓取偏好快照（runner 录放包装开关）。
-pub async fn get_actrail_preference(State(gw): State<Arc<Gateway>>) -> Response {
-    match gw.actrail().get() {
-        Ok(preference) => Json(preference).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-pub async fn get_vcr_policy(State(gw): State<Arc<Gateway>>) -> Response {
-    let Some(vcr) = gw.vcr() else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "vcr service not wired".to_string(),
-        )
-            .into_response();
-    };
-    match vcr.policy() {
-        Ok(policy) => Json(policy).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-/// VCR 运行时策略热更新：record run 前切 `mode=record, session=<tape_id>`，
-/// replay run 前切回 `mode=replay`（session 复用录制磁带名）。
-pub async fn put_vcr_policy(
-    State(gw): State<Arc<Gateway>>,
-    Json(policy): Json<crate::vcr::VcrPolicy>,
-) -> Response {
-    let Some(vcr) = gw.vcr() else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "vcr service not wired".to_string(),
-        )
-            .into_response();
-    };
-    match vcr.set_policy(policy) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
-    }
-}
-
-/// AcTrail 偏好热更新：前端录制界面开关，落盘 data/actrail-preference.json。
-pub async fn put_actrail_preference(
-    State(gw): State<Arc<Gateway>>,
-    Json(preference): Json<ActrailPreference>,
-) -> Response {
-    match gw.actrail().set(preference) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-const SIDECAR_TOOL: &str = "tool-profile";
-
-/// AcTrail 行为时间片归档：外部编排完成后 PUT 进磁带 sidecar。
-pub async fn put_tool_profile(
-    State(gw): State<Arc<Gateway>>,
-    Path(id): Path<String>,
-    Json(summary): Json<ToolSidecar>,
-) -> Response {
-    if gw.script_control().get_script_snapshot(&id).is_err() {
-        return (StatusCode::NOT_FOUND, format!("script {id} not found")).into_response();
-    }
-    let value = match serde_json::to_value(&summary) {
-        Ok(value) => value,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
-    match gw.script_control().put_sidecar(&id, SIDECAR_TOOL, &value) {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-/// 读取磁带的 AcTrail 行为 sidecar（缺失为 null）。
-pub async fn get_tool_profile(State(gw): State<Arc<Gateway>>, Path(id): Path<String>) -> Response {
-    let profile = gw
-        .script_control()
-        .get_sidecar(&id, SIDECAR_TOOL)
-        .ok()
-        .flatten();
-    Json(serde_json::json!({ "profile": profile })).into_response()
-}
-
-/// 会话负载画像：磁带 LLM 节点 + AcTrail sidecar 合并分析。
-pub async fn get_session_profile(
-    State(gw): State<Arc<Gateway>>,
-    Path(id): Path<String>,
-) -> Response {
-    let snapshot = match gw.script_control().get_script_snapshot(&id) {
-        Ok(snapshot) => snapshot,
-        Err(_) => return (StatusCode::NOT_FOUND, format!("script {id} not found")).into_response(),
-    };
-    let tool = gw
-        .script_control()
-        .get_sidecar(&id, SIDECAR_TOOL)
-        .ok()
-        .flatten()
-        .and_then(|value| serde_json::from_value::<ToolSidecar>(value).ok());
-    Json(build_profile(&snapshot.script, tool.as_ref())).into_response()
-}
-
-#[derive(serde::Deserialize)]
-pub struct ActrailCaptureRequest {
-    #[serde(default)]
-    pub trace_name: Option<String>,
-}
-
-/// 行为捕获：从 actrailweb 拉取 trace，转换为 sidecar 归档进磁带。
-pub async fn post_actrail_capture(
-    State(gw): State<Arc<Gateway>>,
-    Path(id): Path<String>,
-    Json(req): Json<ActrailCaptureRequest>,
-) -> Response {
-    let snapshot = match gw.script_control().get_script_snapshot(&id) {
-        Ok(snapshot) => snapshot,
-        Err(_) => return (StatusCode::NOT_FOUND, format!("script {id} not found")).into_response(),
-    };
-    let client = gw.actrail_capture();
-    if !client.configured() {
-        return (
-            StatusCode::PRECONDITION_FAILED,
-            "actrail capture not configured (recorder.actrail.capture.api_url empty)".to_string(),
-        )
-            .into_response();
-    }
-    let trace_name = req.trace_name.clone().unwrap_or_else(|| id.clone());
-    let sidecar = match capture_sidecar(
-        client,
-        "record",
-        &trace_name,
-        &snapshot.script,
-        SystemClock.now_us(),
-    )
-    .await
-    {
-        Ok(sidecar) => sidecar,
-        Err(Error::NotFound(message)) => return (StatusCode::NOT_FOUND, message).into_response(),
-        Err(e) => return (StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
-    };
-    let summary = serde_json::json!({
-        "mode": sidecar.mode,
-        "trace_id": sidecar.trace_id,
-        "trace_name": trace_name,
-        "sidecar": SIDECAR_TOOL,
-        "tool_spans": sidecar.tool_spans.len(),
-        "agent_spans": sidecar.agent_spans.len(),
-        "llm_spans": sidecar.llm_spans.len(),
-        "session_span_us": sidecar.session_span_us,
-    });
-    let value = match serde_json::to_value(&sidecar) {
-        Ok(value) => value,
-        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    };
-    match gw.script_control().put_sidecar(&id, SIDECAR_TOOL, &value) {
-        Ok(()) => Json(summary).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-pub async fn list_upstreams(State(gw): State<Arc<Gateway>>) -> Response {
-    match gw.account_control().list_upstreams().await {
-        Ok(upstreams) => Json(upstreams).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
-    }
-}
-
-pub async fn create_upstream(
-    State(gw): State<Arc<Gateway>>,
-    Json(input): Json<UpstreamInput>,
-) -> Response {
-    match gw.account_control().register_upstream(input).await {
-        Ok(upstream) => (StatusCode::CREATED, Json(upstream)).into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
-    }
-}
-
-pub async fn replace_upstream(
-    State(gw): State<Arc<Gateway>>,
-    Path(id): Path<String>,
-    Json(input): Json<UpstreamInput>,
-) -> Response {
-    match gw.account_control().replace_upstream(&id, input).await {
-        Ok(upstream) => Json(upstream).into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
-    }
-}
-
-pub async fn delete_upstream(State(gw): State<Arc<Gateway>>, Path(id): Path<String>) -> Response {
-    match gw.account_control().remove_upstream(&id).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
-    }
-}
-
-pub async fn set_default_upstream(
-    State(gw): State<Arc<Gateway>>,
-    Path(id): Path<String>,
-) -> Response {
-    match gw.account_control().set_default_upstream(&id).await {
-        Ok(upstream) => Json(upstream).into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
-    }
-}
-
-pub async fn test_upstream(State(gw): State<Arc<Gateway>>, Path(id): Path<String>) -> Response {
-    match gw.account_control().test_upstream(&id).await {
-        Ok(report) => Json(report).into_response(),
-        Err(error) => (StatusCode::BAD_GATEWAY, error.to_string()).into_response(),
     }
 }

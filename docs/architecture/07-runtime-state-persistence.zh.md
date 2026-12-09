@@ -6,11 +6,11 @@
 
 ## 1. 数据职责
 
-`ControlState` 保存默认组策略、服务组配置和治理配置。`UpstreamService` 独立保存连接、模型目录和凭据。
+`ControlState` 保存默认组策略与接入开关、服务组配置和治理配置。`UpstreamService` 独立保存连接、模型目录和凭据。
 
 | 数据 | 管理模块 | 存储 |
 |---|---|---|
-| 默认组策略、服务组、候选剧本集、治理配置 | `control/state` | `data/control-state.json` |
+| 默认组策略与接入开关、服务组、候选剧本集、治理配置 | `control/state` | `data/control-state.json` |
 | Upstream catalog 与托管凭据 | `upstream` | `data/upstreams.json`，Unix 权限 `0600` |
 | 剧本与节点 | `script_store` | `data/scripts/` |
 | 遥测事件 | `telemetry` | 配置指定的导出文件 |
@@ -27,6 +27,7 @@
 |---|---|---|
 | `format_version` | `u32` | 存储格式版本 |
 | `default_policy` | `Option<RuntimePolicy>` | 默认组的运行策略 |
+| `default_mode_enable` | `Option<ModeEnable>` | 默认组开放的接入方式 |
 | `groups` | `HashMap<String, ServiceGroupConfig>` | 服务组策略、启用模式和候选剧本集 |
 | `governance` | `Option<GovernanceConfig>` | 限流与计费配置 |
 
@@ -58,12 +59,12 @@ src/control/state/
 
 1. 读取静态配置并解析运行目录。
 2. 加载状态文件。文件不存在时返回空快照。JSON 损坏时备份为 `*.corrupt.<unix_ts>`，记录日志并返回空快照。其他读取错误向调用方返回。
-3. 快照为空时，从静态配置组装默认组策略、服务组和治理配置。状态文件不存在时写入种子快照。
-4. 根据快照恢复默认组策略、服务组和治理配置。
+3. 快照为空时，从静态配置组装默认组策略与接入开关、服务组和治理配置。状态文件不存在时写入种子快照。
+4. 根据快照恢复默认组策略与接入开关、服务组和治理配置。
 5. 加载独立的 Upstream catalog。catalog 不存在时，对静态 Provider 候选执行凭据解析、模型目录探测和默认模型校验，成功后注册。
 6. 将策略、存储、Upstream 和各数据面接口装配到网关。
 
-有效的运行快照决定控制面配置。静态配置提供空快照的启动种子。
+有效的运行快照决定控制面配置。静态配置提供空快照的启动种子；快照未包含默认组接入开关时，使用静态配置的 `gateway.router.mode_enable`。
 
 ## 5. 写入行为
 
@@ -72,6 +73,7 @@ src/control/state/
 | 修改默认组策略 | `default_policy` |
 | 创建、删除服务组 | `groups` |
 | 修改组策略 | `groups[id].policy` |
+| 修改默认组接入开关 | `default_mode_enable` |
 | 修改组启用模式 | `groups[id].mode_enable` |
 | 修改组候选剧本集 | `groups[id].scripts.candidates` |
 | 修改治理配置 | `governance` |

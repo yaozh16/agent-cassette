@@ -1,6 +1,6 @@
 // 挂载支持独立 URL 和浏览器历史记录的控制台。
 import React from 'react';
-import { BrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import './styles/tokens.css';
@@ -11,6 +11,6 @@ import './styles/responsive.css';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter><App /></BrowserRouter>
+    <RouterProvider router={createBrowserRouter([{ path: '*', element: <App /> }])} />
   </React.StrictMode>,
 );

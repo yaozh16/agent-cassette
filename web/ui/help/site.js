@@ -1,4 +1,4 @@
-// 将项目 Markdown 文档及其引用资源生成独立的静态帮助站点。
+// 将项目 Markdown 文档及其引用资源生成工作区使用的静态帮助内容。
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,7 @@ const home = 'docs/manual/README.md';
 const escape = (text) => String(text).replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[char]));
-const outputPath = (file) => `help/${file.replace(/\.md$/i, '.html')}`;
+const outputPath = (file) => `help-content/${file.replace(/\.md$/i, '.json')}`;
 
 export class HelpSite {
   constructor() {
@@ -26,12 +26,11 @@ export class HelpSite {
       if (/\.md$/i.test(file)) {
         const html = await this.render(source.toString(), file);
         this.files.set(outputPath(file), html);
-        if (file === home) this.files.set('help/index.html', html);
+        if (file === home) this.files.set('help-content/index.json', html);
       } else {
         this.files.set(outputPath(file), source);
       }
     }
-    this.files.set('help/style.css', await readFile(new URL('./style.css', import.meta.url)));
     return this.files;
   }
 
@@ -42,7 +41,8 @@ export class HelpSite {
     const info = await stat(path.join(root, target));
     if (info.isDirectory()) target = path.posix.join(target, 'README.md');
     this.pending.add(target);
-    return `/${outputPath(target).split('/').map(encodeURIComponent).join('/')}${suffix}`;
+    const destination = /\.md$/i.test(target) ? `help/${target.replace(/\.md$/i, '.html')}` : outputPath(target);
+    return `/${destination.split('/').map(encodeURIComponent).join('/')}${suffix}`;
   }
 
   tableOfContents(headings) {
@@ -86,11 +86,6 @@ export class HelpSite {
     }
     const title = headings[0]?.title || '使用帮助';
     const toc = this.tableOfContents(headings);
-    return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escape(title)} · Agent Cassette</title><link rel="stylesheet" href="/help/style.css"></head>
-<body><header><a href="/help/">Agent Cassette · 使用帮助</a><a href="/overview">返回控制台</a></header>
-<div class="layout"><aside><nav aria-label="帮助导航"><a href="/help/">使用手册首页</a>${toc}</nav></aside>
-<main>${body}</main></div></body></html>`;
+    return JSON.stringify({ title, body, toc });
   }
 }

@@ -160,9 +160,29 @@ async fn serve(cli: &Cli, readiness_pid_file: Option<&std::path::Path>) -> Resul
         .fallback_service(ServeDir::new(&cli.dist))
         .with_state(state);
 
-    // 仅页面路由返回应用入口。帮助和其他资源仍由 ServeDir 独立托管。
+    // 仅页面路由返回应用入口。生成的帮助内容和其他资源仍由 ServeDir 托管。
     for route in [
+        "/help",
+        "/help/",
+        "/help/{*path}",
         "/overview",
+        "/groups",
+        "/groups/{group}",
+        "/groups/{group}/overview",
+        "/groups/{group}/config",
+        "/groups/{group}/scripts",
+        "/groups/{group}/observe",
+        "/groups/{group}/record",
+        "/groups/{group}/replay",
+        "/groups/{group}/scripts/{id}",
+        "/observe",
+        "/observe/sessions/{session}",
+        "/settings",
+        "/settings/governance",
+        "/settings/usage",
+        "/settings/capture",
+        "/settings/diagnostics",
+        "/upstreams/{id}",
         "/upstreams",
         "/scripts",
         "/scripts/{id}",

@@ -21,7 +21,7 @@ src/
 │   ├── contracts/            # 工具请求、响应流与真实执行端口
 │   ├── protocol/             # E2B 请求转发与 Connect 事件流
 │   │   └── resource/         # 各实例的 PID、文件监听器 ID 与协议字段绑定
-│   ├── trace/                # 调用内容、分段时序与完整性
+│   ├── trace/                # 调用内容、分段时序与完整性；控制面保留目录查询接口
 │   ├── record/               # 在真实响应流上记录事件
 │   ├── replay/               # 实例内匹配与响应定时
 │   ├── driver/               # 主动调度、取消与结果统计
@@ -30,7 +30,7 @@ src/
 │   ├── mod.rs                # ServerBootstrap 导出
 │   ├── server.rs             # 服务启动生命周期与控制面装配
 │   ├── recording.rs          # 剧本仓库、Recorder 与更新 sink 装配
-│   ├── policy_state.rs       # 运行策略种子与持久状态装载
+│   ├── policy_state.rs       # 默认组策略与接入开关的启动种子、持久状态装载
 │   ├── routing.rs            # Upstream、Proxy、Replay 与 GroupRouter 接线
 │   └── forward_backend.rs    # Proxy 到 Gateway LlmBackend 端口适配
 ├── common/                   # 共享基础层（契约/工具/打点传输）
@@ -115,7 +115,13 @@ src/
 │   ├── control/              # 控制面 REST API
 │   │   ├── mod.rs            # ControlApi trait, ControlApiFactory
 │   │   ├── config.rs         # ControlConfig
-│   │   └── api.rs            # 控制面 REST API（策略下发 / 服务组管理）
+│   │   ├── api.rs            # 策略、服务组与剧本 HTTP 入口
+│   │   ├── observation.rs    # 会话聚合、事件筛选与组内副本查询
+│   │   ├── settings.rs       # 治理、采集、校准与 VCR 设置
+│   │   └── resources/        # 共享资源 HTTP 入口
+│   │       ├── mod.rs        # 声明和导出
+│   │       ├── profile.rs    # 资产画像与行为 sidecar
+│   │       └── upstreams.rs  # 上游连接管理
 │   └── telemetry/            # 接入打点
 │       ├── mod.rs            # EdgeTelemetry trait
 │       ├── config.rs         # EdgeTelemetryConfig
@@ -201,9 +207,9 @@ src/
 │       └── emitter.rs        # 打点发射（复用 common 传输）
 ├── replay/                   # 回放引擎
 │   ├── mod.rs                # ReplayEngine 导出
-│   ├── engine/               # 回放编排与按需缓存刷新
+│   ├── engine/               # 回放编排、启动选择策略查询与按需缓存刷新
 │   │   ├── mod.rs            # 引擎接口导出
-│   │   ├── instance.rs       # 装配、索引缓存与 last_update 通知
+│   │   ├── instance.rs       # 装配、启动容量参数、索引缓存与 last_update 通知
 │   │   ├── locked.rs         # 锁带会话和链内匹配
 │   │   ├── dispatch.rs       # 匹配、Hook、整形与探针编排
 │   │   └── stream.rs         # 响应帧、流构造与计数
@@ -391,7 +397,7 @@ web/
 - `control/group` → `gateway`（下发组策略与候选集）
 - `control/account` → `proxy`（下发账号池与治理策略）
 - `upstream` → Provider 模型目录（注册/修改/测试时真实探测）；凭据与 catalog 由自身 storage 私有持久化
-- `control/state` → `control/group` / `control/runtime` / `proxy/governance`（复用配置契约类型，持久化运行期配置快照）
+- `control/state` → `control/group` / `control/runtime` / `gateway/router` / `proxy/governance`（复用配置契约类型，持久化运行期配置快照）
 - `proxy` → `replay`（实现 `ProbeClient` 探针端口；运行时调用方向为 replay → proxy，依赖倒置）
 - `replay` → `proxy`（剧本缺失回退端口：复用 `gateway::router::LlmBackend`，组合根注入 `ForwardBackend`；依赖倒置，replay 不感知 proxy 实现）
 - 各模块 → `common/telemetry`（复用打点传输）→ `telemetry`（汇聚导出）

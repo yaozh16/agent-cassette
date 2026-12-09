@@ -13,7 +13,7 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
     - `site.js`
       - 从使用手册生成 HTML，转换本地链接、标题锚点并收集引用资源
     - `style.css`
-      - 独立帮助页面的排版与响应式样式
+      - 工作区帮助正文与目录的隔离样式，区分标题层级、正文和可点击链接
   - `src/`
     - `main.jsx`
       - React 挂载入口
@@ -29,22 +29,46 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
     - `schema.js`
       - schema 解析与字段名称格式化
     - `pages/`
+      - `help/Help.jsx`：在工作区同步读取构建生成的文档、显示路径导航、处理内部链接与章节锚点
       - `Overview.jsx`
-        - 服务组总览与组策略编排
+        - 服务组目录与 URL 定位的任务工作区，协调配置与候选范围保存
       - `Upstreams.jsx`
         - Upstream 目录和编辑流程
       - `Scripts.jsx`
         - 剧本目录与详情流程
       - `Profile.jsx`
-        - 从 URL session 加载磁带画像，支持会话切换历史
-      - `Telemetry.jsx`
-        - 遥测筛选、轨迹和校准流程
+        - 从 URL session 加载磁带画像，支持会话切换历史；按视图分离统计画像与行为时间线
+      - `groups/`
+        - `Connection.jsx`：录制与回放的准备、就地开放接入、命令和结果入口
+        - `Candidates.jsx`：回放页内的候选剧本选择与保存
+        - `Tabs.jsx`：带图标的服务组顶部页签，录制、回放、剧本集、观测与配置直接切换
+        - `Timing.jsx`：响应时序的录制、固定延迟、容量模型互斥分支与生效参数
+        - `Policy.jsx`：运行策略的任务分区；默认接入方式仅在 default 组编辑
+        - `Script.jsx`：组内实际副本只读视图
+      - `observation/`
+        - `Overview.jsx`：全局及组内会话目录
+        - `Events.jsx`：URL 筛选的事件列表
+        - `Session.jsx`：会话与关联资产画像
+      - `scripts/UseScript.jsx`：选择目标组并设置回放候选或录制目标
+      - `scripts/Catalog.jsx`：剧本目录的主次信息、模型来源和行内操作
+      - `settings/Settings.jsx`：统一系统设置页签及全局用量、采集与诊断
       - `Governance.jsx`
         - 治理策略与计费指标
+      - `tools/`
+        - `Connections.jsx`：MCP 会话上游绑定与 E2B 接入配置说明
+        - `Catalog.jsx`：请求工具目录并区分未支持、空目录、列表和请求失败
+        - `Library.jsx`：MCP 录制数据、E2B 轨迹查询与回放会话
+        - `Resources.jsx`：以 URL 保存 LLM 与工具分类
     - `components/`
+      - `navigation/`
+        - `PageTabs.jsx`：统一页面与页内页签、图标和窄屏选中项定位
+        - `useDisclosureScroll.js`：折叠时保持滚动位置，仅在页尾不足时保留必要滚动空间
+        - `Icon.jsx`：主导航与服务组页签共用的线性图标
+        - `Resource.jsx`：取消过期请求和重试
+        - `Unsaved.jsx`：未保存修改的离开保护
       - `layout/`
         - `AppShell.jsx`
-          - 品牌区、主导航、工作区和移动端导航
+          - 品牌区、分组主导航、工作区和支持 Escape 关闭的移动端折叠菜单
       - `script_mapping/`
         - `ScriptMappingExplorer.jsx`
           - 组合映射浏览器并持有唯一选中状态
@@ -58,13 +82,18 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
           - 响应指标、Chunk 流与 Tool Call 展示
         - `entryIdentity.js`
           - 从 `match_key` 生成稳定 Entry 标识并检测冲突
+      - `forms/`
+        - `Help.jsx`：支持悬停、点击和键盘的就地说明
+        - `Switch.jsx`：启用开关
+        - `RadioGroup.jsx`：统一单选列表、选项说明与长列表搜索
+        - `labels.js`：配置字段、选项与解释的中文展示；候选选择直接显示实际生效策略
       - `primitives/`
         - `CollapsibleSection.jsx`
           - 统一的功能区标题、默认折叠状态与内容边界
         - `Button.jsx`
           - 按钮语义与视觉变体
         - `Panel.jsx`
-          - 标准内容面板
+          - 标准内容面板与可点击的页面标题路径
         - `FormField.jsx`
           - 标签、说明和控件布局
         - `DataTable.jsx`
@@ -78,14 +107,14 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
       - `HookPlanEditor.jsx`
         - Hook 完整计划编辑与发布流程
       - `SchemaForm.jsx`
-        - schema 驱动的递归表单
+        - schema 驱动的递归表单；单字段对象省略外层标题，策略枚举使用中文单选
     - `styles/`
       - `tokens.css`
-        - 主题颜色、字体、间距、圆角、阴影和动画令牌
+        - 白色与浅灰表面、灰阶文字、蓝色主操作、4px 圆角和 0.33s 动画令牌
       - `base.css`
-        - reset、排版和原生表单基线
+        - reset、400–500 字重排版、默认无下划线的灰阶链接及悬停反馈、统一原生按钮表单和键盘焦点基线
       - `components.css`
-        - 壳层与共享控件样式
+        - 留白侧栏、无阴影面板、指标、表格与共享控件样式
       - `pages.css`
         - 领域页面、剧本节点和遥测布局样式
       - `responsive.css`
@@ -131,10 +160,20 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
 
 ## 静态帮助
 
-帮助正文统一维护在 `docs/manual/`。`cargo build --release -p agent-cassette-web` 通过 `web/build.rs` 调用本地 `npm run build`，将首页和引用的 Markdown 文档转换为 HTML，连同引用资源输出到 `web/dist/help/`，同时生成控制台资源。Cargo 监听文档、引用资源、前端源码和构建配置的变化。构建需要本地已安装 Node.js、npm 和前端依赖，不自动安装依赖。开发服务通过同一生成器提供 `/help/`。
+帮助正文统一维护在 `docs/manual/`。`cargo build --release -p agent-cassette-web` 通过 `web/build.rs` 调用本地 `npm run build`，将首页和引用的 Markdown 文档转换为含标题、HTML 正文与章节目录的 JSON，连同引用资源输出到 `web/dist/help-content/`，同时生成控制台资源。Cargo 监听文档、引用资源、前端源码和构建配置的变化。构建需要本地已安装 Node.js、npm 和前端依赖，不自动安装依赖。开发服务通过同一生成器提供 `/help-content/`。
 
-控制台侧栏通过普通链接打开 `/help/`。帮助页面包含返回控制台、使用手册首页和本页目录链接。本页目录按二至六级标题生成嵌套列表，子章节挂在最近的上级标题下，桌面和移动端均保留层级缩进。Web BFF 使用现有静态文件服务托管帮助，无需核心 API、浏览器 Markdown 解析或外部 CDN。
+控制台侧栏通过应用路由打开 `/help/`，帮助正文承载在右侧工作区，保留主导航与选中状态，不生成独立页面外壳或返回控制台入口。`/help/*` 页面路由由 BFF 返回应用入口，文档资源由 `/help-content/*` 静态托管。文档中的内部链接通过应用路由切换，章节锚点、刷新和浏览器历史保持可用。
+
+本页目录按二至六级标题生成嵌套列表，桌面显示在正文旁，窄屏置于正文上方并限制高度。帮助样式仅作用于文档容器，不覆盖应用导航、按钮与全局排版。生成内容无需核心 API、浏览器 Markdown 解析或外部 CDN。
 
 ## 页面地址
 
-`/` 跳转到 `/overview`。控制台页面使用 `/overview`、`/upstreams`、`/scripts`、`/scripts/:id`、`/profile?session=<id>`、`/telemetry` 和 `/governance`。浏览器历史记录保存页面切换，刷新和直接访问由 Web BFF 返回应用入口。未知地址和缺失的静态资源返回 404。帮助文档使用 `/help/` 下的独立 HTML 地址。
+页面地址与作用域见 [页面与控件布局](01-controls-layout.zh.md)。React Router 管理对象地址、筛选和浏览器历史。BFF 显式注册页面路由，直接访问详情时返回应用入口。缺失静态资源及未知地址返回 404。
+
+## 查询接口
+
+`src/gateway/control/observation.rs` 提供会话目录、近期事件筛选和组内副本详情。通过组管理与遥测读取接口获取数据，不直接访问仓库目录。`resources/` 承载画像、sidecar 和上游入口，`settings.rs` 承载全局设置。
+
+`web/ui/e2e/` 使用真实核心进程、真实 BFF 和独立操作目录。Playwright 执行浏览器工作流程及 API 隔离回归，不替换网络响应。
+
+帮助页面通过 Vite 虚拟模块读取构建生成的文档集合，切页同步更新正文、路径和目录，不发起逐页请求或显示加载占位。开发服务在 Markdown 变更时使文档模块失效并刷新页面。

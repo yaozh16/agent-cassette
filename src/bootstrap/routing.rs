@@ -79,7 +79,13 @@ impl RoutingRuntime {
             id: "default".to_string(),
             policy: policy_state.policy.clone(),
             replay,
-            enabled_modes: RwLock::new(config.gateway.router.mode_enable.clone()),
+            enabled_modes: RwLock::new(
+                policy_state
+                    .snapshot
+                    .default_mode_enable
+                    .clone()
+                    .unwrap_or_else(|| config.gateway.router.mode_enable.clone()),
+            ),
             mixed: std::sync::OnceLock::new(),
         });
         let router = Arc::new(GroupRouter::new(default_group, forward.clone()));

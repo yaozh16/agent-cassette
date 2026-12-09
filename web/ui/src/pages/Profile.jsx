@@ -18,7 +18,7 @@ const fmtMs = (ms) => {
 const pct = (share) => (share == null ? '-' : `${(share * 100).toFixed(1)}%`);
 
 // 工具种类配色：稳定哈希到固定色环（同类同色）。
-const TYPE_COLORS = ['#4a6fa5', '#7d5ba5', '#c2873b', '#3f8f6f', '#a54a6f', '#5a8fb5', '#8a7f4a', '#6f6fa5'];
+const TYPE_COLORS = ['var(--color-chart-dark)', 'var(--color-chart-medium)', 'var(--color-chart-light)', 'var(--color-chart-rest)'];
 const hashString = (s) => {
   let h = 0;
   for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -26,12 +26,12 @@ const hashString = (s) => {
 };
 const typeColor = (t) => TYPE_COLORS[hashString(t || 'other') % TYPE_COLORS.length];
 
-// —— 会话时间线（三泳道三色）：绿=agent 工作 / 蓝=tool 执行 / 红=LLM 生成 ——
+// 会话时间线用带标签的三泳道展示 agent、tool 与 LLM。
 // Agent 泳道只画工作时间，空白即阻塞等待（等 LLM / 等工具子进程）；
-// 真实单线程 agent 下绿条与蓝/红条严格交替，重叠即数据异常的显形。
+// 单线程 agent 的工作区间与 tool、LLM 区间交替，重叠通过位置直接呈现。
 function Swimlane({ timeline, label }) {
   if (!timeline || !timeline.session_span_us) {
-    return <p className="small">{label}：无时间线数据（AcTrail 摘要缺失）</p>;
+    return <p className="small">{label}：暂无时间线数据</p>;
   }
   const span = timeline.session_span_us / 1000; // ms
   const relPct = (us) => Math.min(100, (us / 1000 / span) * 100);
@@ -54,7 +54,7 @@ function Swimlane({ timeline, label }) {
           </div>
         </div>
         <div className="pf-lane pf-lane--tool">
-          <span className="pf-lane__tag">Tool</span>
+          <span className="pf-lane__tag">工具</span>
           <div className="pf-lane__track">
             {timeline.tool_spans?.map((s, i) => (
               <span
@@ -166,12 +166,11 @@ function QuantileTable({ rows }) {
 const usToMsQuantiles = (q) =>
   q ? { ...q, p50: q.p50 / 1000, p90: q.p90 / 1000, p99: q.p99 / 1000, max: q.max / 1000 } : null;
 
-export default function Profile({ sessionId, onSessionId, onError }) {
+export default function Profile({ sessionId, onSessionId, onError, embedded = false, view = 'profile' }) {
   const [input, setInput] = useState(sessionId || '');
   const [profile, setProfile] = useState(null);
   const [loadedId, setLoadedId] = useState('');
   const [loading, setLoading] = useState(false);
-  const [captureMode, setCaptureMode] = useState('record');
   const [traceName, setTraceName] = useState('');
   const [capturing, setCapturing] = useState(false);
   const [captureMsg, setCaptureMsg] = useState('');
@@ -211,7 +210,7 @@ export default function Profile({ sessionId, onSessionId, onError }) {
     setCapturing(true);
     setCaptureMsg('');
     try {
-      const body = { mode: captureMode };
+      const body = {};
       if (traceName.trim()) body.trace_name = traceName.trim();
       const summary = await api(`/internal/scripts/${encodeURIComponent(loadedId)}/actrail-capture`, {
         method: 'POST',
@@ -226,6 +225,8 @@ export default function Profile({ sessionId, onSessionId, onError }) {
     }
   };
 
+  const showProfile = !embedded || view === 'profile';
+  const showBehavior = !embedded || view === 'behavior';
   const llm = profile?.llm;
   const tool = profile?.tool;
   const session = profile?.session;
@@ -246,13 +247,12 @@ export default function Profile({ sessionId, onSessionId, onError }) {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Load profile"
+      {!embedded && <PageHeader
+        eyebrow="负载画像"
         title="磁带负载画像"
-        description="agent / toolcall / LLM 三泳道执行时间线与 tool 种类、时长分析；AcTrail 行为摘要随录制捕获进磁带。"
-      />
-      <Panel title="会话选择与行为捕获" description="输入剧本 / session id 加载画像；录制后可从 actrailweb 直接捕获行为轨迹归档进磁带。">
-        <div className="action-group">
+      />}
+      {showBehavior && <Panel title="录制行为捕获">
+        {!embedded && <div className="action-group">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -263,18 +263,14 @@ export default function Profile({ sessionId, onSessionId, onError }) {
           <Button onClick={selectSession} disabled={loading || !input.trim()} variant="primary">
             {loading ? '加载中…' : '加载画像'}
           </Button>
-        </div>
+        </div>}
         {loadedId && (
           <>
             <div className="action-group">
-              <select value={captureMode} onChange={(e) => setCaptureMode(e.target.value)} className="input-sm">
-                <option value="record">record</option>
-                <option value="replay">replay</option>
-              </select>
               <input
                 value={traceName}
                 onChange={(e) => setTraceName(e.target.value)}
-                placeholder="trace 名（默认 session id；replay 加 -replay）"
+                placeholder="录制 trace 名（默认资产 ID）"
                 className="input-md"
               />
               <Button onClick={capture} disabled={capturing}>
@@ -284,11 +280,12 @@ export default function Profile({ sessionId, onSessionId, onError }) {
             {captureMsg && <p className="small">{captureMsg}</p>}
           </>
         )}
-        {!profile && <p className="small">未加载会话。录制时开启 AcTrail 同步抓取，捕获后即可获得 agent 行为泳道。</p>}
-      </Panel>
+        {!profile && <p className="small">暂无行为轨迹。</p>}
+      </Panel>}
 
       {profile && (
         <>
+          {showProfile && <>
           <div className="metric-grid">
             <MetricCard label="LLM 轮次" value={llm?.totals?.rounds ?? '-'} />
             <MetricCard label="输出 tokens" value={llm?.totals?.output_tokens ?? '-'} />
@@ -306,26 +303,29 @@ export default function Profile({ sessionId, onSessionId, onError }) {
           </div>
 
           {profile.attribution && (
-            <Panel title="时间归属" description="会话跨度拆解：LLM 生成 / tool 执行 / agent 侧处理 / 未覆盖。">
+            <Panel title="时间归属">
               <AttributionBar attribution={profile.attribution} />
             </Panel>
           )}
 
-          <Panel title="执行时间线（三泳道）" description="绿=agent 工作（空白即阻塞等待）/ 蓝=tool 执行 / 红=LLM 生成。">
-            {!profile.timeline && <InlineNotice tone="warning">该磁带无时间线数据（无 AcTrail 摘要且节点缺到达时刻），时间线不可用。</InlineNotice>}
-            {profile.timeline && <Swimlane timeline={profile.timeline} label="录制" />}
-          </Panel>
+          </>}
 
-          <Panel title="Tool 种类分析" description="exec→exit 时间片按工具种类聚合：次数 / 总时长 / 占比 / 均值。">
-            {!tool && <InlineNotice tone="warning">该磁带无 AcTrail 摘要，tool 维度不可用。</InlineNotice>}
+          {showBehavior && <Panel title="执行时间线（三泳道）" description="空白表示等待时间。">
+            {!profile.timeline && <InlineNotice tone="warning">暂无时间线数据。</InlineNotice>}
+            {profile.timeline && <Swimlane timeline={profile.timeline} label="录制" />}
+          </Panel>}
+
+          {showProfile && <>
+          <Panel title="工具种类分析">
+            {!tool && <InlineNotice tone="warning">暂无工具调用数据。</InlineNotice>}
             {tool && <TypeMix byType={tool.by_type} />}
           </Panel>
 
-          <Panel title="LLM 逐轮明细" description="轮次 = 磁带节点（按匹配键去重后），非原始请求次数；到达时刻缺失（旧磁带）显示 '-'。">
+          <Panel title="LLM 逐轮明细" description="按匹配条件合并相同请求。">
             <DataTable>
               <thead>
                 <tr>
-                  <th>#</th><th>model</th><th>到达时刻</th><th>TTFT</th><th>TPOT</th>
+                  <th>#</th><th>模型</th><th>到达时刻</th><th>TTFT</th><th>TPOT</th>
                   <th>总耗时</th><th>prompt/cached/output</th><th>chunks</th><th>finish</th>
                 </tr>
               </thead>
@@ -348,8 +348,11 @@ export default function Profile({ sessionId, onSessionId, onError }) {
             </DataTable>
           </Panel>
 
-          <Panel title="Tool call 逐轮明细" description="AcTrail exec→exit 时间片；R0 为首轮 LLM 前的启动段（agent 拉起 + MCP 初始化）。">
-            {!tool && <InlineNotice tone="warning">该磁带无 AcTrail 摘要，tool 维度不可用。</InlineNotice>}
+          </>}
+
+          {showBehavior && <>
+          <Panel title="工具调用逐轮明细" description="R0 为首轮 LLM 请求前的启动阶段。">
+            {!tool && <InlineNotice tone="warning">暂无工具调用数据。</InlineNotice>}
             {tool && (
               <>
                 <DataTable>
@@ -378,7 +381,7 @@ export default function Profile({ sessionId, onSessionId, onError }) {
             )}
           </Panel>
 
-          <Panel title="节奏时间线" description={t0 ? `事件按到达时刻合并排序（时间零点 ${new Date(t0 / 1000).toLocaleTimeString()}），间隔为与前一事件的到达间隔。` : '事件按到达时刻合并排序。'}>
+          <Panel title="节奏时间线" description={t0 ? `起始时间 ${new Date(t0 / 1000).toLocaleTimeString()}` : undefined}>
             <DataTable>
               <thead>
                 <tr><th>类型</th><th>事件</th><th>相对起点</th><th>耗时</th><th>间隔</th></tr>
@@ -398,7 +401,9 @@ export default function Profile({ sessionId, onSessionId, onError }) {
             </DataTable>
           </Panel>
 
-          <Panel title="分位数汇总" description="LLM / tool 各指标分布（到达时刻缺失的样本不参与统计）。">
+          </>}
+
+          {showProfile && <Panel title="分位数汇总" description="不含缺少到达时间的记录。">
             <QuantileTable
               rows={[
                 ['LLM ttft_ms', llm?.quantiles?.ttft_ms, 'ms'],
@@ -407,7 +412,7 @@ export default function Profile({ sessionId, onSessionId, onError }) {
                 ['LLM inter_arrival_ms', usToMsQuantiles(llm?.quantiles?.inter_arrival_us), 'ms'],
               ]}
             />
-          </Panel>
+          </Panel>}
         </>
       )}
     </>

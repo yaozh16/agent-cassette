@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import CollapsibleSection from '../primitives/CollapsibleSection';
 import { InlineNotice } from '../primitives/Status';
 import MappingInspector from './MappingInspector';
@@ -7,24 +8,16 @@ import { makeEntryRecords } from './entryIdentity';
 
 export default function ScriptMappingExplorer({ nodes = [] }) {
   const { records, duplicateCount } = useMemo(() => makeEntryRecords(nodes), [nodes]);
-  const [selectedKey, setSelectedKey] = useState(records[0]?.entryKey || null);
-
-  useEffect(() => {
-    if (!records.length) {
-      setSelectedKey(null);
-      return;
-    }
-    if (!records.some((record) => record.entryKey === selectedKey)) {
-      setSelectedKey(records[0].entryKey);
-    }
-  }, [records, selectedKey]);
+  const [search,setSearch] = useSearchParams();
+  const selectedKey = records.some(row=>row.entryKey===search.get('entry')) ? search.get('entry') : records[0]?.entryKey;
+  const setSelectedKey = key => {const next=new URLSearchParams(search);next.set('entry',key);setSearch(next,{replace:true});};
 
   if (!records.length) {
     return (
       <CollapsibleSection
+        defaultOpen={true}
         title="请求映射浏览器"
-        eyebrow="Recorded mappings"
-        description="每个 Entry 独立表达一条请求条件到响应与可选 Hook 的映射。"
+        eyebrow="请求映射"
         className="mapping-explorer mapping-explorer--empty"
         contentClassName="mapping-explorer__content"
       >
@@ -39,9 +32,9 @@ export default function ScriptMappingExplorer({ nodes = [] }) {
 
   return (
     <CollapsibleSection
+        defaultOpen={true}
       title="请求映射浏览器"
-      eyebrow="Recorded mappings"
-      description="每个 Entry 独立表达一条请求条件到响应与可选 Hook 的映射。"
+      eyebrow="请求映射"
       className="mapping-explorer"
       contentClassName="mapping-explorer__content"
     >

@@ -1,8 +1,7 @@
 //! 将匹配结果交给 Hook、整形、故障注入和探针执行。
 use super::instance::ReplayEngine;
 use super::stream::{
-    build_replay_stream, cfg_model_from_policy, model_config_from_policy, seed_for, trim_body,
-    CountedStream,
+    build_replay_stream, model_config_from_policy, seed_for, trim_body, CountedStream,
 };
 use crate::common::contracts::protocol::SseEvent;
 use crate::common::contracts::request::NormalizedRequest;
@@ -15,7 +14,7 @@ use crate::replay::probe::{
     build_sync_stream, spawn_probe_measurement, ProbeMode, ProbeOnError, ProbePlan,
 };
 use crate::replay::rng::SeededRng;
-use crate::replay::shaping::{create_shaper, LatencyShaper, ResponsePlan, ShapeContext};
+use crate::replay::shaping::{create_shaper, ResponsePlan, ShapeContext};
 use async_trait::async_trait;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -200,18 +199,10 @@ impl ReplayEngine {
             },
             model: match &policy.model {
                 Some(mp) => model_config_from_policy(mp),
-                None => cfg_model_from_policy(),
+                None => self.model_config.clone(),
             },
         };
-        let shaper: Arc<dyn LatencyShaper> = if policy.shaping.mode == "model" {
-            if policy.model.is_some() {
-                create_shaper(&shape_cfg)
-            } else {
-                Arc::clone(&self.model_shaper)
-            }
-        } else {
-            create_shaper(&shape_cfg)
-        };
+        let shaper = create_shaper(&shape_cfg);
         let fault_cfg = crate::replay::fault::config::FaultConfig {
             enabled: policy.fault.enabled,
             heavy_tail_ms: policy.fault.heavy_tail_ms,

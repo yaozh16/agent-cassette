@@ -287,3 +287,11 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 | recorder | `script_produced` | `script_id` / `version` |
 
 按 `request_id` 关联即可还原一次请求的完整轨迹（匹配、逐 chunk 延迟、断流、录制产物），分析示例见 [观测指南](guides/observability.zh.md)。
+
+## 会话与组内副本查询
+
+`GET /internal/sessions` 按 session ID 合并持久资产的 `source_session` 与近期事件。支持 `group`、`q`、`offset`、`limit`。响应含 `items`、`total`、`window`。条目含 `session_id`、`assets`、`recent_groups`、`recent_event_count`、`first_event_us`、`last_event_us`。组筛选只依据近期事件关联。
+
+`GET /internal/groups/{group}/scripts/{id}` 读取组内实际副本，不受回放候选范围过滤。不存在返回 404，损坏返回 409。默认组读取全局仓库。
+
+`GET /internal/telemetry` 支持 `group`、`session`、`request`、`kind`、`from_us`、`to_us`、`limit`。先筛选当前进程近期事件窗口，再按数量截取。返回事件数组，时间参数使用微秒。

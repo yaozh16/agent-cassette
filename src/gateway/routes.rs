@@ -70,6 +70,11 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
         )
         .route("/internal/billing", get(control::get_billing))
         .route("/internal/telemetry", get(control::get_telemetry))
+        .route("/internal/sessions", get(control::get_sessions))
+        .route(
+            "/internal/groups/{group}/scripts/{id}",
+            get(control::get_group_script_detail),
+        )
         .route("/internal/calibration", get(control::get_calibration))
         .route(
             "/internal/vcr/policy",
@@ -133,6 +138,7 @@ pub(super) fn build(gateway: Arc<Gateway>) -> Router {
             "/internal/replay/sessions/{tape_id}/{instance_id}",
             delete(control::delete_replay_session),
         )
+        .route("/internal/mcp/sessions", get(control::get_mcp_catalog))
         .route(
             "/internal/mcp/sessions/{session}/frames",
             post(control::post_mcp_frames),

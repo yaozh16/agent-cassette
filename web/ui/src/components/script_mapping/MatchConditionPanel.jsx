@@ -1,3 +1,5 @@
+// 匹配值直接展示，匹配语义通过就地帮助查看。
+import Help from '../forms/Help';
 import { matchTypeInfo, matchValueText } from './entryIdentity';
 
 const explanationOf = (matchKey) => {
@@ -19,12 +21,11 @@ export default function MatchConditionPanel({ matchKey }) {
     <section className="mapping-section" aria-labelledby="match-condition-title">
       <div className="mapping-section__header">
         <div>
-          <div className="mapping-section__eyebrow">Request</div>
+          <div className="mapping-section__eyebrow">请求</div>
           <h4 id="match-condition-title">匹配条件</h4>
         </div>
-        <span className={`match-type-label match-type-label--${type.tone}`}>{type.label}</span>
+        <span className="form-field__heading"><span className={`match-type-label match-type-label--${type.tone}`}>{type.label}</span><Help label="匹配条件">{explanationOf(matchKey)}</Help></span>
       </div>
-      <p className="match-explanation">{explanationOf(matchKey)}</p>
       <pre className="match-condition-value">{matchValueText(matchKey)}</pre>
     </section>
   );

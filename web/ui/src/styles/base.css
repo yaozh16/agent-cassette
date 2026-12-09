@@ -1,3 +1,4 @@
+/* 全局排版、表单与可见键盘焦点。 */
 * { box-sizing: border-box; }
 html { min-width: 320px; background: var(--color-canvas); }
 body { margin: 0; min-width: 320px; min-height: 100vh; color: var(--color-text); background: var(--color-canvas); font-family: var(--font-ui); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
@@ -5,15 +6,32 @@ button, input, select, textarea { font: inherit; }
 button, select, input[type="checkbox"] { cursor: pointer; }
 button:disabled, input:disabled, select:disabled, textarea:disabled { cursor: not-allowed; opacity: .58; }
 input:not([type="checkbox"]):not([type="radio"]), select, textarea {
-  min-height: 36px; max-width: 100%; padding: 7px 10px; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); transition: border-color var(--transition-fast), box-shadow var(--transition-fast); }
+  min-height: 40px; max-width: 100%; padding: 9px 12px; color: var(--color-text); background: var(--color-surface-subtle); border: 1px solid transparent; border-radius: var(--radius-md); transition: border-color var(--transition-fast), box-shadow var(--transition-fast); }
 textarea { width: 100%; min-height: 88px; resize: vertical; font-family: var(--font-mono); font-size: 12px; line-height: 1.55; }
-input:hover, select:hover, textarea:hover { border-color: #91a2b8; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex="0"]:focus-visible, summary:focus-visible {
-  outline: 2px solid #a9c4ff; outline-offset: 2px; border-color: var(--color-primary); }
-input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--color-primary); vertical-align: -3px; }
+input:hover, select:hover, textarea:hover { border-color: var(--color-text-faint); }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex="0"]:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--color-text); outline-offset: 2px; border-color: var(--color-text); }
+input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--color-text); vertical-align: -3px; }
 code, pre, .technical { font-family: var(--font-mono); }
-code { padding: 1px 4px; color: #213c73; background: var(--color-primary-soft); border-radius: 4px; font-size: .9em; overflow-wrap: anywhere; }
+code { padding: 1px 4px; color: var(--color-text-muted); background: var(--color-primary-soft); border-radius: 4px; font-size: .9em; overflow-wrap: anywhere; }
 h1, h2, h3, p { margin-top: 0; }
-h3 { margin: 22px 0 10px; font-size: 14px; letter-spacing: .01em; }
+h3 { margin: 22px 0 10px; font-size: 14px; letter-spacing: normal; }
 p { color: var(--color-text-muted); }
-::selection { color: #10204a; background: #cbdcff; }
+::selection { color: var(--color-text); background: var(--color-border-strong); }
+
+/* 标题和数据强调统一使用中等字重。 */
+h1, h2, h3, h4, h5, h6, strong, b { font-weight: 500; }
+input::placeholder, textarea::placeholder { color: var(--color-placeholder); opacity: 1; }
+
+/* 链接与原生操作继承统一的灰阶语义，蓝色只由主按钮提供。 */
+a { color: var(--color-text-faint); text-decoration: none; text-underline-offset: 4px; transition: color var(--transition-fast), text-decoration-color var(--transition-fast); }
+/* 降低悬停规则的优先级，让导航和按钮继续使用自身的无下划线样式。 */
+a:where(:hover) { color: var(--color-text); text-decoration: underline; }
+button { min-height: 40px; padding: 10px 16px; border: 0; border-radius: var(--radius-sm); color: var(--color-text-muted); background: var(--color-surface-subtle); font-weight: 500; line-height: 1.4; transition: background-color var(--transition-fast), color var(--transition-fast); }
+button:hover:not(:disabled) { color: var(--color-text); background: var(--color-surface-selected); }
+label { color: var(--color-text-muted); }
+label > input:not([type="checkbox"]):not([type="radio"]), label > select, label > textarea { display: block; margin-top: 8px; }
+input[type="radio"] { accent-color: var(--color-text); }
+summary { cursor: pointer; }
+summary:focus-visible { outline: 2px solid var(--color-text); outline-offset: 4px; }
+[role="alert"], [role="status"] { padding: 16px; background: var(--color-surface-subtle); border-radius: var(--radius-sm); color: var(--color-text); }

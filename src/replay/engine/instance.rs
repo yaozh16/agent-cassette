@@ -9,7 +9,7 @@ use crate::replay::hook::{create_replay_hook_gate, create_replay_hook_gate_in, R
 use crate::replay::matcher::{GlobalIndex, SelectPolicy};
 use crate::replay::probe::ProbeClient;
 use crate::replay::script::ScriptLoader;
-use crate::replay::shaping::{create_shaper, LatencyShaper};
+use crate::replay::shaping::model::config::ModelConfig;
 use crate::replay::telemetry::ReplayTelemetry;
 use crate::script_store::{ScriptStore, ScriptUpdateSink};
 use std::sync::atomic::AtomicUsize;
@@ -21,7 +21,7 @@ pub struct ReplayEngine {
     pub(super) select: SelectPolicy,
     pub(super) global:
         Arc<RwLock<Option<(crate::replay::script::Revision, Arc<RwLock<GlobalIndex>>)>>>,
-    pub(super) model_shaper: Arc<dyn LatencyShaper>,
+    pub(super) model_config: ModelConfig,
     pub(super) hook_gate: Arc<dyn ReplayHookGate>,
     pub(super) in_flight: Arc<AtomicUsize>,
     pub(super) policy: Arc<RwLock<RuntimePolicy>>,
@@ -36,6 +36,23 @@ pub struct ReplayEngine {
 }
 
 impl ReplayEngine {
+    /// 运行策略未覆盖候选选择时实际使用的启动值。
+    pub(crate) fn startup_selection(&self) -> SelectPolicy {
+        self.select
+    }
+
+    /// 容量模型未被运行策略覆盖时，界面与执行共用这份启动参数。
+    pub(crate) fn startup_model(&self) -> crate::control::runtime::policy::ModelShapePolicy {
+        crate::control::runtime::policy::ModelShapePolicy {
+            ttft_ms: self.model_config.base.ttft_ms,
+            tpot_ms: self.model_config.base.tpot_ms,
+            queue_limit: self.model_config.queue.limit,
+            cache_hit_rate: self.model_config.kv.cache_hit_rate,
+            tokens_per_ms: self.model_config.prefix.tokens_per_ms,
+            pd_separated: self.model_config.pd.separated,
+        }
+    }
+
     pub fn new(
         cfg: &ReplayConfig,
         store: Arc<dyn ScriptStore>,
@@ -126,7 +143,7 @@ impl ReplayEngine {
             loader: Arc::new(ScriptLoader::new(store)),
             select: cfg.matcher.select,
             global: Arc::new(RwLock::new(None)),
-            model_shaper: create_shaper(&cfg.shaping),
+            model_config: cfg.shaping.model.clone(),
             hook_gate,
             in_flight: Arc::new(AtomicUsize::new(0)),
             policy,

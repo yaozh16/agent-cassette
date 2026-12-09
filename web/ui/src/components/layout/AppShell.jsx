@@ -1,28 +1,24 @@
-// 控制台壳层与 URL 导航，帮助入口直接访问静态 HTML。
-import { NavLink } from 'react-router-dom';
+// 控制台壳层与 URL 导航，帮助内容承载在工作区。
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 
-const icons = {
-  help: <><circle cx="12" cy="12" r="9" /><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4M12 17h.01" /></>,
-  profile: <><path d="M4 20V4M4 20h16M8 16v-5M12 16V7M16 16v-8" /></>,
-  overview: <><path d="M4 13h6V4H4v9Z" /><path d="M14 20h6V11h-6v9Z" /><path d="M4 20h6v-3H4v3Z" /><path d="M14 7h6V4h-6v3Z" /></>,
-  upstreams: <><circle cx="6" cy="12" r="3" /><circle cx="18" cy="6" r="3" /><circle cx="18" cy="18" r="3" /><path d="m8.6 10.5 6.8-3M8.6 13.5l6.8 3" /></>,
-  scripts: <><path d="M5 3h10l4 4v14H5V3Z" /><path d="M14 3v5h5M8 13h8M8 17h6" /></>,
-  telemetry: <><path d="M3 12h4l2-6 4 12 2-6h6" /><path d="M4 21h16" /></>,
-  governance: <><path d="M12 3 4 7v5c0 5 3.4 8 8 9 4.6-1 8-4 8-9V7l-8-4Z" /><path d="m9 12 2 2 4-4" /></>,
-};
-
-function Icon({ name }) {
-  return (
-    <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {icons[name]}
-    </svg>
-  );
-}
+import Icon from '../navigation/Icon';
 
 export default function AppShell({ tabs, error, children }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef(null);
+  const location = useLocation();
+  useEffect(() => setMenuOpen(false), [location.pathname]);
+  const closeOnEscape = event => {
+    if (event.key === 'Escape' && menuOpen) {
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    }
+  };
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <a className="skip-link" href="#workspace">跳到内容</a>
+      <aside className={`sidebar${menuOpen ? ' is-menu-open' : ''}`} onKeyDown={closeOnEscape}>
         <div className="brand">
           <div className="brand__mark" aria-hidden="true"><span /></div>
           <div>
@@ -30,30 +26,27 @@ export default function AppShell({ tabs, error, children }) {
             <div className="brand__meta">实验控制台</div>
           </div>
         </div>
-        <nav className="primary-nav" aria-label="主导航">
-          {tabs.map((tab) => (
+        <button ref={menuButton} className="mobile-menu-button" aria-expanded={menuOpen} aria-controls="primary-navigation" onClick={() => setMenuOpen(value => !value)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={menuOpen ? 'M6 6l12 12M6 18L18 6' : 'M4 7h16M4 12h16M4 17h16'} /></svg>
+          {menuOpen ? '关闭菜单' : '菜单'}
+        </button>
+        <nav id="primary-navigation" className="primary-nav" aria-label="主导航" onClick={event => { if (event.target.closest('a')) setMenuOpen(false); }}>
+          {tabs.map((tab, index) => (
+            <Fragment key={tab.id}>
+            {tabs[index - 1]?.group !== tab.group && <p className="primary-nav__group">{tab.group}</p>}
             <NavLink
               to={`/${tab.id}`}
               key={tab.id}
               className={({ isActive }) => `primary-nav__item${isActive ? ' is-active' : ''}`}
             >
-              <Icon name={tab.id} />
+              <Icon name={tab.icon} />
               <span>{tab.label}</span>
-            </NavLink>
+            </NavLink></Fragment>
           ))}
-          <a className="primary-nav__item" href="/help/">
-            <Icon name="help" /><span>使用帮助</span>
-          </a>
+
         </nav>
-        <div className="sidebar__status">
-          <span className="status-dot" aria-hidden="true" />
-          <div>
-            <strong>本地控制面</strong>
-            <span>管理连接已启用</span>
-          </div>
-        </div>
       </aside>
-      <main className="workspace">
+      <main id="workspace" className="workspace" tabIndex={-1}>
         {error && (
           <div className="global-error" role="alert">
             <span className="global-error__mark" aria-hidden="true">!</span>

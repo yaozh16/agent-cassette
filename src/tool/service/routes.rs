@@ -46,6 +46,7 @@ pub(crate) fn router(
     Router::new()
         .route("/internal/tool/sessions", post(open))
         .route("/internal/tool/sessions/{id}", delete(close))
+        .route("/internal/tool/traces", get(catalog))
         .route("/internal/tool/traces/{id}", get(trace))
         .route("/internal/tool/runs", post(run))
         .route("/internal/tool/runs/{id}", get(status).delete(cancel))
@@ -66,6 +67,10 @@ async fn open(State(api): State<Api>, Json(spec): Json<Spec>) -> Reply {
 async fn close(State(api): State<Api>, Path(id): Path<Uuid>) -> Reply {
     api.service.close(id).await?;
     Ok(Json(json!({"id":id})))
+}
+/// 目录能力由后端声明，与单条轨迹检索独立。
+async fn catalog() -> Json<Value> {
+    Json(json!({"status": "unsupported"}))
 }
 async fn trace(State(api): State<Api>, Path(id): Path<Uuid>) -> Reply {
     Ok(Json(json!(api.service.metadata(id).await?)))

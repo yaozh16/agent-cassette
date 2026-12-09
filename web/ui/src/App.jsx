@@ -1,57 +1,78 @@
-// 使用 URL 组织控制台页面，并在查询参数中保存画像会话。
+// 对象路由与分组主导航，旧地址仅负责转向统一入口。
 import { useEffect, useState } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { api } from './api';
 import Overview from './pages/Overview';
 import Scripts from './pages/Scripts';
-import Profile from './pages/Profile';
-import Telemetry from './pages/Telemetry';
-import Governance from './pages/Governance';
 import Upstreams from './pages/Upstreams';
+import Resources from './pages/tools/Resources';
+import ToolConnections from './pages/tools/Connections';
+import ToolLibrary from './pages/tools/Library';
+import Observation from './pages/observation/Overview';
+import Session from './pages/observation/Session';
+import GroupScript from './pages/groups/Script';
+import Settings from './pages/settings/Settings';
 import AppShell from './components/layout/AppShell';
-
+import Help from './pages/help/Help';
 const TABS = [
-  { id: 'overview', label: '服务组总览' },
-  { id: 'upstreams', label: 'Upstream 管理' },
-  { id: 'scripts', label: '剧本管理' },
-  { id: 'profile', label: '磁带画像' },
-  { id: 'telemetry', label: '遥测' },
-  { id: 'governance', label: '治理与计费' },
+  { id: 'groups', label: '服务组', group: '实验', icon: 'overview' },
+  { id: 'observe', label: '运行观测', group: '实验', icon: 'telemetry' },
+  { id: 'scripts', label: '剧本库', group: '资源', icon: 'scripts' },
+  { id: 'upstreams', label: '上游连接', group: '资源', icon: 'upstreams' },
+  { id: 'settings', label: '系统设置', group: '系统', icon: 'config' },
+  { id: 'help', label: '使用帮助', group: '帮助', icon: 'help' },
 ];
-
+function LegacyProfile() {
+  const [search] = useSearchParams();
+  const id = search.get('session');
+  return <Navigate replace to={id ? `/observe/sessions/${encodeURIComponent(id)}` : '/observe'} />;
+}
 export default function App() {
-  const navigate = useNavigate();
   const location = useLocation();
-  const [search, setSearch] = useSearchParams();
   const [schemas, setSchemas] = useState(null);
   const [error, setError] = useState('');
-  const profileId = search.get('session') || '';
-  const setProfileId = (id) => setSearch(id ? { session: id } : {});
-
+  const helpPage = /^\/help(?:\/|$)/.test(location.pathname);
   useEffect(() => {
     setError('');
-    window.scrollTo(0, 0);
-    const page = TABS.find(({ id }) => location.pathname.startsWith(`/${id}`));
-    document.title = `${page?.label || '控制台'} · Agent Cassette`;
+    document.title = `${TABS.find((t) => location.pathname.startsWith('/' + t.id))?.label || '控制台'} · Agent Cassette`;
   }, [location.pathname]);
-
   useEffect(() => {
-    api('/internal/schema')
+    if (helpPage || schemas) return;
+    const controller = new AbortController();
+    api('/internal/schema', {signal: controller.signal})
       .then(setSchemas)
-      .catch((e) => setError(String(e)));
-  }, []);
-
+      .catch(e => {if (!controller.signal.aborted) setError(String(e));});
+    return () => controller.abort();
+  }, [helpPage, schemas]);
   return (
     <AppShell tabs={TABS} error={error}>
       <Routes>
-        <Route path="/" element={<Navigate to="/overview" replace />} />
-        <Route path="/overview" element={<Overview schemas={schemas} onError={setError} />} />
-        <Route path="/upstreams" element={<Upstreams onError={setError} />} />
-        <Route path="/scripts/:id?" element={<Scripts onError={setError} onOpenProfile={(id) => navigate(`/profile?${new URLSearchParams({ session: id })}`)} />} />
-        <Route path="/profile" element={<Profile key={profileId} sessionId={profileId} onSessionId={setProfileId} onError={setError} />} />
-        <Route path="/telemetry" element={<Telemetry onError={setError} />} />
-        <Route path="/governance" element={<Governance schemas={schemas} onError={setError} />} />
-        <Route path="*" element={<p>页面不存在。<a href="/overview">返回服务组总览</a></p>} />
+        <Route path="/" element={<Navigate replace to="/groups" />} />
+        <Route path="/overview" element={<Navigate replace to="/groups" />} />
+        <Route path="/groups" element={<Overview schemas={schemas} onError={setError} />} />
+        <Route path="/groups/:group/:section?" element={<Overview schemas={schemas} onError={setError} />} />
+        <Route path="/groups/:group/scripts/:id" element={<GroupScript />} />
+        <Route path="/scripts/:id?" element={<Resources model={Scripts} tools={ToolLibrary} onError={setError} />} />
+        <Route path="/upstreams/:id?" element={<Resources model={Upstreams} tools={ToolConnections} onError={setError} />} />
+        <Route path="/observe" element={<Observation />} />
+        <Route path="/observe/sessions/:session" element={<Session onError={setError} />} />
+        <Route path="/settings" element={<Navigate replace to="/settings/governance" />} />
+        <Route
+          path="/settings/:section"
+          element={<Settings key={location.pathname} schemas={schemas} onError={setError} />}
+        />
+        <Route path="/help/*" element={<Help />} />
+        <Route path="/profile" element={<LegacyProfile />} />
+        <Route path="/telemetry" element={<Navigate replace to="/observe?tab=events" />} />
+        <Route path="/governance" element={<Navigate replace to="/settings/governance" />} />
+        <Route
+          path="*"
+          element={
+            <p>
+              页面不存在。<a href="/groups">返回服务组</a>
+            </p>
+          }
+        />
       </Routes>
     </AppShell>
   );
