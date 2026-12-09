@@ -26,7 +26,7 @@
   - `e2b/`
     - `ARCHITECTURE.md` <!-- E2B 沙箱录制/回放架构 -->
   - `manual/`
-    - `README.md` <!-- 使用手册 -->
+    - `README.md` <!-- 使用手册与 Web 静态帮助首页 -->
     - `api.zh.md` <!-- API 参考 -->
     - `concepts.zh.md` <!-- 核心概念 -->
     - `configuration.zh.md` <!-- 配置参考 -->
@@ -36,7 +36,8 @@
       - `deployment.zh.md` <!-- 部署 -->
       - `governance.zh.md` <!-- 治理：限流与计费 -->
       - `observability.zh.md` <!-- 观测与校准 -->
-      - `record-replay.zh.md` <!-- 录制与回放 -->
+      - `record-replay.zh.md` <!-- LLM 录制与回放 -->
+      - `tool-recording.zh.md` <!-- E2B 工具请求录制与响应回放 -->
       - `replay-migration.zh.md` <!-- 回放迁移：无 LLM 环境离线验证 -->
       - `shaping-faults.zh.md` <!-- 整形与故障注入 -->
       - `web-config.zh.md` <!-- 使用 Web 界面配置 -->

@@ -1,4 +1,6 @@
+// 使用 URL 组织控制台页面，并在查询参数中保存画像会话。
 import { useEffect, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from './api';
 import Overview from './pages/Overview';
 import Scripts from './pages/Scripts';
@@ -18,10 +20,20 @@ const TABS = [
 ];
 
 export default function App() {
-  const [tab, setTab] = useState('overview');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [search, setSearch] = useSearchParams();
   const [schemas, setSchemas] = useState(null);
   const [error, setError] = useState('');
-  const [profileId, setProfileId] = useState('');
+  const profileId = search.get('session') || '';
+  const setProfileId = (id) => setSearch(id ? { session: id } : {});
+
+  useEffect(() => {
+    setError('');
+    window.scrollTo(0, 0);
+    const page = TABS.find(({ id }) => location.pathname.startsWith(`/${id}`));
+    document.title = `${page?.label || '控制台'} · Agent Cassette`;
+  }, [location.pathname]);
 
   useEffect(() => {
     api('/internal/schema')
@@ -30,13 +42,17 @@ export default function App() {
   }, []);
 
   return (
-    <AppShell tabs={TABS} activeTab={tab} onTabChange={setTab} error={error}>
-      {tab === 'overview' && <Overview schemas={schemas} onError={setError} />}
-      {tab === 'upstreams' && <Upstreams onError={setError} />}
-      {tab === 'scripts' && <Scripts onError={setError} onOpenProfile={(id) => { setProfileId(id); setTab('profile'); }} />}
-      {tab === 'profile' && <Profile sessionId={profileId} onSessionId={setProfileId} onError={setError} />}
-      {tab === 'telemetry' && <Telemetry onError={setError} />}
-      {tab === 'governance' && <Governance schemas={schemas} onError={setError} />}
+    <AppShell tabs={TABS} error={error}>
+      <Routes>
+        <Route path="/" element={<Navigate to="/overview" replace />} />
+        <Route path="/overview" element={<Overview schemas={schemas} onError={setError} />} />
+        <Route path="/upstreams" element={<Upstreams onError={setError} />} />
+        <Route path="/scripts/:id?" element={<Scripts onError={setError} onOpenProfile={(id) => navigate(`/profile?${new URLSearchParams({ session: id })}`)} />} />
+        <Route path="/profile" element={<Profile key={profileId} sessionId={profileId} onSessionId={setProfileId} onError={setError} />} />
+        <Route path="/telemetry" element={<Telemetry onError={setError} />} />
+        <Route path="/governance" element={<Governance schemas={schemas} onError={setError} />} />
+        <Route path="*" element={<p>页面不存在。<a href="/overview">返回服务组总览</a></p>} />
+      </Routes>
     </AppShell>
   );
 }

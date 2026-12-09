@@ -5,14 +5,21 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
 - `web/ui/`
   - `index.html`
     - HTML 入口和页面元信息
+  - `help/`
+    - `plugin.js`
+      - Vite 构建与开发服务的静态帮助入口
+    - `site.js`
+      - 从使用手册生成 HTML，转换本地链接、标题锚点并收集引用资源
+    - `style.css`
+      - 独立帮助页面的排版与响应式样式
   - `src/`
     - `main.jsx`
       - React 挂载入口
       - 引入全局样式入口
     - `App.jsx`
-      - 当前页面选择
+      - URL 路由与页面选择
       - schema 初始化
-      - 跨页面错误状态
+      - 页面错误状态与磁带画像查询参数
       - 组装 `AppShell`
     - `api.js`
       - 控制面请求
@@ -26,6 +33,8 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
         - Upstream 目录和编辑流程
       - `Scripts.jsx`
         - 剧本目录与详情流程
+      - `Profile.jsx`
+        - 从 URL session 加载磁带画像，支持会话切换历史
       - `Telemetry.jsx`
         - 遥测筛选、轨迹和校准流程
       - `Governance.jsx`
@@ -117,3 +126,13 @@ Web UI 采用应用、页面、领域组件、基础控件、样式和数据工�
 - 单组件接近 500 行前按用例或可独立验证的视图拆分；禁止继续扩张多用途页面组件。
 - 新增控件前先确认现有基础控件是否能组合完成，避免同义组件和不必要导出。
 - `script_mapping/` 保持不超过 7 个文件；继续增长时按 `condition/`、`response/` 子目录拆分，每个子目录使用入口文件声明边界，禁止把实现重新堆回页面。
+
+## 静态帮助
+
+帮助正文统一维护在 `docs/manual/`。`npm run build` 将首页和引用的 Markdown 文档转换为 HTML，连同引用资源输出到 `web/dist/help/`。开发服务通过同一生成器提供 `/help/`。
+
+控制台侧栏通过普通链接打开 `/help/`。帮助页面包含返回控制台、使用手册首页和本页目录链接。Web BFF 使用现有静态文件服务托管帮助，无需核心 API、浏览器 Markdown 解析或外部 CDN。
+
+## 页面地址
+
+`/` 跳转到 `/overview`。控制台页面使用 `/overview`、`/upstreams`、`/scripts`、`/scripts/:id`、`/profile?session=<id>`、`/telemetry` 和 `/governance`。浏览器历史记录保存页面切换，刷新和直接访问由 Web BFF 返回应用入口。未知地址和缺失的静态资源返回 404。帮助文档使用 `/help/` 下的独立 HTML 地址。

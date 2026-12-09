@@ -1,0 +1,25 @@
+/* 静态使用手册的独立排版，不依赖控制台 JavaScript 或在线资源。 */
+:root { color-scheme: light; font-family: system-ui, "Microsoft YaHei", sans-serif; color: #172033; background: #f3f6fa; line-height: 1.75; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: #2856b6; text-underline-offset: 3px; overflow-wrap: anywhere; }
+a:focus-visible { outline: 2px solid #2856b6; outline-offset: 4px; }
+header { display: flex; justify-content: space-between; gap: 20px; padding: 18px 5vw; background: white; border-bottom: 1px solid #d8e0ea; }
+header a { font-weight: 650; text-decoration: none; }
+.layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 28px; max-width: 1360px; margin: 28px auto; padding: 0 24px; }
+aside nav { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow: auto; }
+aside ul { padding-left: 20px; }
+aside li { margin: 10px 0; }
+main { min-width: 0; padding: 28px 36px; background: white; border: 1px solid #d8e0ea; border-radius: 12px; overflow-wrap: anywhere; }
+h1 { margin-top: 0; font-size: 1.9rem; }
+h2 { margin-top: 2em; border-bottom: 1px solid #d8e0ea; padding-bottom: 8px; }
+h1, h2, h3 { line-height: 1.4; scroll-margin-top: 24px; }
+pre { padding: 18px; overflow: auto; background: #172033; color: #e8efff; border-radius: 8px; }
+code { font-family: ui-monospace, Consolas, monospace; font-size: .9em; }
+:not(pre) > code { background: #eef4ff; padding: 2px 4px; border-radius: 4px; }
+table { display: block; overflow-x: auto; border-collapse: collapse; margin: 20px 0; }
+th, td { border: 1px solid #d8e0ea; padding: 10px 14px; text-align: left; }
+th { background: #f3f6fa; }
+blockquote { margin-left: 0; padding: 4px 18px; border-left: 4px solid #2856b6; color: #526077; }
+img, svg { max-width: 100%; height: auto; }
+@media (max-width: 760px) { .layout { grid-template-columns: 1fr; padding: 0 12px; gap: 16px; } aside nav { position: static; max-height: none; } aside ul { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 0; } aside li { margin: 0; } main { padding: 20px; } }

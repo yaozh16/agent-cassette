@@ -1,4 +1,4 @@
-# 录制与回放
+# LLM 录制与回放
 
 目标：把一次真实 LLM 请求录制成剧本，并在离线情况下确定性回放。
 
@@ -6,7 +6,19 @@
 
 服务已按 [快速开始](../quickstart.zh.md) 启动（`config.toml`，provider key 已设置）。
 
+LLM 录制包含模型返回的工具调用描述。实际工具执行的请求与响应按 [E2B 工具请求录制与回放](tool-recording.zh.md) 单独接入。
+
 ## 1. 录制
+
+先在 Web 的 **Upstream 管理** 配置真实上游，或按快速开始填写配置文件中的上游连接。到 **服务组总览 → 默认组策略 → 连接当前端点** 选择“录制”，填写 session 和模型，复制生成的 Agent 命令。确认当前组启用了 `record` 模式。
+
+通用 OpenAI 兼容客户端的 `base_url` 设置为：
+
+```text
+http://127.0.0.1:8080/mode/record/sessions/demo-001/v1
+```
+
+这里的地址是核心服务地址，默认端口为 8080。Web 管理界面默认端口 8081 用于管理和阅读帮助。远程客户端需要使用可达的核心服务地址。下面的 `model-id` 替换为已配置上游中的真实模型名称。
 
 录制路径 `/mode/record/sessions/<session>/...`（默认组）转发真实后端并自动录制；**URL 中的 session 就是剧本 id**（Agent 零侵入，只需配置带 session 的 base_url）。示例：
 
@@ -16,23 +28,23 @@ curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions 
   -d '{"model":"model-id","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
 ```
 
-响应结束后检查产物：
+响应结束后，在 Web 的 **剧本管理** 刷新页面或重新进入列表，找到 `demo-001`。也可通过核心 API 检查产物：
 
 ```bash
-cat data/scripts/demo-001/v1.meta.json
+curl --fail-with-body http://127.0.0.1:8080/internal/scripts/demo-001
 ```
 
 剧本的 `match_key` 默认是 **prefix**（消息内容拼接）；`chunks[].ts_ms` 记录了逐 chunk 的真实到达时间，供 `recorded` 档保真回放。TPOT 使用 Provider usage 中的输出 token 数计算；Provider 不提供可靠 usage 时记录为不可用，而不是用 chunk 数代替 token 数。
 
 ## 2. 版本管理
 
-同一 `x-session-id` 再次录制会生成 `v2.json`，回放始终取最新版本：
+同一 URL session 再次录制会在当前版本追加或更新节点。需要独立的录制资产时，使用新的 session 名称：
 
 ```bash
 curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions \
   -H 'content-type: application/json' \
   -d '{"model":"model-id","messages":[{"role":"user","content":"用一句话介绍你自己"}],"stream":true}'
-ls data/scripts/demo-001/   # v1.meta.json / v1.nodes.jsonl（再次录制追加节点）
+curl --fail-with-body http://127.0.0.1:8080/internal/scripts/demo-001
 ```
 
 ## 3. 回放

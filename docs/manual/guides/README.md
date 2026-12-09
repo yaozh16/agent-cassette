@@ -4,7 +4,8 @@
 
 | 指南 | 目标 |
 |---|---|
-| [录制与回放](record-replay.zh.md) | 把真实流量变成可重复回放的剧本 |
+| [LLM 录制与回放](record-replay.zh.md) | 把真实模型请求变成可重复回放的剧本 |
+| [E2B 工具请求录制与回放](tool-recording.zh.md) | 接入真实沙箱、录制工具请求并回放响应 |
 | [回放迁移](replay-migration.zh.md) | 把磁带迁移到无 LLM 的环境离线验证回放 |
 | [整形与故障注入](shaping-faults.zh.md) | 精确控制响应节奏、注入异常行为 |
 | [治理：限流与计费](governance.zh.md) | 给转发路径加限流、统计用量 |

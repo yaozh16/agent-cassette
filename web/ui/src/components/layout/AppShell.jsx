@@ -1,4 +1,9 @@
+// 控制台壳层与 URL 导航，帮助入口直接访问静态 HTML。
+import { NavLink } from 'react-router-dom';
+
 const icons = {
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9 9a3 3 0 0 1 6 0c0 2-3 2-3 4M12 17h.01" /></>,
+  profile: <><path d="M4 20V4M4 20h16M8 16v-5M12 16V7M16 16v-8" /></>,
   overview: <><path d="M4 13h6V4H4v9Z" /><path d="M14 20h6V11h-6v9Z" /><path d="M4 20h6v-3H4v3Z" /><path d="M14 7h6V4h-6v3Z" /></>,
   upstreams: <><circle cx="6" cy="12" r="3" /><circle cx="18" cy="6" r="3" /><circle cx="18" cy="18" r="3" /><path d="m8.6 10.5 6.8-3M8.6 13.5l6.8 3" /></>,
   scripts: <><path d="M5 3h10l4 4v14H5V3Z" /><path d="M14 3v5h5M8 13h8M8 17h6" /></>,
@@ -14,7 +19,7 @@ function Icon({ name }) {
   );
 }
 
-export default function AppShell({ tabs, activeTab, onTabChange, error, children }) {
+export default function AppShell({ tabs, error, children }) {
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -27,17 +32,18 @@ export default function AppShell({ tabs, activeTab, onTabChange, error, children
         </div>
         <nav className="primary-nav" aria-label="主导航">
           {tabs.map((tab) => (
-            <button
-              type="button"
+            <NavLink
+              to={`/${tab.id}`}
               key={tab.id}
-              className={`primary-nav__item${activeTab === tab.id ? ' is-active' : ''}`}
-              onClick={() => onTabChange(tab.id)}
-              aria-current={activeTab === tab.id ? 'page' : undefined}
+              className={({ isActive }) => `primary-nav__item${isActive ? ' is-active' : ''}`}
             >
               <Icon name={tab.id} />
               <span>{tab.label}</span>
-            </button>
+            </NavLink>
           ))}
+          <a className="primary-nav__item" href="/help/">
+            <Icon name="help" /><span>使用帮助</span>
+          </a>
         </nav>
         <div className="sidebar__status">
           <span className="status-dot" aria-hidden="true" />

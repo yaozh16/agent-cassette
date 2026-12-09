@@ -1,5 +1,6 @@
 // 剧本管理页：列表 / 结构化详情 / 导入 / 导出 / 删除。
 import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { api, apiResponse, downloadJson, fmtTs } from '../api';
 import AgentRunGuide from '../components/AgentRunGuide';
 import HookPlanEditor from '../components/HookPlanEditor';
@@ -145,6 +146,9 @@ function ImportForm({ onImported, onError }) {
 
 // —— 列表页 ——
 export default function Scripts({ onError, onOpenProfile }) {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [detailError, setDetailError] = useState('');
   const [scripts, setScripts] = useState([]);
   const [detail, setDetail] = useState(null);
   const [detailRevision, setDetailRevision] = useState(null);
@@ -194,15 +198,23 @@ export default function Scripts({ onError, onOpenProfile }) {
     }
   };
 
-  const openDetail = async (id) => {
-    try {
-      const result = await apiResponse(`/internal/scripts/${encodeURIComponent(id)}`);
-      setDetail(result.value);
-      setDetailRevision(result.response.headers.get("etag"));
-    } catch (e) {
-      onError(String(e));
+  // 详情由 URL 驱动，刷新和前进后退都重新读取对应剧本。
+  useEffect(() => {
+    let active = true;
+    setDetail(null);
+    setDetailRevision(null);
+    setDetailError('');
+    if (id) {
+      apiResponse(`/internal/scripts/${encodeURIComponent(id)}`)
+        .then((result) => {
+          if (!active) return;
+          setDetail(result.value);
+          setDetailRevision(result.response.headers.get('etag'));
+        })
+        .catch((error) => { if (active) setDetailError(String(error)); });
     }
-  };
+    return () => { active = false; };
+  }, [id]);
 
   const doExport = async (s) => {
     try {
@@ -223,10 +235,18 @@ export default function Scripts({ onError, onOpenProfile }) {
     }
   };
 
-  if (detail) {
+  if (id && (!detail || detail.meta?.id !== id)) {
+    return <Panel title="剧本详情">
+      <p>{detailError || '正在读取剧本…'}</p>
+      <Button onClick={() => navigate('/scripts')}>返回剧本目录</Button>
+    </Panel>;
+  }
+
+  if (id && detail) {
     return <ScriptDetail
+      key={id}
       script={detail}
-      onBack={() => setDetail(null)}
+      onBack={() => navigate('/scripts')}
       onError={onError}
       onSave={async (script) => {
         const result = await apiResponse(`/internal/scripts/${encodeURIComponent(script.meta.id)}`, {
@@ -324,7 +344,7 @@ export default function Scripts({ onError, onOpenProfile }) {
               <td><ScriptHealthBadge status={s.health} /></td>
               <td>
                 <div className="action-group">
-                <Button onClick={() => openDetail(s.id)} disabled={s.health !== 'ok'} variant="primary">查看</Button>
+                <Button onClick={() => navigate(`/scripts/${encodeURIComponent(s.id)}`)} disabled={s.health !== 'ok'} variant="primary">查看</Button>
                 <Button onClick={() => onOpenProfile?.(s.id)} variant="ghost">画像</Button>
                 <Button onClick={() => setHookPlanId(s.id)} variant="ghost">Hook 计划</Button>
                 <Button onClick={() => doExport(s)} disabled={s.health !== 'ok'} variant="ghost">导出</Button>

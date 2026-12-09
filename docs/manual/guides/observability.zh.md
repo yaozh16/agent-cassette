@@ -73,4 +73,4 @@ release 构建下实测单流逐 chunk 定时误差 p99 ≈ 1.7ms（目标间隔
 python3 scripts/overhead_bench.py
 ```
 
-覆盖：端到端框架开销、定时精度、100K 前缀匹配、并发吞吐、千剧本并发。当前实测指标见 [README](../../README.md)。
+覆盖：端到端框架开销、定时精度、100K 前缀匹配、并发吞吐、千剧本并发。当前实测指标见 [README](../../../README.zh-CN.md)。

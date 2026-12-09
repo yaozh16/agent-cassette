@@ -20,7 +20,7 @@ use axum::routing::{any, get};
 use axum::Router;
 use clap::{Parser, Subcommand};
 use reqwest::Client;
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 
 struct AppState {
     client: Client,
@@ -153,12 +153,28 @@ async fn serve(cli: &Cli, readiness_pid_file: Option<&std::path::Path>) -> Resul
         client: Client::new(),
     });
 
-    let app = Router::new()
+    let mut app = Router::new()
         .route("/api/connection", get(connection_info))
         .route("/api/{*path}", any(api_proxy))
         .route("/healthz", get(|| async { "ok" }))
         .fallback_service(ServeDir::new(&cli.dist))
         .with_state(state);
+
+    // 仅页面路由返回应用入口。帮助和其他资源仍由 ServeDir 独立托管。
+    for route in [
+        "/overview",
+        "/upstreams",
+        "/scripts",
+        "/scripts/{id}",
+        "/profile",
+        "/telemetry",
+        "/governance",
+    ] {
+        app = app.route_service(
+            route,
+            ServeFile::new(PathBuf::from(&cli.dist).join("index.html")),
+        );
+    }
 
     let listener = tokio::net::TcpListener::bind(&cli.listen)
         .await

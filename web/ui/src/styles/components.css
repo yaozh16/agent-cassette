@@ -10,7 +10,7 @@
 .brand__name { font-size: 15px; font-weight: 750; letter-spacing: -.01em; }
 .brand__meta { margin-top: 1px; color: var(--color-text-muted); font-size: 11px; letter-spacing: .08em; }
 .primary-nav { display: flex; flex: 1; flex-direction: column; gap: 4px; padding: 20px 0; }
-.primary-nav__item { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; padding: 0 12px; color: var(--color-text-muted); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast); }
+.primary-nav__item { text-decoration: none; display: flex; align-items: center; gap: 11px; width: 100%; min-height: 42px; padding: 0 12px; color: var(--color-text-muted); text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-md); transition: color var(--transition-fast), background var(--transition-fast), border-color var(--transition-fast); }
 .primary-nav__item:hover { color: var(--color-text); background: var(--color-surface); border-color: var(--color-border); }
 .primary-nav__item.is-active { color: #173f94; background: var(--color-primary-soft); border-color: #c6d5f5; font-weight: 650; }
 .nav-icon { width: 19px; height: 19px; flex: 0 0 auto; }

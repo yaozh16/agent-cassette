@@ -14,7 +14,7 @@ cd ../.. && cargo build --release -p agent-cassette-web
 随后分别启动核心服务与控制台：
 
 ```bash
-./target/release/agent-cassette config.toml
+./target/release/agent-cassette -c config.toml
 AGENT_CASSETTE_WEB_DIST=web/dist ./target/release/agent-cassette-web
 ```
 
@@ -29,6 +29,27 @@ Web 默认监听 `127.0.0.1:8081`。使用 `--listen` 或 `AGENT_CASSETTE_WEB_AD
 ```
 
 浏览器打开 `http://服务器IP:2095`。启动日志中的 `web ui listening` 显示 Web 地址。
+
+## 页面地址与使用帮助
+
+控制台的各个页面有独立 URL，支持直接访问、刷新和浏览器前进后退。
+
+| 页面 | 地址 |
+|---|---|
+| 服务组总览 | `/overview` |
+| Upstream 管理 | `/upstreams` |
+| 剧本管理 | `/scripts` |
+| 剧本详情 | `/scripts/<id>` |
+| 磁带画像 | `/profile?session=<id>` |
+| 遥测 | `/telemetry` |
+| 治理与计费 | `/governance` |
+| 使用帮助 | `/help/` |
+
+点击侧栏的 **使用帮助** 打开使用手册。每篇帮助文档都有独立 HTML 地址，可以收藏或分享。帮助页顶部可返回控制台，侧边目录可跳转到本页章节。读取帮助不需要核心服务运行。
+
+<!-- 帮助构建契约：正文只维护在 docs/manual/。Vite 从手册首页递归转换引用的 Markdown，复制引用资源，并输出到 web/dist/help/。 -->
+
+运行 `npm run build` 时，帮助页面与控制台一起生成到 `web/dist`。发布时携带整个目录。修改 Markdown 后重新构建即可更新帮助内容。`npm run dev` 也提供 `/help/` 预览。
 
 ## Upstream 管理标签
 

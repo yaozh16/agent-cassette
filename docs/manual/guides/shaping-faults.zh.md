@@ -34,7 +34,7 @@ curl -N http://127.0.0.1:8080/groups/demo/replay/v1/chat/completions \
 
 ## model 档参数实验
 
-`replay.shaping.model.*`（[配置参考](../configuration.zh.md#replayshapingmodel)）：
+`replay.shaping.model.*`（[配置参考](../configuration.zh.md#replay)）：
 
 - `queue.limit`：并发超过上限时 TTFT 按超出比例放大——**并发越高越慢**
 - `kv.cache_hit_rate`：命中率越高，prefill 越便宜（TTFT 越小）

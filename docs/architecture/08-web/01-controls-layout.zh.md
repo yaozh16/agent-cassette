@@ -15,8 +15,9 @@
     - `PrimaryNavigation`
       - `NavigationItem`
         - `Icon`
-        - 导航名称
+        - 导航名称与独立页面 URL
         - 当前页状态
+    - `HelpLink`：打开 `/help/` 静态使用手册
     - `SystemStatus`
       - `StatusDot`
       - 本地控制面状态

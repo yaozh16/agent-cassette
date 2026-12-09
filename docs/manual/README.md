@@ -1,11 +1,15 @@
 # 使用手册
 
+<!-- 本目录的 Markdown 同时作为项目使用文档与 Web 静态帮助源文件。 -->
+
 Agent Cassette（`agent-cassette`）的使用文档，面向**使用者**：测试工程师、集成工程师与运维。设计意图、内部结构与编码约定请见 [docs/architecture](../architecture/01-project_target.zh.md)，两者互补、不重复。
 
 ## 读者分流
 
 | 你想做什么 | 从哪读起 |
 |---|---|
+| 录制 LLM 请求 | [LLM 录制与回放](guides/record-replay.zh.md) |
+| 录制实际工具操作 | [E2B 工具请求录制与回放](guides/tool-recording.zh.md) |
 | 第一次接触，先跑起来 | [快速开始](quickstart.zh.md) |
 | 理解三档模式 / 剧本 / 整形 / 故障等概念 | [核心概念](concepts.zh.md) |
 | 调整配置、接入 Provider | [配置参考](configuration.zh.md) |

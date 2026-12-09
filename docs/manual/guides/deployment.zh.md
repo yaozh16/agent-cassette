@@ -74,7 +74,7 @@ RUST_LOG=debug ./target/release/agent-cassette config.toml
 
 ## 性能
 
-release 构建 + 0 整形下，首 chunk 框架开销 p99 ≈ 1ms、50 并发吞吐 ≈ 739 req/s。复现方式与完整指标见 [README](../../README.md#性能指标release-构建实测)。
+release 构建 + 0 整形下，首 chunk 框架开销 p99 ≈ 1ms、50 并发吞吐 ≈ 739 req/s。复现方式与完整指标见 [README](../../../README.zh-CN.md#性能指标release-构建实测)。
 
 ## 安全提示
 

@@ -183,7 +183,6 @@ export default function Profile({ sessionId, onSessionId, onError }) {
       const value = await api(`/internal/scripts/${encodeURIComponent(id.trim())}/profile`);
       setProfile(value);
       setLoadedId(id.trim());
-      onSessionId?.(id.trim());
       onError('');
     } catch (e) {
       setProfile(null);
@@ -191,7 +190,7 @@ export default function Profile({ sessionId, onSessionId, onError }) {
     } finally {
       setLoading(false);
     }
-  }, [onSessionId, onError]);
+  }, [onError]);
 
   useEffect(() => {
     if (sessionId && sessionId !== loadedId) {
@@ -199,6 +198,13 @@ export default function Profile({ sessionId, onSessionId, onError }) {
       load(sessionId);
     }
   }, [sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 会话选择进入浏览器历史，当前会话的按钮仍可用于重新读取画像。
+  const selectSession = () => {
+    if (!input.trim()) return;
+    if (input.trim() === sessionId) load(input);
+    else onSessionId(input.trim());
+  };
 
   const capture = async () => {
     if (!loadedId) return;
@@ -252,9 +258,9 @@ export default function Profile({ sessionId, onSessionId, onError }) {
             onChange={(e) => setInput(e.target.value)}
             placeholder="剧本 / session id（如 mcp-memory-ctr）"
             className="input-md"
-            onKeyDown={(e) => e.key === 'Enter' && load(input)}
+            onKeyDown={(e) => e.key === 'Enter' && selectSession()}
           />
-          <Button onClick={() => load(input)} disabled={loading || !input.trim()} variant="primary">
+          <Button onClick={selectSession} disabled={loading || !input.trim()} variant="primary">
             {loading ? '加载中…' : '加载画像'}
           </Button>
         </div>

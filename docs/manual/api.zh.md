@@ -195,7 +195,7 @@ session 优先级：**路径 session（仅录制档存在）> `x-session-id` 头
 | `seed` | 扰动随机种子 |
 | `shaping.mode` | `direct` / `model` / `recorded` |
 | `shaping.direct` | direct 档参数（`ttft_ms` / `tpot_ms`） |
-| `fault` | 故障注入参数（同配置节，见 [配置参考](configuration.zh.md#replayfault)） |
+| `fault` | 故障注入参数（同配置节，见 [配置参考](configuration.zh.md#replay)） |
 | `proxy.recording` | 转发时是否录制 |
 | `model` | model 档整形参数覆盖：`ttft_ms` / `tpot_ms` / `queue_limit` / `cache_hit_rate` / `tokens_per_ms` / `pd_separated`，缺省用启动配置 |
 
