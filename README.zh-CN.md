@@ -52,7 +52,7 @@
 
 ```bash
 cargo build --release
-cp config.example.toml config.toml
+./target/release/agent-cassette gen-config config.toml
 # 填写 config.toml 的 proxy.provider，并将该上游的密钥导出到 api_key_env 指定的环境变量。
 ./target/release/agent-cassette -c config.toml    # 前台运行（默认）
 ./target/release/agent-cassette -d -c config.toml # 后台运行
@@ -60,27 +60,37 @@ cp config.example.toml config.toml
 ./target/release/agent-cassette stop           # 停止后台实例
 ```
 
-从 [config.example.toml](config.example.toml) 复制配置后，在 `config.toml` 中填写目标上游的 `provider`、`api_base`、`model` 和 `api_key_env`。
+在 `config.toml` 中填写目标上游的 `provider`、`api_base`、`model` 和 `api_key_env`。再次执行 `agent-cassette gen-config config.toml` 会补齐缺项，保留已有值和注释。加上 `--overwrite-comments` 可重新生成字段注释。
 
 真实 Provider 测试读取同一份 `config.toml`。要单独指定测试上游，同时设置 `AGENT_CASSETTE_E2E_PROVIDER`、`AGENT_CASSETTE_E2E_API_BASE`、`AGENT_CASSETTE_E2E_MODEL` 和 `AGENT_CASSETTE_E2E_API_KEY_ENV`。最后一项填写存放该上游密钥的环境变量名。
 
 ## 管理前端（可选部署）
 
-独立二进制 `agent-cassette-web`（Rust BFF 托管 React 界面），与核心进程分离、可选择性部署；同样支持前台与后台运行：
+独立二进制 `agent-cassette-web`（Rust BFF 托管 React 界面），与核心进程分离、可选择性部署。同样支持前台与后台运行：
 
 ```bash
 # 构建 UI（首次）
-cd web/ui && npm install && npm run build && cd ..
-# 构建并启动（默认代理 http://127.0.0.1:8080，监听 127.0.0.1:8081）
+cd web/ui && npm install && npm run build && cd ../..
+# 构建并启动（Web 默认监听 127.0.0.1:8081）
 cargo build --release -p agent-cassette-web
-AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web        # 前台
-AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web -d    # 后台
+./target/release/agent-cassette-web        # 前台
+./target/release/agent-cassette-web -d    # 后台
 ./target/release/agent-cassette-web status    # 查看后台实例状态
 ./target/release/agent-cassette-web stop      # 停止后台实例
 ```
 
-浏览器打开 `http://127.0.0.1:8081` 即可管理服务组、策略、治理与遥测；监听地址默认仅本机，可用 `AGENT_CASSETTE_WEB_ADDR=0.0.0.0:8081` 覆盖供其它机器访问。前端只经控制面 API 交互，不含数据面逻辑；
-web 仅反代 `/internal/*` 控制面路径（白名单），数据面保持仅本机直连，避免把 web 暴露为开放代理。
+先以同一系统用户启动本机核心服务，再启动 Web。Web 通过本机服务注册自动发现核心 API 地址。同一发现目录下需要有且仅有一个运行中的核心服务。
+
+浏览器打开 `http://127.0.0.1:8081` 即可管理服务组、策略、治理与遥测。Web 监听地址由 `--listen` 或 `AGENT_CASSETTE_WEB_ADDR` 设置，命令行参数优先。该地址与核心 API 地址分别配置，两者的监听端口不能冲突。
+
+例如，让其它机器通过 `http://服务器IP:2095` 访问 Web：
+
+```bash
+./target/release/agent-cassette-web --listen 0.0.0.0:2095
+```
+
+前端只经控制面 API 交互，不含数据面逻辑。Web 仅反代白名单内的 `/internal/*` 控制面路径，数据面保持仅本机直连。
+
 后台模式的 PID / 日志默认在 `data/agent-cassette.pid`、`data/agent-cassette.log`（web 为 `data/agent-cassette-web.pid`、`data/agent-cassette-web.log`），可通过 `--pid-file` / `--log-file` 覆盖。
 
 ## 使用手册

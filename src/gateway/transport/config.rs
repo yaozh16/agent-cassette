@@ -1,19 +1,22 @@
+//! Configuration fields and generated documentation for gateway::transport.
+
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::helpers::error::Result;
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TransportConfig {
+    /// Listen IP address and port, such as 127.0.0.1:8080. A bare port binds to 127.0.0.1.
     #[serde(default = "default_listen")]
     pub listen_addr: String,
-    /// 可选：TLS 证书路径（与 tls_key 同时给出时启用 HTTPS）。
+    /// Optional TLS certificate file, relative to operation_directory.root. Set together with tls_key to enable HTTPS.
     #[serde(default)]
     pub tls_cert: Option<PathBuf>,
-    /// 可选：TLS 私钥路径。
+    /// Optional TLS private key file, relative to operation_directory.root. Must be configured together with tls_cert.
     #[serde(default)]
     pub tls_key: Option<PathBuf>,
 }

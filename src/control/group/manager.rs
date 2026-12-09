@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
@@ -7,8 +7,7 @@ use crate::common::helpers::error::{Error, Result};
 use crate::common::operation_directory::OperationDirectory;
 use crate::common::telemetry::sink::TelemetrySink;
 use crate::control::runtime::policy::RuntimePolicy;
-use crate::gateway::router::config::default_mode_enable;
-use crate::gateway::router::{GroupEntry, GroupRouter, LlmBackend};
+use crate::gateway::router::{GroupEntry, GroupRouter, LlmBackend, ModeEnable};
 use crate::replay::{
     create_replay_with_fallback, create_replay_with_probe_and_fallback_in, ProbeClient,
     ReplayConfig,
@@ -239,11 +238,7 @@ impl GroupControl {
             id: id.clone(),
             policy: policy_handle,
             replay,
-            enabled_modes: RwLock::new(if cfg.mode_enable.is_empty() {
-                default_mode_enable()
-            } else {
-                cfg.mode_enable.clone()
-            }),
+            enabled_modes: RwLock::new(cfg.mode_enable.clone()),
             mixed: std::sync::OnceLock::new(),
         });
         self.router.register(Arc::clone(&entry))?;
@@ -366,7 +361,7 @@ impl GroupControl {
         Ok(())
     }
 
-    pub fn put_modes(&self, id: &str, modes: BTreeMap<String, bool>) -> Result<()> {
+    pub fn put_modes(&self, id: &str, modes: ModeEnable) -> Result<()> {
         self.router
             .get(id)
             .ok_or_else(|| Error::NotFound(format!("group {id}")))?

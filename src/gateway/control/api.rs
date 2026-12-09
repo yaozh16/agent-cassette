@@ -427,7 +427,7 @@ pub async fn put_group_scripts(
 #[derive(serde::Deserialize)]
 pub struct ModesRequest {
     #[serde(default)]
-    mode_enable: std::collections::BTreeMap<String, bool>,
+    mode_enable: crate::gateway::router::ModeEnable,
 }
 
 pub async fn put_group_modes(

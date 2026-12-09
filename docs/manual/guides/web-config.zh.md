@@ -20,7 +20,15 @@ AGENT_CASSETTE_WEB_DIST=web/dist ./target/release/agent-cassette-web
 
 浏览器打开 `http://127.0.0.1:8081`，进入管理控制台。
 
-Web 进程会自动发现本机正在运行的核心服务，不需要配置核心 API 地址。
+核心服务与 Web 应以同一系统用户启动。Web 通过本机服务注册自动发现核心 API 地址，同一发现目录下需要有且仅有一个运行中的核心服务。
+
+Web 默认监听 `127.0.0.1:8081`。使用 `--listen` 或 `AGENT_CASSETTE_WEB_ADDR` 设置 Web 监听地址，命令行参数优先。该地址与核心 API 地址分别配置，两者的监听端口不能冲突。例如，让其它机器访问 Web 的 2095 端口：
+
+```bash
+./target/release/agent-cassette-web --listen 0.0.0.0:2095
+```
+
+浏览器打开 `http://服务器IP:2095`。启动日志中的 `web ui listening` 显示 Web 地址。
 
 ## Upstream 管理标签
 

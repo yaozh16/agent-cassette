@@ -14,11 +14,6 @@ pub trait Config:
         ""
     }
 
-    /// 配置示例（TOML 语法片段，多行用换行分隔）；供上层生成器导出为注释。
-    fn example() -> &'static str {
-        ""
-    }
-
     /// 跨字段约束校验（默认无）；from_json 边界处调用。
     fn validate(&self) -> Result<()> {
         Ok(())
@@ -40,8 +35,7 @@ pub trait Config:
     fn schema() -> schemars::Schema {
         let mut gen = schemars::SchemaGenerator::default();
         let mut value: serde_json::Value = gen.root_schema_for::<Self>().into();
-        // 只保留“当层取值”的 default：对象节点（有 properties）去掉整块 default，
-        // 消费方（生成器/UI）对无 default 的字段下钻子字段找默认。
+        // 子字段能表达的默认值由子字段提供；整体缺省另有取值时保留该取值。
         let defs = value.get("$defs").cloned();
         strip_object_defaults(&mut value, defs.as_ref());
         schemars::Schema::try_from(value).unwrap_or_else(|_| gen.root_schema_for::<Self>())
@@ -51,15 +45,20 @@ pub trait Config:
 fn strip_object_defaults(v: &mut serde_json::Value, defs: Option<&serde_json::Value>) {
     match v {
         serde_json::Value::Object(map) => {
-            if map.contains_key("properties") {
-                map.remove("default");
-            } else if let Some(ref_path) = map.get("$ref").and_then(|r| r.as_str()) {
-                let key = ref_path.rsplit('/').next().unwrap_or_default();
-                let is_object = defs
-                    .and_then(|d| d.get(key))
-                    .and_then(|t| t.get("properties"))
-                    .is_some();
-                if is_object {
+            let properties = map.get("properties").or_else(|| {
+                let key = map.get("$ref")?.as_str()?.rsplit('/').next()?;
+                defs?.get(key)?.get("properties")
+            });
+            if let (Some(properties), Some(default)) = (properties, map.get("default")) {
+                let overrides_field_default = default.as_object().is_some_and(|fields| {
+                    fields.iter().any(|(name, value)| {
+                        properties
+                            .get(name)
+                            .and_then(|field| field.get("default"))
+                            .is_some_and(|field_default| field_default != value)
+                    })
+                });
+                if !overrides_field_default {
                     map.remove("default");
                 }
             }

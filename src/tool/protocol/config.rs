@@ -1,19 +1,19 @@
 //! 沙箱端点由部署者分配，凭据从环境读取。
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Config {
-    /// 会话使用首个端点。主动执行按实例序号循环分配端点。
+    /// Allocated E2B sandbox endpoints. Sessions use the first endpoint. Active runs distribute instances cyclically across endpoints. An empty list provides no execution endpoint.
     pub(super) targets: Vec<Target>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Target {
-    /// 已分配的 E2B 沙箱 envd HTTP(S) 根地址。
+    /// Allocated E2B sandbox envd HTTP(S) base URL.
     pub sandbox_url: String,
-    /// 保存沙箱访问令牌的环境变量名。
+    /// Optional environment variable containing the sandbox access token. Omit when the sandbox requires no token.
     pub token_env: Option<String>,
 }

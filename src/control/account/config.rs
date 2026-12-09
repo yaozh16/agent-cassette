@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 /// 账号管理面参数（当前无配置项）。
 pub struct AccountControlConfig {}

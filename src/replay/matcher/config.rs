@@ -1,3 +1,5 @@
+//! Configuration fields and generated documentation for replay::matcher.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -28,10 +30,10 @@ impl SelectPolicy {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MatcherConfig {
-    /// 同 key 多候选选择策略。
+    /// Candidate selection: latest = newest recording (default), first = oldest recording, weighted = random selection by node weight, seed = uniform random selection. Random choices use the replay seed and request signature. Candidates are ordered by recording time, then script ID.
     #[serde(default)]
     pub select: SelectPolicy,
 }
@@ -44,4 +46,8 @@ impl Default for MatcherConfig {
             select: SelectPolicy::default(),
         }
     }
+}
+
+impl toml_config_fill::ConfigField for SelectPolicy {
+    type Overrides = Self;
 }

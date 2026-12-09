@@ -1,7 +1,7 @@
 //! Actrail 导出配置：receiver 地址与 comparison metadata 默认值。
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::helpers::error::{Error, Result};
 
@@ -9,39 +9,43 @@ const DEFAULT_ENDPOINT_KEY: &str = "llm-primary";
 const DEFAULT_SOURCE: &str = "agent-cassette";
 
 /// 录制成功后是否把原始请求直推 actrail-kv receiver。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ActrailConfig {
+    /// Push original requests to the Actrail receiver after successful recording. Requires receiver_url and endpoint_key.
     #[serde(default)]
     pub enabled: bool,
-    /// actrail-kv-receiver 的 base URL，例如 http://127.0.0.1:8089。
+    /// Actrail KV receiver base URL, for example http://127.0.0.1:8089.
     #[serde(default)]
     pub receiver_url: String,
+    /// Endpoint identifier included in Actrail comparison metadata.
     #[serde(default = "default_endpoint_key")]
     pub endpoint_key: String,
+    /// Optional agent identifier included in Actrail comparison metadata. Omit to leave unset.
     #[serde(default)]
     pub agent_key: Option<String>,
+    /// Optional model deployment identifier included in Actrail comparison metadata. Omit to leave unset.
     #[serde(default)]
     pub model_deployment_key: Option<String>,
-    /// 会话来源：none=不发；recorder=发送当前录制 session id（客户端 x-session-id 优先）。
+    /// Session metadata source: none = omit the session ID, recorder = use the recording session ID (client x-session-id takes precedence).
     #[serde(default = "default_session_source")]
     pub session_source: String,
+    /// Source label attached to Actrail exports.
     #[serde(default = "default_source")]
     pub source: String,
-    /// 行为捕获（拉方向）：从 actrailweb REST API 拉取 trace 并归档磁带 sidecar。
+    /// Fetch behavior traces from the Actrail web API and archive them as tape sidecars.
     #[serde(default)]
     pub capture: ActrailCaptureConfig,
 }
 
 /// actrailweb 行为捕获配置：API 地址与请求时限。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ActrailCaptureConfig {
-    /// actrailweb REST API base URL（例如 http://172.18.0.1:18080）；
-    /// 留空表示未部署，捕获端点返回不可用。
+    /// Actrail web REST API base URL, for example http://127.0.0.1:18080. An empty value makes capture unavailable.
     #[serde(default)]
     pub api_url: String,
-    /// 单请求超时（毫秒）。
+    /// Timeout for each capture API request in milliseconds.
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
 }

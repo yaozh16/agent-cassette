@@ -1,13 +1,17 @@
+//! Configuration fields and generated documentation for replay::shaping.
+
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::model::config::ModelConfig;
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DirectConfig {
+    /// Delay before the first response chunk in milliseconds (time to first token).
     #[serde(default = "default_ttft")]
     pub ttft_ms: u32,
+    /// Delay between subsequent response chunks in milliseconds (time per output token setting).
     #[serde(default = "default_tpot")]
     pub tpot_ms: u32,
 }
@@ -20,12 +24,15 @@ fn default_tpot() -> u32 {
     20
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShapingConfig {
+    /// Timing mode: direct = fixed delays, model = delays estimated from load and prefix length, recorded = original script timestamps. Probe behavior is configured separately under replay.probe.
     #[serde(default = "default_mode")]
     pub mode: String,
+    /// Fixed chunk delays used by direct mode.
     pub direct: DirectConfig,
+    /// Latency model parameters used by model mode.
     pub model: ModelConfig,
 }
 

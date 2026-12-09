@@ -2,12 +2,12 @@ use std::io;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error(transparent)]
+    ConfigFile(#[from] toml_config_fill::ConfigError),
     #[error("io: {0}")]
     Io(#[from] io::Error),
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("toml: {0}")]
-    Toml(#[from] toml::de::Error),
     #[error(
         "configuration `{path}` is invalid\n  expected: {expected}\n  example: {example}\n  actual: {actual}"
     )]

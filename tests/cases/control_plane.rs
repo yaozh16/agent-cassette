@@ -85,6 +85,14 @@ async fn control_plane_runtime_apis() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 404, "组 modes 收窄后 forward 应 404");
+    let invalid = client
+        .put(format!("{base}/internal/groups/g1/modes"))
+        .json(&serde_json::json!({"mode_enable": {"repaly": true}}))
+        .send()
+        .await
+        .unwrap();
+    assert!(invalid.status().is_client_error());
+
     let resp = client
         .post(format!("{base}/groups/g1/replay/v1/chat/completions"))
         .json(&body)

@@ -1,15 +1,20 @@
+//! Configuration fields and generated documentation for proxy::governance.
+
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::helpers::error::Result;
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GovernanceConfig {
+    /// Enable request rate limiting using a shared token bucket.
     #[serde(default)]
     pub enabled: bool,
+    /// Token refill rate in requests per second. Must be greater than zero when enabled.
     #[serde(default = "default_rate")]
     pub rate_per_sec: u64,
+    /// Maximum token bucket capacity in requests, including the initial burst.
     #[serde(default = "default_burst")]
     pub burst: u64,
 }

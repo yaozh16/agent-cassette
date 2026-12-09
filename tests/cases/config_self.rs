@@ -82,3 +82,75 @@ async fn schema_api_returns_single_root_schema() {
         "root schema 顶层应含 replay section"
     );
 }
+
+#[test]
+fn refresh_config_keeps_named_groups_and_upstreams() {
+    use std::{fs, process::Command};
+
+    let path = temp_dir("refresh-config").join("config.toml");
+    let generate = |options: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_agent-cassette"))
+            .arg("gen-config")
+            .args(options)
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    generate(&[]);
+    let mut config: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    config["proxy"]["provider"]["model"] = "operator-model".into();
+    let groups: toml::Table = toml::from_str(
+        "[team-a]\nmode_enable = { replay = true }\n[team-b]\nmode_enable = { record = true }",
+    )
+    .unwrap();
+    config["service_groups"] = toml::Value::Table(groups);
+    config["vcr"]["upstreams"] =
+        toml::from_str("['api.example.org']\norigin = 'https://upstream.example.org'").unwrap();
+    config["vcr"]
+        .as_table_mut()
+        .unwrap()
+        .remove("origin_timeout_ms");
+    let input = format!("# old file comment\n{}", toml::to_string(&config).unwrap());
+    fs::write(&path, input).unwrap();
+    generate(&[]);
+
+    let filled = fs::read_to_string(&path).unwrap();
+    assert!(filled.contains("# old file comment"));
+    let filled_values: toml::Value = toml::from_str(&filled).unwrap();
+    assert!(filled_values["vcr"]["origin_timeout_ms"].is_integer());
+    let (before_timeout, _) = filled.split_once("origin_timeout_ms =").unwrap();
+    assert!(before_timeout.lines().last().unwrap().starts_with("# "));
+    generate(&["--overwrite-comments"]);
+    let refreshed = fs::read_to_string(&path).unwrap();
+    let loaded = AppConfig::from_toml_str(&refreshed).unwrap();
+    assert_eq!(
+        loaded.to_json(),
+        AppConfig::from_toml_str(&filled).unwrap().to_json()
+    );
+    assert_eq!(loaded.proxy.provider.model, "operator-model");
+    assert_eq!(loaded.service_groups.len(), 2);
+    let values = loaded.to_json();
+    assert_eq!(
+        values["service_groups"]["team-a"]["mode_enable"]["replay"],
+        true
+    );
+    assert_eq!(
+        values["service_groups"]["team-a"]["mode_enable"]["record"],
+        false
+    );
+    assert_eq!(
+        values["service_groups"]["team-b"]["mode_enable"]["record"],
+        true
+    );
+    assert_eq!(
+        loaded.vcr.upstreams["api.example.org"].origin,
+        "https://upstream.example.org"
+    );
+    assert!(!refreshed.contains("# old file comment"));
+    assert!(refreshed.lines().any(|line| line.starts_with('#')));
+}

@@ -14,10 +14,7 @@
 ```text
 src/
 ├── lib.rs                    # crate 入口，pub use 各模块对外接口
-├── config.rs                 # 根配置：AppConfig 强类型装配 + config_sections() section 注册表
-├── config_loader/            # 根配置文件解析与字段路径诊断
-│   ├── mod.rs                # 配置加载接口导出
-│   └── loader.rs             # TOML 解析、逐层校验与面向用户的错误组装
+├── config.rs                 # AppConfig、TOML 模板与 section 注册表
 ├── tool/                     # 工具调用录放
 │   ├── config.rs             # 组合协议和 trace 配置
 │   ├── factory.rs            # 连接执行端口、trace 存储和会话服务
@@ -108,7 +105,7 @@ src/
 │   │   └── sse.rs            # SSE 流式事件装配
 │   ├── router/               # 模式路由与服务组两级路由
 │   │   ├── mod.rs            # ModeRouter/GroupRouter trait, RouterFactory
-│   │   ├── config.rs         # RouterConfig
+│   │   ├── config.rs         # RouterConfig 和五个入口的启用开关 ModeEnable
 │   │   ├── mode.rs           # 模式路由（转发/回放）
 │   │   └── group.rs          # 服务组两级路由（group → mode → protocol，默认组回落）
 │   ├── auth/                 # 鉴权与账户级限流
@@ -128,7 +125,7 @@ src/
 │   ├── config.rs             # UpstreamConfig，仅组合准入、探针与存储子模块 Config
 │   ├── model.rs              # 注册输入、脱敏记录、凭据来源与解析结果
 │   ├── service.rs            # 注册/替换/删除/默认选择/模型解析；写入前强制探测
-│   ├── probe.rs              # 携带真实凭据读取 Provider 模型目录并计时
+│   ├── probe.rs              # 携带真实凭据读取 Provider 模型目录并计时，HTTPS 信任内置公共根证书与系统根证书
 │   └── storage.rs            # 运行时目录下的私有 catalog 原子持久化（Unix 0600）
 ├── proxy/                    # 真实转发服务
 │   ├── mod.rs                # Proxy 对外接口导出
@@ -418,9 +415,8 @@ Web 和 `/internal/upstreams*` API 通过 `UpstreamService` 管理连接、模�
 
 ## 配置生成（内建于 agent-cassette）
 
-- 配置生成是 `agent-cassette` 的子命令，无独立二进制：`agent-cassette gen-config [example.toml] [配置文档]` 从 `config_sections()` 注册表（JsonSchema）生成 `config.example.toml` 与 `docs/manual/configuration.zh.md`，防止手写文档漂移；`agent-cassette schema` 输出 root JSON Schema；
-- 启动时若配置文件缺失，同样由 agent-cassette 内建渲染器从 schema 默认值生成带注释模板（标注 `# default` / `# required`）；
-- 每个 config 结构体派生 `Serialize + Deserialize + JsonSchema` 并实现 `Config`（见 `common/config`），section 名只出现在根 `config_sections()`，config 本身零感知。
+- `agent-cassette gen-config [--overwrite-comments] [配置路径] [Markdown 路径]` 使用 toml-config-fill 按配置结构体的字段文档生成 TOML。已有文件默认通过 `load_and_save` 补齐缺失配置，保留已有值和注释。`--overwrite-comments` 使用 `update` 重新生成字段注释。配置字段的英文文档注释说明用途、可选值及其含义，并按需说明单位、空值语义和生效条件。无配置字段的模块表标注 `Reserved for future configuration.`。
+- `agent-cassette schema` 和 Markdown 配置参考使用 JsonSchema。服务启动时读取并校验配置，缺少文件时提示生成命令。
 
 ## 测试约定
 

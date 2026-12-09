@@ -1,0 +1,45 @@
+- `README.md` <!-- Agent Cassette -->
+- `README.zh-CN.md` <!-- Agent Cassette -->
+- `docs/`
+  - `architecture/`
+    - `01-project_target.zh.md` <!-- 项目目标 -->
+    - `02-C4-graphs.zh.md` <!-- C4架构图 -->
+    - `02-c4-graphs/`
+      - `README.md` <!-- Agent Cassette 架构图 -->
+    - `03-code-layout-design.zh.md` <!-- 代码布局 -->
+    - `03-sequence-diagrams/`
+      - `01-replay-probe-modes.zh.md` <!-- 回放执行模式序列图 -->
+      - `02-replay-miss-fallback.zh.md` <!-- 剧本缺失回退转发（Replay Miss → Forward Fallback）时序图 -->
+      - `03-matcher-key-list-select.zh.md` <!-- 剧本同 key 多候选与选择策略（Key-List Candidate Select）时序图 -->
+      - `04-script-view-edit.zh.md` <!-- 剧本查看与编辑（Script View / Edit with Validation）时序图 -->
+    - `04-usecases.zh.md` <!-- 用例列举 -->
+    - `07-runtime-state-persistence.zh.md` <!-- 运行时配置持久化设计（ControlState） -->
+    - `08-web/`
+      - `01-controls-layout.zh.md` <!-- Web UI 控件依赖布局 -->
+      - `01-controls/`
+        - `01-script-mapping-explorer.zh.md` <!-- 请求映射浏览器控件规范 -->
+      - `02-themes/`
+        - `01-light-precision-lab.zh.md` <!-- 浅色精密实验台主题 -->
+      - `03-code-layout.zh.md` <!-- Web UI 代码布局 -->
+    - `10-replay-session-lock.zh.md` <!-- 回放锁带：per-chain 游标按序匹配设计 -->
+    - `doc-layout.md` <!-- 文档目录与用途索引 -->
+  - `e2b/`
+    - `ARCHITECTURE.md` <!-- E2B 沙箱录制/回放架构 -->
+  - `manual/`
+    - `README.md` <!-- 使用手册 -->
+    - `api.zh.md` <!-- API 参考 -->
+    - `concepts.zh.md` <!-- 核心概念 -->
+    - `configuration.zh.md` <!-- 配置参考 -->
+    - `demo-guide.zh.md` <!-- Agent Cassette 全链路操作手册（可复现演示） -->
+    - `guides/`
+      - `README.md` <!-- 操作指南 -->
+      - `deployment.zh.md` <!-- 部署 -->
+      - `governance.zh.md` <!-- 治理：限流与计费 -->
+      - `observability.zh.md` <!-- 观测与校准 -->
+      - `record-replay.zh.md` <!-- 录制与回放 -->
+      - `replay-migration.zh.md` <!-- 回放迁移：无 LLM 环境离线验证 -->
+      - `shaping-faults.zh.md` <!-- 整形与故障注入 -->
+      - `web-config.zh.md` <!-- 使用 Web 界面配置 -->
+    - `quickstart.zh.md` <!-- 快速开始 -->
+    - `tape-format.zh.md` <!-- 磁带数据格式说明 -->
+    - `troubleshooting.zh.md` <!-- 故障排查 -->

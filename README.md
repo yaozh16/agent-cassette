@@ -52,7 +52,7 @@ Reproduce: `python3 scripts/resource_bench.py` (requires `cargo build --release`
 
 ```bash
 cargo build --release
-cp config.example.toml config.toml
+./target/release/agent-cassette gen-config config.toml
 # Set proxy.provider in config.toml and export the key under its api_key_env name.
 ./target/release/agent-cassette -c config.toml    # run in foreground (default)
 ./target/release/agent-cassette -d -c config.toml # run in background
@@ -60,7 +60,7 @@ cp config.example.toml config.toml
 ./target/release/agent-cassette stop           # stop background instance
 ```
 
-Set `provider`, `api_base`, `model`, and `api_key_env` for your upstream in [config.example.toml](config.example.toml) after copying it to `config.toml`.
+Set `provider`, `api_base`, `model`, and `api_key_env` for your upstream in `config.toml`. Run `agent-cassette gen-config config.toml` again to fill missing settings and preserve existing values and comments. Add `--overwrite-comments` to regenerate field comments.
 
 Real Provider tests use the same `config.toml`. To test a separate upstream, set `AGENT_CASSETTE_E2E_PROVIDER`, `AGENT_CASSETTE_E2E_API_BASE`, `AGENT_CASSETTE_E2E_MODEL`, and `AGENT_CASSETTE_E2E_API_KEY_ENV` together. The last setting names the environment variable holding that upstream’s key.
 
@@ -70,16 +70,26 @@ The standalone `agent-cassette-web` binary (a Rust BFF hosting a React UI) is de
 
 ```bash
 # Build the UI (first time)
-cd web/ui && npm install && npm run build && cd ..
-# Build and start (defaults to proxying http://127.0.0.1:8080, listening on 127.0.0.1:8081)
+cd web/ui && npm install && npm run build && cd ../..
+# Build and start (Web listens on 127.0.0.1:8081 by default)
 cargo build --release -p agent-cassette-web
-AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web        # foreground
-AGENT_CASSETTE_API=http://127.0.0.1:8080 ./target/release/agent-cassette-web -d    # background
+./target/release/agent-cassette-web        # foreground
+./target/release/agent-cassette-web -d    # background
 ./target/release/agent-cassette-web status    # check background instance status
 ./target/release/agent-cassette-web stop      # stop background instance
 ```
 
-Open `http://127.0.0.1:8081` in a browser to manage service groups, policies, governance, and telemetry. The listen address defaults to localhost only; use `AGENT_CASSETTE_WEB_ADDR=0.0.0.0:8081` to allow access from other machines. The frontend interacts only through control-plane APIs and contains no data-plane logic; web reverse-proxies only allowlisted `/internal/*` control-plane paths, while data-plane traffic remains direct on localhost, avoiding exposing the web service as an open proxy.
+Start the local core service and Web as the same operating system user. Web discovers the core API address through local service registration. Exactly one core service must be running in the shared discovery directory.
+
+Open `http://127.0.0.1:8081` in a browser to manage service groups, policies, governance, and telemetry. Set the Web listen address with `--listen` or `AGENT_CASSETTE_WEB_ADDR`. The command-line option takes precedence. The Web listen address and core API address are configured separately and must not use conflicting listen ports.
+
+For example, allow other machines to access Web at `http://SERVER_IP:2095`:
+
+```bash
+./target/release/agent-cassette-web --listen 0.0.0.0:2095
+```
+
+The frontend interacts only through control-plane APIs and contains no data-plane logic. Web proxies only allowlisted `/internal/*` control-plane paths. Data-plane traffic remains direct on localhost.
 
 In background mode, PID / log files default to `data/agent-cassette.pid`, `data/agent-cassette.log` (web: `data/agent-cassette-web.pid`, `data/agent-cassette-web.log`) and can be overridden with `--pid-file` / `--log-file`.
 

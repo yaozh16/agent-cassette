@@ -1,9 +1,12 @@
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+//! Configuration fields and generated documentation for gateway::auth.
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+use schemars::JsonSchema;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AuthConfig {
+    /// Authentication switch. Not implemented yet.
     #[serde(default)]
     pub enabled: bool,
 }

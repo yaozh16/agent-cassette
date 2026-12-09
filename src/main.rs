@@ -56,8 +56,11 @@ enum Command {
     Tool,
     /// Start the service
     Start,
-    /// Regenerate config.example.toml and the configuration doc from schema
+    /// Generate or refresh a TOML config and optionally write the Markdown reference
     GenConfig {
+        /// Regenerate field comments while keeping configured values
+        #[arg(long)]
+        overwrite_comments: bool,
         /// Output path for the generated example config (default: config.example.toml)
         #[arg(value_name = "EXAMPLE")]
         example: Option<PathBuf>,
@@ -109,11 +112,15 @@ async fn run() -> Result<()> {
 
     let cli = Cli::parse();
     match &cli.command {
-        Some(Command::GenConfig { example, doc }) => {
+        Some(Command::GenConfig {
+            example,
+            doc,
+            overwrite_comments,
+        }) => {
             let example = example
                 .clone()
                 .unwrap_or_else(|| PathBuf::from("config.example.toml"));
-            std::fs::write(&example, agent_cassette::config::render_default_toml(true))?;
+            AppConfig::refresh_file(&example, *overwrite_comments)?;
             tracing::info!(path = %example.display(), "wrote generated config template");
             if let Some(doc) = doc.clone() {
                 std::fs::write(doc, agent_cassette::config::render_config_docs_md())?;

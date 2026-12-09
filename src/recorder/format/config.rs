@@ -1,9 +1,12 @@
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+//! Configuration fields and generated documentation for recorder::format.
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+use schemars::JsonSchema;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FormatterConfig {
+    /// Script formatter: openai = OpenAI format (default), anthropic = Anthropic format, custom = custom format. Other values use the OpenAI formatter.
     #[serde(default = "default_provider")]
     pub provider: String,
 }

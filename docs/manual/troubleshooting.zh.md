@@ -4,7 +4,7 @@
 
 | 症状 | 最可能原因 | 解法 |
 |---|---|---|
-| 启动报“config file not found...Generated a template from schema defaults” | 默认配置路径 `config.toml` 不存在 | 程序已自动从 schema 默认值生成模板（标注 `# default` / `# required`）；填写 `# required` 的 `CHANGE_ME` 字段后重启，或启动时显式传路径 |
+| 启动报 `config file not found` | 配置路径不存在 | 运行 `agent-cassette gen-config config.toml` 并填写上游配置，或用 `-c` 指定已有配置文件 |
 | 启动报凭据环境变量未设置 | 首启候选或已注册 Upstream 引用的环境变量不存在 | 设置对应环境变量；已启动时也可在 Web 的 Upstream 管理中改用其他引用或托管 Key |
 | 回放返回 `502 no script node matched` | 剧本不存在 / 请求内容不匹配 / 组候选集未包含 | 检查 `data/scripts/`；确认请求以剧本内容开头；检查组 `candidates`；重启 |
 | 访问 `/groups/xxx/...` 返回 `404` | 服务组不存在 / 已删除 / 模式未启用 | 查 `GET /internal/groups`；调整 `mode_enable` |

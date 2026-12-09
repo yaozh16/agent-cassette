@@ -1,13 +1,16 @@
+//! Configuration fields and generated documentation for recorder::hook::store.
+
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::helpers::error::{Error, Result};
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduledHookStoreConfig {
+    /// Scheduled hook plan JSON file, relative to operation_directory.root.
     #[serde(default = "default_path")]
     pub path: PathBuf,
 }

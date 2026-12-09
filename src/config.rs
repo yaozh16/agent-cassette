@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::config::{Config, SectionSpec};
 use crate::common::helpers::error::Result;
@@ -19,24 +19,36 @@ use crate::script_store::ScriptStoreConfig;
 use crate::telemetry::TelemetryConfig;
 
 /// 顶层强类型装配：字段名即 TOML section 名，仅此一处感知 section。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AppConfig {
+    /// Base directory for runtime files.
     #[serde(default)]
     pub operation_directory: OperationDirectoryConfig,
+    /// HTTP gateway and routing settings.
     pub gateway: GatewayConfig,
+    /// Upstream forwarding and governance settings.
     pub proxy: ProxyConfig,
+    /// Script recording and export settings.
     pub recorder: RecorderConfig,
+    /// Script replay, timing, and fault settings.
     pub replay: ReplayConfig,
+    /// Shared script storage settings.
     pub script_store: ScriptStoreConfig,
+    /// Runtime control and persistent state settings.
     pub control: ControlConfig,
+    /// Telemetry buffering and export settings.
     pub telemetry: TelemetryConfig,
+    /// MCP stdio recording and replay settings.
     #[serde(default)]
     pub mcp: McpConfig,
+    /// E2B tool session and trace settings.
     #[serde(default)]
     pub tool: crate::tool::ToolConfig,
+    /// HTTP traffic recording and replay settings.
     #[serde(default)]
     pub vcr: crate::vcr::VcrConfig,
+    /// Named service groups keyed by group ID. An empty table defines no additional groups. The ID default is reserved.
     #[serde(default)]
     pub service_groups: HashMap<String, ServiceGroupConfig>,
 }
@@ -71,7 +83,13 @@ impl Config for AppConfig {
 impl AppConfig {
     /// 根配置的文件级入口：整段 TOML 解析 + 逐层校验（仅根配置持有）。
     pub fn from_toml_str(s: &str) -> Result<Self> {
-        crate::config_loader::load(s)
+        let document = s
+            .parse::<toml_config_fill::toml_edit::DocumentMut>()
+            .map_err(toml_config_fill::ConfigError::from)?;
+        let (config, _) =
+            <Self as toml_config_fill::Config>::parse_toml_table(document.as_table())?;
+        config.validate()?;
+        Ok(config)
     }
 }
 
@@ -82,90 +100,66 @@ pub fn config_sections() -> Vec<SectionSpec> {
             "operation_directory",
             OperationDirectoryConfig::schema,
             OperationDirectoryConfig::summary(),
-            OperationDirectoryConfig::example(),
         ),
-        SectionSpec::new(
-            "gateway",
-            GatewayConfig::schema,
-            GatewayConfig::summary(),
-            GatewayConfig::example(),
-        ),
-        SectionSpec::new(
-            "proxy",
-            ProxyConfig::schema,
-            ProxyConfig::summary(),
-            ProxyConfig::example(),
-        ),
+        SectionSpec::new("gateway", GatewayConfig::schema, GatewayConfig::summary()),
+        SectionSpec::new("proxy", ProxyConfig::schema, ProxyConfig::summary()),
         SectionSpec::new(
             "recorder",
             RecorderConfig::schema,
             RecorderConfig::summary(),
-            RecorderConfig::example(),
         ),
-        SectionSpec::new(
-            "replay",
-            ReplayConfig::schema,
-            ReplayConfig::summary(),
-            ReplayConfig::example(),
-        ),
+        SectionSpec::new("replay", ReplayConfig::schema, ReplayConfig::summary()),
         SectionSpec::new(
             "script_store",
             ScriptStoreConfig::schema,
             ScriptStoreConfig::summary(),
-            ScriptStoreConfig::example(),
         ),
-        SectionSpec::new(
-            "control",
-            ControlConfig::schema,
-            ControlConfig::summary(),
-            ControlConfig::example(),
-        ),
+        SectionSpec::new("control", ControlConfig::schema, ControlConfig::summary()),
         SectionSpec::new(
             "telemetry",
             TelemetryConfig::schema,
             TelemetryConfig::summary(),
-            TelemetryConfig::example(),
         ),
-        SectionSpec::new(
-            "tool",
-            crate::tool::ToolConfig::schema,
-            "E2B tool trace",
-            "",
-        ),
-        SectionSpec::new(
-            "mcp",
-            McpConfig::schema,
-            McpConfig::summary(),
-            McpConfig::example(),
-        ),
+        SectionSpec::new("tool", crate::tool::ToolConfig::schema, "E2B tool trace"),
+        SectionSpec::new("mcp", McpConfig::schema, McpConfig::summary()),
         SectionSpec::new(
             "vcr",
             crate::vcr::VcrConfig::schema,
             crate::vcr::VcrConfig::summary(),
-            crate::vcr::VcrConfig::example(),
         ),
     ]
 }
 
-/// 从配置 schema 默认值生成整份 TOML 模板；`annotate=true` 时每行标注
-/// `# default`（默认值）或 `# required`（必填，需填写后启动）。
-pub fn render_default_toml(annotate: bool) -> String {
-    let mut out = String::new();
-    out.push_str("# 由配置 schema 默认值生成的模板。\n");
-    out.push_str("# 注释行 # default = 取自默认值；# required = 必填，需填写后启动。\n\n");
-    for spec in config_sections() {
-        let schema: serde_json::Value = (spec.schema)().into();
-        if annotate && !spec.summary.is_empty() {
-            out.push_str(&format!("# {}: {}\n", spec.path, spec.summary));
-        }
-        if annotate && !spec.example.is_empty() {
-            for line in spec.example.lines() {
-                out.push_str(&format!("#   {line}\n"));
-            }
-        }
-        render_section(&schema, &schema, spec.path, &mut out, annotate);
+impl toml_config_fill::RootConfig for AppConfig {}
+
+impl AppConfig {
+    fn template() -> Self {
+        let mut config = Self::default();
+        config.proxy.provider = crate::proxy::provider::config::ProviderConfig::template();
+        config
     }
-    out
+
+    pub fn refresh_file(path: &std::path::Path, overwrite_comments: bool) -> Result<()> {
+        use toml_config_fill::RootConfig;
+        if !path.try_exists()? {
+            Self::template().update(path, &[])?;
+        } else if overwrite_comments {
+            Self::load(path, &[])?.update(path, &[])?;
+        } else {
+            Self::load_and_save(path, &[])?;
+        }
+        Ok(())
+    }
+}
+
+pub fn render_default_toml(annotate: bool) -> String {
+    let config = AppConfig::template();
+    if annotate {
+        let table = toml_config_fill::Config::to_toml_table(&config);
+        toml_config_fill::toml_edit::DocumentMut::from(table).to_string()
+    } else {
+        toml_config_fill::toml_edit::ser::to_string(&config).expect("configuration template")
+    }
 }
 
 /// 生成配置文档（markdown 表格，字段/类型/默认/说明来自 schema）。
@@ -175,6 +169,9 @@ pub fn render_config_docs_md() -> String {
     );
     for spec in config_sections() {
         let schema: serde_json::Value = (spec.schema)().into();
+        if !out.ends_with("\n\n") {
+            out.push('\n');
+        }
         out.push_str(&format!("## {}\n\n", spec.path));
         if !spec.summary.is_empty() {
             out.push_str(&format!("> {}\n\n", spec.summary));
@@ -185,7 +182,6 @@ pub fn render_config_docs_md() -> String {
         for (path, ty, default, desc) in rows {
             out.push_str(&format!("| `{path}` | `{ty}` | `{default}` | {desc} |\n"));
         }
-        out.push('\n');
     }
     out
 }
@@ -203,6 +199,15 @@ fn collect_doc_fields(
             let path = format!("{prefix}.{k}");
             let child = resolve_ref(v, root);
             if child.get("properties").is_some() {
+                if let Some(default) = v.get("default") {
+                    let description = v["description"].as_str().unwrap_or_default();
+                    rows.push((
+                        path.clone(),
+                        "object".into(),
+                        default.to_string(),
+                        description.into(),
+                    ));
+                }
                 collect_doc_fields(child, root, &path, rows);
             } else {
                 if let Some(any) = child.get("anyOf").and_then(|a| a.as_array()) {
@@ -229,9 +234,9 @@ fn collect_doc_fields(
                 } else {
                     default
                 };
-                let desc = child
+                let desc = v
                     .get("description")
-                    .or_else(|| v.get("description"))
+                    .or_else(|| child.get("description"))
                     .and_then(|d| d.as_str())
                     .unwrap_or("")
                     .to_string();
@@ -260,134 +265,6 @@ fn collect_doc_fields(
     }
 }
 
-fn render_section(
-    schema: &serde_json::Value,
-    root: &serde_json::Value,
-    path: &str,
-    out: &mut String,
-    annotate: bool,
-) {
-    let s = resolve_ref(schema, root);
-    if let Some(props) = s.get("properties").and_then(|p| p.as_object()) {
-        out.push_str(&format!("[{path}]\n"));
-        // 第一遍：本节标量/数组/映射字段（子 section 头之前必须输出完本节的裸键）
-        for (k, v) in props {
-            let child = resolve_ref(v, root);
-            let child_is_object = child.get("properties").is_some()
-                || (child.get("type").and_then(|t| t.as_str()) == Some("object")
-                    && !is_map_schema(child));
-            if child_is_object {
-                continue;
-            }
-            let default = v.get("default").or_else(|| child.get("default"));
-            match default {
-                Some(d) if !d.is_null() => {
-                    emit_desc_options(v, child, out, annotate);
-                    let val = json_literal(d);
-                    if annotate {
-                        if d.is_object() {
-                            out.push_str("# default\n");
-                        } else {
-                            out.push_str(&format!("# default: {val}\n"));
-                        }
-                    }
-                    out.push_str(&format!("{k} = {val}\n"));
-                }
-                Some(_) => {
-                    // 可选字段（null 默认）：以注释形式展示，附说明
-                    if annotate {
-                        let desc = v
-                            .get("description")
-                            .or_else(|| child.get("description"))
-                            .and_then(|d| d.as_str())
-                            .unwrap_or("optional");
-                        out.push_str(&format!("# {k}: {desc}\n"));
-                    }
-                }
-                None => {
-                    emit_desc_options(v, child, out, annotate);
-                    if annotate {
-                        out.push_str("# required\n");
-                    }
-                    out.push_str(&format!("{k} = {}\n", placeholder_literal(child)));
-                }
-            }
-        }
-        out.push('\n');
-        // 第二遍：递归子 section
-        for (k, v) in props {
-            let child = resolve_ref(v, root);
-            let child_is_object = child.get("properties").is_some()
-                || (child.get("type").and_then(|t| t.as_str()) == Some("object")
-                    && !is_map_schema(child));
-            if child_is_object {
-                render_section(v, root, &format!("{path}.{k}"), out, annotate);
-            }
-        }
-    } else if s.get("type").and_then(|t| t.as_str()) == Some("object") && !is_map_schema(s) {
-        // 预留/空 section：以注释形式展示并附说明（sshd_config 风格）
-        let desc = s
-            .get("description")
-            .and_then(|d| d.as_str())
-            .unwrap_or("reserved, no configurable fields yet");
-        out.push_str(&format!("# [{path}] {desc}\n"));
-    } else if let Some(default) = schema.get("default") {
-        if let Some(map) = default.as_object() {
-            out.push_str(&format!("[{path}]\n"));
-            if annotate {
-                out.push_str("# default\n");
-            }
-            for (k, v) in map {
-                out.push_str(&format!("{k} = {}\n", json_literal(v)));
-            }
-            out.push('\n');
-        } else {
-            if annotate {
-                out.push_str(&format!("# default: {}\n", json_literal(default)));
-            }
-            out.push_str(&format!("{path} = {}\n", json_literal(default)));
-        }
-    }
-}
-
-/// additionalProperties 为对象（schema）时是 map 类配置（如 mode_enable）；
-/// 为 false/缺省时是普通对象。
-fn is_map_schema(s: &serde_json::Value) -> bool {
-    s.get("additionalProperties")
-        .map(|v| v.is_object())
-        .unwrap_or(false)
-}
-
-fn emit_desc_options(
-    v: &serde_json::Value,
-    child: &serde_json::Value,
-    out: &mut String,
-    annotate: bool,
-) {
-    if !annotate {
-        return;
-    }
-    let desc = v
-        .get("description")
-        .or_else(|| child.get("description"))
-        .and_then(|d| d.as_str())
-        .unwrap_or("");
-    let enum_opts: Vec<&str> = child
-        .get("enum")
-        .and_then(|e| e.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
-        .unwrap_or_default();
-    if !desc.is_empty() {
-        // 多行 description（doc comment 换行）逐行补 # 前缀，防止泄漏为裸 TOML。
-        for line in desc.lines() {
-            out.push_str(&format!("# {line}\n"));
-        }
-    }
-    if !enum_opts.is_empty() {
-        out.push_str(&format!("# options: {}\n", enum_opts.join(" | ")));
-    }
-}
-
 fn resolve_ref<'a>(
     schema: &'a serde_json::Value,
     root: &'a serde_json::Value,
@@ -401,70 +278,6 @@ fn resolve_ref<'a>(
                 .unwrap_or(schema)
         }
         None => schema,
-    }
-}
-
-fn json_literal(v: &serde_json::Value) -> String {
-    match v {
-        serde_json::Value::Null => String::new(),
-        serde_json::Value::Bool(b) => b.to_string(),
-        serde_json::Value::Number(n) => n.to_string(),
-        serde_json::Value::String(s) => toml::Value::String(s.clone()).to_string(),
-        serde_json::Value::Array(items) => {
-            let arr: Vec<toml::Value> = items.iter().filter_map(json_to_toml).collect();
-            toml::Value::Array(arr).to_string()
-        }
-        serde_json::Value::Object(map) => {
-            let parts: Vec<String> = map
-                .iter()
-                .filter_map(|(k, v)| json_to_toml(v).map(|tv| format!("{k} = {tv}")))
-                .collect();
-            format!("{{ {} }}", parts.join(", "))
-        }
-    }
-}
-
-fn json_to_toml(v: &serde_json::Value) -> Option<toml::Value> {
-    match v {
-        serde_json::Value::Null => None,
-        serde_json::Value::Bool(b) => Some(toml::Value::Boolean(*b)),
-        serde_json::Value::Number(n) => n
-            .as_i64()
-            .map(toml::Value::Integer)
-            .or_else(|| n.as_f64().map(toml::Value::Float)),
-        serde_json::Value::String(s) => Some(toml::Value::String(s.clone())),
-        serde_json::Value::Array(a) => Some(toml::Value::Array(
-            a.iter().filter_map(json_to_toml).collect(),
-        )),
-        serde_json::Value::Object(m) => {
-            let mut t = toml::map::Map::new();
-            for (k, v) in m {
-                if let Some(tv) = json_to_toml(v) {
-                    t.insert(k.clone(), tv);
-                }
-            }
-            Some(toml::Value::Table(t))
-        }
-    }
-}
-
-fn placeholder_literal(s: &serde_json::Value) -> String {
-    match s.get("type").and_then(|t| t.as_str()) {
-        Some("array") => s
-            .get("items")
-            .map(|items| format!("[{}]", placeholder_literal(items)))
-            .unwrap_or_else(|| "[]".into()),
-        Some("string") => s
-            .get("enum")
-            .and_then(|e| e.as_array())
-            .and_then(|e| e.first())
-            .and_then(|v| v.as_str())
-            .map(|v| json_literal(&serde_json::json!(v)))
-            .unwrap_or_else(|| "\"CHANGE_ME\"".into()),
-        Some("integer") => "0".into(),
-        Some("number") => "0.0".into(),
-        Some("boolean") => "false".into(),
-        _ => "\"CHANGE_ME\"".into(),
     }
 }
 

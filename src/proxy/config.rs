@@ -1,5 +1,7 @@
+//! Configuration fields and generated documentation for proxy.
+
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::helpers::error::Result;
 
@@ -10,16 +12,22 @@ use super::provider::config::ProviderConfig;
 use super::telemetry::config::ProxyTelemetryConfig;
 use super::trajectory::config::TrajectoryConfig;
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProxyConfig {
+    /// Forwarding and recording settings.
     pub forward: ForwardConfig,
+    /// Request rate limiting settings.
     pub governance: GovernanceConfig,
+    /// Upstream account settings. Reserved for future configuration.
     #[serde(default)]
     pub account: AccountConfig,
+    /// First-start upstream registration settings.
     pub provider: ProviderConfig,
+    /// Request trajectory settings. Reserved for future configuration.
     #[serde(default)]
     pub trajectory: TrajectoryConfig,
+    /// Forwarding telemetry settings. Reserved for future configuration.
     #[serde(default)]
     pub telemetry: ProxyTelemetryConfig,
 }
@@ -27,10 +35,6 @@ pub struct ProxyConfig {
 impl crate::common::config::Config for ProxyConfig {
     fn summary() -> &'static str {
         "real forward service: upstream-backed provider adapters, governance, trajectory, probe timing"
-    }
-
-    fn example() -> &'static str {
-        "[proxy.provider]\nprovider = \"<provider-name>\"\nmodel = \"<model-id>\"\napi_base = \"https://provider.example/v1\"\napi_key_env = \"PROVIDER_API_KEY\""
     }
 
     fn validate(&self) -> Result<()> {

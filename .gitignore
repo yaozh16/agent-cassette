@@ -19,6 +19,7 @@ __pycache__/
 
 # config.toml
 config.toml
+*.toml.bak
 
 # codex, agents, and github directories
 .codex/

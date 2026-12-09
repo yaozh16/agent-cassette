@@ -310,7 +310,7 @@ impl McpService {
         };
 
         let calls = self.store.load_calls(session_id)?;
-        let mut matching: VecDeque<&McpCallRecord> = calls
+        let matching: VecDeque<&McpCallRecord> = calls
             .iter()
             .filter(|record| call_key(record) == key)
             .collect();

@@ -1,17 +1,22 @@
+//! Configuration fields and generated documentation for telemetry.
+
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::helpers::error::Result;
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TelemetryConfig {
+    /// Telemetry NDJSON output file, relative to operation_directory.root.
     #[serde(default = "default_export")]
     pub export_path: PathBuf,
+    /// Maximum number of queued telemetry events. Must be greater than zero.
     #[serde(default = "default_capacity")]
     pub buffer_capacity: usize,
+    /// Interval between telemetry flushes in milliseconds. Use a positive value.
     #[serde(default = "default_flush_ms")]
     pub flush_interval_ms: u64,
 }
@@ -31,10 +36,6 @@ fn default_flush_ms() -> u64 {
 impl crate::common::config::Config for TelemetryConfig {
     fn summary() -> &'static str {
         "telemetry export: ingest, correlation, buffering, export"
-    }
-
-    fn example() -> &'static str {
-        "export_path = \"data/telemetry.ndjson\""
     }
 
     fn validate(&self) -> Result<()> {

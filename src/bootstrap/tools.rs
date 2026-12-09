@@ -13,16 +13,16 @@ use crate::{
     telemetry::{start_telemetry_in, TelemetryConfig},
     tool::ToolConfig,
 };
-use serde::Deserialize;
+use serde::Serialize;
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Serialize, toml_config_fill::Config)]
 #[serde(default)]
 struct Gateway {
     transport: TransportConfig,
     auth: AuthConfig,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Serialize, toml_config_fill::Config)]
 #[serde(default)]
 struct Settings {
     operation_directory: OperationDirectoryConfig,
@@ -32,7 +32,11 @@ struct Settings {
 }
 
 pub async fn serve_tools(raw: &str) -> Result<()> {
-    let config: Settings = toml::from_str(raw)?;
+    let document = raw
+        .parse::<toml_config_fill::toml_edit::DocumentMut>()
+        .map_err(toml_config_fill::ConfigError::from)?;
+    let (config, _) =
+        <Settings as toml_config_fill::Config>::parse_toml_table(document.as_table())?;
     config.gateway.transport.validate()?;
     config.telemetry.validate()?;
     config.operation_directory.validate()?;

@@ -1,48 +1,73 @@
-use std::collections::BTreeMap;
+//! 网关默认路由及各入口的启用开关。
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::helpers::error::Result;
 use crate::control::runtime::policy::Mode;
 
-/// 全部模式（record 复用 forward 后端；replay-proxy 复用 replay 后端）。
-pub const KNOWN_MODES: [&str; 5] = ["forward", "record", "replay", "replay-proxy", "mixed"];
-
-/// 模式启用默认值：全部开启。
-pub(crate) fn default_mode_enable() -> BTreeMap<String, bool> {
-    KNOWN_MODES.iter().map(|m| (m.to_string(), true)).collect()
+/// 显式配置时，只启用值为 true 的入口。
+#[derive(Debug, Clone, Default, Serialize, toml_config_fill::Config, JsonSchema)]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
+pub struct ModeEnable {
+    /// Enable upstream forwarding endpoints.
+    forward: bool,
+    /// Enable upstream forwarding with response timing adjustments.
+    mixed: bool,
+    /// Enable forwarding endpoints that record responses into scripts.
+    record: bool,
+    /// Enable script replay endpoints.
+    replay: bool,
+    /// Enable script replay synchronized with a real upstream probe.
+    replay_proxy: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+impl ModeEnable {
+    pub(crate) fn all() -> Self {
+        Self {
+            forward: true,
+            mixed: true,
+            record: true,
+            replay: true,
+            replay_proxy: true,
+        }
+    }
+
+    pub(crate) fn enabled_names(&self) -> impl Iterator<Item = &'static str> {
+        [
+            ("forward", self.forward),
+            ("mixed", self.mixed),
+            ("record", self.record),
+            ("replay", self.replay),
+            ("replay-proxy", self.replay_proxy),
+        ]
+        .into_iter()
+        .filter_map(|(name, enabled)| enabled.then_some(name))
+    }
+
+    pub(crate) fn enabled(&self, name: &str) -> bool {
+        self.enabled_names().any(|mode| mode == name)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RouterConfig {
+    /// Request mode: forward = upstream response, replay = script response, mixed = shaped upstream response, replay-proxy = probe-synchronized script response. Must be enabled in mode_enable.
     #[serde(default)]
     pub default_mode: Mode,
-    /// 各模式启用开关；未列出的模式视为禁用，字段整体缺省 = 全部启用。
-    #[serde(default = "default_mode_enable")]
-    pub mode_enable: BTreeMap<String, bool>,
+    /// Enable individual mode endpoints. If this table is omitted, all modes are enabled. If provided, omitted switches are disabled.
+    #[serde(default = "ModeEnable::all")]
+    pub mode_enable: ModeEnable,
 }
 
 impl crate::common::config::Config for RouterConfig {
     fn validate(&self) -> Result<()> {
-        if !self
-            .mode_enable
-            .get(self.default_mode.as_str())
-            .copied()
-            .unwrap_or(false)
-        {
+        if !self.mode_enable.enabled(self.default_mode.as_str()) {
             return Err(crate::common::helpers::error::Error::Invalid(format!(
                 "gateway.router.default_mode '{}' must be enabled in mode_enable",
                 self.default_mode.as_str()
             )));
-        }
-        for key in self.mode_enable.keys() {
-            if !KNOWN_MODES.contains(&key.as_str()) {
-                return Err(crate::common::helpers::error::Error::Invalid(format!(
-                    "gateway.router.mode_enable: unknown mode '{key}'"
-                )));
-            }
         }
         Ok(())
     }
@@ -52,7 +77,7 @@ impl Default for RouterConfig {
     fn default() -> Self {
         Self {
             default_mode: Mode::default(),
-            mode_enable: default_mode_enable(),
+            mode_enable: ModeEnable::all(),
         }
     }
 }

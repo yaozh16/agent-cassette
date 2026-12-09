@@ -1,13 +1,18 @@
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+//! Configuration fields and generated documentation for common::hook_execution::cli.
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+use schemars::JsonSchema;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CliExecuteConfig {
+    /// Allow CLI hook execution when enabled.
     #[serde(default = "default_enabled")]
     pub enabled: bool,
+    /// Maximum duration of each hook process in milliseconds. Must be greater than zero.
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
+    /// Allowed executable names or paths, matched exactly. An empty list allows any program.
     #[serde(default)]
     pub allowed_programs: Vec<String>,
 }

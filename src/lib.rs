@@ -5,7 +5,6 @@
 pub mod bootstrap;
 pub mod common;
 pub mod config;
-mod config_loader;
 pub mod control;
 pub mod gateway;
 pub mod mcp;

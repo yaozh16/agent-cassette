@@ -1,13 +1,16 @@
+//! Configuration fields and generated documentation for script_store.
+
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::helpers::error::Result;
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ScriptStoreConfig {
+    /// Shared script storage directory, relative to operation_directory.root.
     #[serde(default = "default_root")]
     pub root: PathBuf,
 }
@@ -19,10 +22,6 @@ fn default_root() -> PathBuf {
 impl crate::common::config::Config for ScriptStoreConfig {
     fn summary() -> &'static str {
         "script store: versioned file storage and metadata"
-    }
-
-    fn example() -> &'static str {
-        "root = \"data/scripts\""
     }
 
     fn validate(&self) -> Result<()> {

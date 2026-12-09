@@ -1,12 +1,15 @@
+//! Configuration fields and generated documentation for control::state.
+
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 /// 运行时状态文件路径配置。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ControlStateConfig {
+    /// Persistent control state JSON file, relative to operation_directory.root.
     #[serde(default = "default_state_file")]
     pub state_file: PathBuf,
 }

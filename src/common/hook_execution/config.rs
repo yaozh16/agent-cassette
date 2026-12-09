@@ -1,13 +1,16 @@
+//! Configuration fields and generated documentation for common::hook_execution.
+
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::helpers::error::{Error, Result};
 
 use super::cli::CliExecuteConfig;
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HookExecutionConfig {
+    /// CLI hook process execution settings.
     #[serde(default)]
     pub cli: CliExecuteConfig,
 }

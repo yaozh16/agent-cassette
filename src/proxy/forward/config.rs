@@ -1,9 +1,12 @@
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+//! Configuration fields and generated documentation for proxy::forward.
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+use schemars::JsonSchema;
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ForwardConfig {
+    /// Record forwarded requests and responses into scripts when enabled.
     #[serde(default)]
     pub recording: bool,
 }

@@ -1,19 +1,19 @@
 //! MCP 网关配置：磁带根目录与回放时延策略。
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::config::Config;
 use crate::common::helpers::error::Result;
 
 /// MCP 网关：stdio JSON-RPC 录制 / 回放平面。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct McpConfig {
-    /// MCP 磁带根目录（root 相对运行目录）。
+    /// MCP tape directory, relative to operation_directory.root.
     #[serde(default = "default_root")]
     pub root: String,
-    /// 回放时延：recorded = 按录制时长回放；instant = 立即返回。
+    /// Replay timing: recorded = wait for the recorded duration, instant = return immediately.
     #[serde(default = "default_replay_timing")]
     pub replay_timing: String,
 }
@@ -40,10 +40,6 @@ impl Default for McpConfig {
 impl Config for McpConfig {
     fn summary() -> &'static str {
         "MCP stdio 网关：录制直通观测 + 回放内容寻址"
-    }
-
-    fn example() -> &'static str {
-        "[mcp]\nroot = \"data/mcp\"\nreplay_timing = \"recorded\""
     }
 
     fn validate(&self) -> Result<()> {

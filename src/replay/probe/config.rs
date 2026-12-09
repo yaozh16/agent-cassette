@@ -1,3 +1,5 @@
+//! Configuration fields and generated documentation for replay::probe.
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -58,24 +60,31 @@ pub enum ProbeOnError {
 }
 
 /// 探针配置：与 shaping.mode 正交，只控制“是否探针、如何门控”。
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProbeConfig {
+    /// Enable real upstream probes during replay. The replay-proxy endpoint also enables probing.
     #[serde(default)]
     pub enabled: bool,
+    /// Probe mode: sync = gate script output on upstream first response and stream completion, async = measure upstream timing without delaying script output.
     #[serde(default)]
     pub mode: ProbeMode,
+    /// Tail timing after a synchronous probe completes: burst = emit remaining chunks immediately, paced = follow shaping delays, recorded = follow recorded script timestamps.
     #[serde(default)]
     pub sync_tail: SyncTailMode,
+    /// Maximum output tokens requested from the probe upstream. Must be greater than zero.
     #[serde(default = "default_max_tokens")]
     pub max_tokens: u32,
+    /// Remove tool definitions and tool choice from probe requests when enabled.
     #[serde(default = "default_strip_tools")]
     pub strip_tools: bool,
+    /// Probe timeout in milliseconds. Must be greater than zero.
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
+    /// Probe failure behavior: fallback_direct = continue ordinary replay using the prepared tail timing, fail = fail the request.
     #[serde(default)]
     pub on_error: ProbeOnError,
-    /// 探针并发上限（启动期资源限制，不做热调）。
+    /// Maximum concurrent probes. Must be greater than zero. Applied at startup and not changed by runtime policy updates.
     #[serde(default = "default_max_concurrency")]
     pub max_concurrency: usize,
 }
@@ -138,4 +147,16 @@ impl crate::common::config::Config for ProbeConfig {
         }
         Ok(())
     }
+}
+
+impl toml_config_fill::ConfigField for ProbeMode {
+    type Overrides = Self;
+}
+
+impl toml_config_fill::ConfigField for SyncTailMode {
+    type Overrides = Self;
+}
+
+impl toml_config_fill::ConfigField for ProbeOnError {
+    type Overrides = Self;
 }

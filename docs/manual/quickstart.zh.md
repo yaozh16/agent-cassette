@@ -15,26 +15,18 @@ cargo build --release
 
 ## 第 2 步：准备配置
 
-直接启动即可：若 `config.toml` 不存在，程序会自动从配置 schema 的默认值生成一份模板并提示位置（行尾标注 `# default` 为默认值、`# required` 为必填字段）。也可手动准备：
+运行以下命令创建配置。再次运行会保留已有值和注释，并为补入的字段带上配置定义中的说明。需要重新生成已有字段的注释时，使用 `agent-cassette gen-config --overwrite-comments config.toml`。
 
 ```bash
-cp config.example.toml config.toml
-export PROVIDER_API_KEY=your_key   # 与 config.toml 中 proxy.provider.api_key_env 对应
+./target/release/agent-cassette gen-config config.toml
 ```
 
-必填字段（`# required`）为 `CHANGE_ME` 占位，启动前需填写：
-
-- `gateway.transport.listen_addr`（如 `127.0.0.1:8080`）
-- `proxy.provider.*`（首启 Upstream 候选的 `provider` / `model` / `api_base` / `api_key_env`；启动时会真实读取模型目录并拒绝无效模型或 Key）
-- `script_store.root`（如 `data/scripts`）
-- `telemetry.export_path`（如 `data/telemetry.ndjson`）
-
-> 启动命令**不带参数时默认读取 `config.toml`**（见下一步）；缺失时会自动生成模板，填写必填字段后重启即可。
+填写 `proxy.provider` 下的四个 `CHANGE_ME` 字段。`api_key_env` 填写保存密钥的环境变量名，并在启动环境中设置该变量。
 
 ## 第 3 步：启动
 
 ```bash
-./target/release/agent-cassette config.toml
+./target/release/agent-cassette -c config.toml
 # 或省略参数（默认读 config.toml）：./target/release/agent-cassette
 ```
 

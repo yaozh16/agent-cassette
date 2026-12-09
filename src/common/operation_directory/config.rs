@@ -1,11 +1,14 @@
+//! Configuration fields and generated documentation for common::operation_directory.
+
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, toml_config_fill::Config, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OperationDirectoryConfig {
+    /// Base directory for relative runtime paths. Relative values are resolved from the process working directory.
     #[serde(default = "default_root")]
     pub root: PathBuf,
 }
@@ -13,10 +16,6 @@ pub struct OperationDirectoryConfig {
 impl crate::common::config::Config for OperationDirectoryConfig {
     fn summary() -> &'static str {
         "instance-scoped base directory for relative runtime paths"
-    }
-
-    fn example() -> &'static str {
-        "root = \".\""
     }
 
     fn validate(&self) -> crate::common::helpers::error::Result<()> {

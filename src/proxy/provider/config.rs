@@ -1,18 +1,20 @@
+//! Configuration fields and generated documentation for proxy::provider.
+
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::common::helpers::error::Result;
 
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderConfig {
-    /// 首启候选的显示名称；不用于猜测协议或模型。
+    /// Display name of the upstream registered on first startup. Does not determine its protocol or model.
     pub provider: String,
-    /// 首启注册前必须在真实模型目录中存在的默认模型。
+    /// Default model ID. Must exist in the real upstream model catalog before registration.
     pub model: String,
-    /// 首启候选的 Provider API 基础 URL。
+    /// Provider API base URL used for first-start registration.
     pub api_base: String,
-    /// 首启候选的凭据环境变量名；只保存引用，不保存 Key。
+    /// Name of the environment variable containing the provider API key. Store the variable name here, not the key.
     pub api_key_env: String,
 }
 
@@ -39,6 +41,17 @@ impl crate::common::config::Config for ProviderConfig {
             ));
         }
         Ok(())
+    }
+}
+
+impl ProviderConfig {
+    pub(crate) fn template() -> Self {
+        Self {
+            provider: "CHANGE_ME".into(),
+            model: "CHANGE_ME".into(),
+            api_base: "CHANGE_ME".into(),
+            api_key_env: "CHANGE_ME".into(),
+        }
     }
 }
 
