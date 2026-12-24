@@ -121,7 +121,7 @@ impl Recording {
             .headers
             .get("content-type")
             .is_some_and(|ct| ct.contains("connect+"))
-            .then(crate::tool::protocol::Decoder::default);
+            .then(crate::common::helpers::connect::Decoder::default);
         let wrapped = stream::try_unfold(
             Some((response.stream, call, pending, decoder)),
             move |state| async move {

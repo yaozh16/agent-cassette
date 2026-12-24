@@ -12,7 +12,7 @@
 
 ```toml
 [gateway.transport]
-listen_addr = "127.0.0.1:8080"
+listen_addr = "127.0.0.1:28652"
 
 [[tool.protocol.targets]]
 sandbox_url = "http://127.0.0.1:49983"
@@ -32,7 +32,7 @@ cargo build --release
 以下命令在另一终端执行，需要 `curl` 和 `jq`。`CASSETTE_URL` 指向核心或工具服务地址，Web 管理端口不接收工具数据请求。
 
 ```bash
-CASSETTE_URL=http://127.0.0.1:8080
+CASSETTE_URL=http://127.0.0.1:28652
 ```
 
 ## 2. 创建录制会话
@@ -67,7 +67,7 @@ from e2b import Sandbox
 sandbox = Sandbox.connect(
     "替换为返回的会话 id",
     debug=True,
-    sandbox_url="http://127.0.0.1:8080/tool/替换为返回的会话 id",
+    sandbox_url="http://127.0.0.1:28652/tool/替换为返回的会话 id",
     http_version="1.1",
 )
 result = sandbox.commands.run("pwd")

@@ -10,7 +10,7 @@ use crate::common::helpers::error::Result;
 #[derive(Debug, Clone, Serialize, toml_config_fill::Config, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TransportConfig {
-    /// Listen IP address and port, such as 127.0.0.1:8080. A bare port binds to 127.0.0.1.
+    /// Listen IP address and port, such as 127.0.0.1:28652. A bare port binds to 127.0.0.1.
     #[serde(default = "default_listen")]
     pub listen_addr: String,
     /// Optional TLS certificate file, relative to operation_directory.root. Set together with tls_key to enable HTTPS.
@@ -22,7 +22,7 @@ pub struct TransportConfig {
 }
 
 fn default_listen() -> String {
-    "127.0.0.1:8080".to_string()
+    "127.0.0.1:28652".to_string()
 }
 
 impl crate::common::config::Config for TransportConfig {
@@ -40,7 +40,7 @@ impl crate::common::config::Config for TransportConfig {
             return Err(crate::common::helpers::error::Error::configuration(
                 "listen_addr",
                 "an IP socket address or a port",
-                "\"127.0.0.1:8080\" or \"8080\"",
+                "\"127.0.0.1:28652\" or \"28652\"",
                 "\"\"",
             ));
         }
@@ -48,7 +48,7 @@ impl crate::common::config::Config for TransportConfig {
             crate::common::helpers::error::Error::configuration(
                 "listen_addr",
                 "an IP socket address or a port",
-                "\"127.0.0.1:8080\" or \"8080\"",
+                "\"127.0.0.1:28652\" or \"28652\"",
                 format!("{:?}", self.listen_addr),
             )
         })?;

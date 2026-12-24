@@ -19,7 +19,7 @@ import sys
 import time
 import urllib.request
 
-TAPE_SERVICE = "http://localhost:8080"
+TAPE_SERVICE = "http://localhost:28652"
 LIMA_HOME = os.path.expanduser("~/.colima/_lima")
 LIMA_ENV = {**os.environ, "LIMA_HOME": LIMA_HOME}
 LIMA = ["limactl", "shell", "colima", "--", "bash", "-c"]
@@ -104,7 +104,7 @@ cat > ~/.config/opencode/opencode.jsonc << 'OCEOF'
     "cassette": {{
       "npm": "@ai-sdk/openai-compatible",
       "options": {{
-        "baseURL": "http://localhost:8080/mode/record/sessions/{tape_id}/v1",
+        "baseURL": "{TAPE_SERVICE}/mode/record/sessions/{tape_id}/v1",
         "apiKey": "cassette-local"
       }},
       "models": {{ "GLM-5.3": {{ "name": "GLM 5.3" }} }}

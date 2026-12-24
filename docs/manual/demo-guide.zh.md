@@ -11,7 +11,7 @@
 ```
 Mac 终端
   └── colima VM (Ubuntu, Docker)
-        ├── agent-cassette 容器（网关 :8080 + Web UI :8081）
+        ├── agent-cassette 容器（网关 :28652 + Web UI :8081）
         ├── 真实 LLM 上游（http://113.46.219.251:8080/v1，远程服务）
         ├── mcp-http-bridge 容器（MCP server HTTP 桥接 :3001，可选）
         └── actraild + actrailweb（AcTrail eBPF 观测 :18080）
@@ -41,15 +41,15 @@ LIMA_HOME=~/.colima/_lima limactl shell colima -- \
 ```bash
 # 启动 agent-cassette 容器
 docker run -d --name agent-cassette \
-  -p 8080:8080 -p 8081:8081 \
+  -p 28652:28652 -p 8081:8081 \
   -v agent-cassette-data:/app/data \
   agent-cassette:dev
 
 sleep 3
-curl -s http://localhost:8080/healthz   # 应返回 ok
+curl -s http://localhost:28652/healthz   # 应返回 ok
 
 # 注册真实 LLM 上游（GLM-5.3 / DeepSeek / Qwen / Kimi 等模型均可用）
-curl -s -X POST http://localhost:8080/internal/upstreams \
+curl -s -X POST http://localhost:28652/internal/upstreams \
   -H 'content-type: application/json' \
   -d "{\"id\":\"real-llm\",\"name\":\"self-hosted\",\"kind\":\"openai_compatible\",
        \"base_url\":\"http://113.46.219.251:8080/v1\",\"default_model\":\"GLM-5.3\",
@@ -57,12 +57,12 @@ curl -s -X POST http://localhost:8080/internal/upstreams \
        \"enabled\":true,\"make_default\":true}"
 
 # 开启 AcTrail 偏好
-curl -s -X PUT http://localhost:8080/internal/actrail-preference \
+curl -s -X PUT http://localhost:28652/internal/actrail-preference \
   -H 'content-type: application/json' \
   -d '{"enabled":true}'
 
 # 验证真实 LLM 通了（通过网关调一次）
-curl -s -m 60 -N http://localhost:8080/mode/record/sessions/llm-test/v1/chat/completions \
+curl -s -m 60 -N http://localhost:28652/mode/record/sessions/llm-test/v1/chat/completions \
   -H "content-type: application/json" \
   -H "authorization: Bearer cassette-local" \
   -d '{"model":"GLM-5.3","messages":[{"role":"user","content":"What is 2+2?"}],"stream":true}' \
@@ -142,7 +142,7 @@ cat > /tmp/swe-real-llm.py << 'ENDAGENT'
 import json, subprocess, sys, time, urllib.request
 
 MODE = sys.argv[1] if len(sys.argv) > 1 else "record"
-GW = "http://127.0.0.1:8080"
+GW = "http://127.0.0.1:28652"
 SESSION = "swe-llm-1"
 MAX_TURNS = 15
 
@@ -227,7 +227,7 @@ LIMA_HOME=~/.colima/_lima limactl shell colima -- bash -c 'cat > /tmp/swe-real-l
 ```bash
 # 清旧磁带，运行录制
 LIMA_HOME=~/.colima/_lima limactl shell colima -- bash -c '
-curl -s -X DELETE http://127.0.0.1:8080/internal/scripts/swe-llm-1 2>/dev/null
+curl -s -X DELETE http://127.0.0.1:28652/internal/scripts/swe-llm-1 2>/dev/null
 sudo actrailctl launch --name swe-llm-1 -- python3 /tmp/swe-real-llm.py record
 '
 # 预计 1-2 分钟（真实 GLM-5.3 推理），完成后 bug 真修好（OK test_invalid）
@@ -237,7 +237,7 @@ sudo actrailctl launch --name swe-llm-1 -- python3 /tmp/swe-real-llm.py record
 
 ```bash
 # 捕获 AcTrail 行为
-curl -s -X POST http://localhost:8080/internal/scripts/swe-llm-1/actrail-capture \
+curl -s -X POST http://localhost:28652/internal/scripts/swe-llm-1/actrail-capture \
   -H 'content-type: application/json' -d '{"mode":"record", "trace_name":"swe-llm-1"}'
 
 # 打开 Web UI：http://localhost:8081 → 磁带画像 → swe-llm-1
@@ -267,7 +267,7 @@ sudo actrailctl launch --name swe-timed-replay -- python3 /tmp/swe-real-llm.py r
 
 ```bash
 # 捕获回放侧 AcTrail 行为
-curl -s -X POST http://localhost:8080/internal/scripts/swe-llm-1/actrail-capture \
+curl -s -X POST http://localhost:28652/internal/scripts/swe-llm-1/actrail-capture \
   -H 'content-type: application/json' -d '{"mode":"replay", "trace_name":"swe-timed-replay"}'
 
 # 对比录/放系统观测（进程/文件/工具执行完全一致）
@@ -316,7 +316,7 @@ while not done:
 ```bash
 # 录制（真实 GLM-5.3 + 真实 server-memory，AcTrail 观测）
 LIMA_HOME=~/.colima/_lima limactl shell colima -- bash -c '
-curl -s -X DELETE http://127.0.0.1:8080/internal/scripts/mcp-real-1 2>/dev/null
+curl -s -X DELETE http://127.0.0.1:28652/internal/scripts/mcp-real-1 2>/dev/null
 sudo nohup actrailctl launch --name mcp-real-1 -- \
   python3 /tmp/mcp-real-llm.py record > /tmp/mcp-record.log 2>&1 &
 # 等待自然完成（~3 分钟，LLM 自主决定何时结束）

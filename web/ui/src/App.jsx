@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { api } from './api';
 import Overview from './pages/Overview';
+import Workloads from "./pages/workloads/Workloads";
 import Scripts from './pages/Scripts';
 import Upstreams from './pages/Upstreams';
 import Resources from './pages/tools/Resources';
@@ -17,6 +18,7 @@ import Help from './pages/help/Help';
 const TABS = [
   { id: 'groups', label: '服务组', group: '实验', icon: 'overview' },
   { id: 'observe', label: '运行观测', group: '实验', icon: 'telemetry' },
+  { id: "workloads", label: "负载回放", group: "实验", icon: "scripts" },
   { id: 'scripts', label: '剧本库', group: '资源', icon: 'scripts' },
   { id: 'upstreams', label: '上游连接', group: '资源', icon: 'upstreams' },
   { id: 'settings', label: '系统设置', group: '系统', icon: 'config' },
@@ -55,6 +57,7 @@ export default function App() {
         <Route path="/scripts/:id?" element={<Resources model={Scripts} tools={ToolLibrary} onError={setError} />} />
         <Route path="/upstreams/:id?" element={<Resources model={Upstreams} tools={ToolConnections} onError={setError} />} />
         <Route path="/observe" element={<Observation />} />
+        <Route path="/workloads/:section?/:id?" element={<Workloads />} />
         <Route path="/observe/sessions/:session" element={<Session onError={setError} />} />
         <Route path="/settings" element={<Navigate replace to="/settings/governance" />} />
         <Route

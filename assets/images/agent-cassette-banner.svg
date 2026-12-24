@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="144" viewBox="0 0 880 144" role="img" aria-labelledby="title">
+  <title id="title">Agent Cassette</title>
+  <defs>
+    <linearGradient id="panel" x2="0" y2="1">
+      <stop stop-color="#1c3049"/>
+      <stop offset="1" stop-color="#101d30"/>
+    </linearGradient>
+    <linearGradient id="signal">
+      <stop stop-color="#ffb956" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffb956"/>
+    </linearGradient>
+    <linearGradient id="echo">
+      <stop stop-color="#57dcc6" stop-opacity="0"/>
+      <stop offset="1" stop-color="#57dcc6"/>
+    </linearGradient>
+    <path id="wave" stroke-width="4" stroke-linecap="round"
+          d="M0 0v2 M9 -3v6 M18 -8v16 M27 -4v8 M36 -12v24 M45 -22v44 M54 -11v22
+             M63 -4v8 M72 -9v18 M81 -19v38 M90 -30v60 M99 -15v30 M108 -6v12
+             M117 -12v24 M126 -5v10 M135 -2v4 M144 -8v16 M153 -4v8 M162 -1v2"/>
+  </defs>
+  <rect width="880" height="144" rx="18" fill="url(#panel)"/>
+  <use href="#wave" transform="translate(12 72)" stroke="url(#signal)"/>
+  <use href="#wave" transform="translate(868 72) scale(-1 1)" stroke="url(#echo)"/>
+  <g transform="translate(207 39)">
+    <rect width="96" height="66" rx="9" fill="#ffbd62"/>
+    <path d="M0 43h96v5H0z" fill="#f58255"/>
+    <rect x="10" y="10" width="76" height="32" rx="16" fill="#101d30"/>
+    <g fill="none" stroke="#fff6dc" stroke-width="5">
+      <circle cx="26" cy="26" r="9"/>
+      <circle cx="70" cy="26" r="9"/>
+    </g>
+    <path d="M41 26h14" stroke="#57dcc6" stroke-width="5"/>
+    <path d="M16 66l5-13h54l5 13" fill="#101d30"/>
+    <path d="M32 60h32" stroke="#ffbd62" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <text x="503" y="89" text-anchor="middle" fill="#f7fafc" font-family="Arial, Helvetica, sans-serif"
+        font-weight="700" font-size="48" letter-spacing="-1.5" textLength="350" lengthAdjust="spacingAndGlyphs">Agent Cassette</text>
+</svg>

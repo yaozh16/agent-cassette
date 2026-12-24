@@ -18,7 +18,7 @@
 ## 1. 源环境：导出磁带
 
 ```bash
-curl -s 'http://localhost:8080/internal/scripts/<tape-id>/export?provider=openai' -o <tape-id>.json
+curl -s 'http://localhost:28652/internal/scripts/<tape-id>/export?provider=openai' -o <tape-id>.json
 
 # 校验节点数与源一致
 python3 -c "import json; v=json.load(open('<tape-id>.json')); \
@@ -35,11 +35,11 @@ docker save agent-cassette:dev -o agent-cassette.tar
 
 # 目标环境导入并启动
 docker load -i agent-cassette.tar
-docker run -d --name agent-cassette -p 8080:8080 -v agent-cassette-data:/app/data agent-cassette:dev
+docker run -d --name agent-cassette -p 28652:28652 -v agent-cassette-data:/app/data agent-cassette:dev
 sleep 3
 
-curl -s http://localhost:8080/healthz        # -> ok
-curl -s http://localhost:8080/internal/upstreams   # -> []（回放不需要任何 upstream）
+curl -s http://localhost:28652/healthz        # -> ok
+curl -s http://localhost:28652/internal/upstreams   # -> []（回放不需要任何 upstream）
 ```
 
 裸机替代（目标环境有 Rust 工具链时）：源码 `cargo build --release`，`cp config.example.toml config.toml`，`./target/release/agent-cassette config.toml`。
@@ -47,10 +47,10 @@ curl -s http://localhost:8080/internal/upstreams   # -> []（回放不需要任�
 ## 3. 目标环境：导入磁带
 
 ```bash
-curl -s -X POST http://localhost:8080/internal/scripts \
+curl -s -X POST http://localhost:28652/internal/scripts \
   -H 'content-type: application/json' --data-binary @<tape-id>.json
 
-curl -s http://localhost:8080/internal/scripts   # 确认磁带出现，node_count 一致
+curl -s http://localhost:28652/internal/scripts   # 确认磁带出现，node_count 一致
 ```
 
 批量替代（整目录迁移）：直接拷贝 `data/scripts/<tape-id>/` 目录（`v1.meta.json` + `v1.nodes.jsonl`）后重启进程，存储层即识别。
@@ -75,7 +75,7 @@ SWE 类任务的回放会**真实执行**工具调用（读文件、写文件、
 import json, os, subprocess, sys, time, urllib.request
 
 MODE = sys.argv[1] if len(sys.argv) > 1 else "replay"
-GW = os.environ.get("CASSETTE_GW", "http://127.0.0.1:8080")
+GW = os.environ.get("CASSETTE_GW", "http://127.0.0.1:28652")
 SESSION = os.environ.get("CASSETTE_TAPE", "swe-drift-1")
 INSTANCE = os.environ.get("CASSETTE_INSTANCE", "instance-1")
 MAX_TURNS = 15
@@ -162,7 +162,7 @@ python3 verify-replay.py replay
 ### 4.3 遥测校验
 
 ```bash
-curl -s 'http://localhost:8080/internal/telemetry?limit=5000' | python3 -c "
+curl -s 'http://localhost:28652/internal/telemetry?limit=5000' | python3 -c "
 import json,sys
 events=json.load(sys.stdin)
 locked=[e for e in events if e['kind']=='replay.match' and e['detail'].get('mode')=='locked']
@@ -186,9 +186,9 @@ python3 verify-replay.py replay
 时延档是**运行时策略**（ControlState / config），不在磁带里——迁移后全新部署默认 `direct` 档（LLM 侧不带录制时延）。对齐墙钟用运行时策略免重启切换：
 
 ```bash
-curl -s http://localhost:8080/internal/policy | python3 -c "
+curl -s http://localhost:28652/internal/policy | python3 -c "
 import json,sys; p=json.load(sys.stdin); p['shaping']['mode']='recorded'; print(json.dumps(p))" \
-  | curl -s -X PUT http://localhost:8080/internal/policy -H 'content-type: application/json' --data-binary @-
+  | curl -s -X PUT http://localhost:28652/internal/policy -H 'content-type: application/json' --data-binary @-
 ```
 
 或改配置后重启：删 `data/control-state.json` → `config.toml` 的 `[replay.shaping] mode = "recorded"` → 重启进程（持久化的 ControlState 会覆盖 config，改 config 前必须先删）。

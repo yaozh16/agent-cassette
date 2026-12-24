@@ -27,7 +27,7 @@ AcTrail 行为观测摘要以 sidecar 文件存于同一目录（不参与版本
 路由约定（URL 路径承载控制信息，Agent 零侵入）：
 
 ```
-http://<gateway>:8080/mode/record/sessions/<session>/v1/chat/completions
+http://<gateway>:28652/mode/record/sessions/<session>/v1/chat/completions
                         └──┬───┘ └──────┬─────┘
                         录制/回放   session = 磁带 ID（即 task.json 的 record.tape_id）
 ```
@@ -240,7 +240,7 @@ LLM 磁带之外的第二类平面：MCP 工具调用的录制 / 回放。两种
 ```
 "memory": { "command": "agent-cassette",
             "args": ["mcp", "--mode", "record", "--session", "<tape-id>",
-                     "--api", "http://<gateway>:8080",
+                     "--api", "http://<gateway>:28652",
                      "--", "npx", "-y", "@modelcontextprotocol/server-memory"] }
 ```
 
@@ -254,7 +254,7 @@ LLM 磁带之外的第二类平面：MCP 工具调用的录制 / 回放。两种
 指向网关（零 shim）：
 
 ```
-"memory": { "url": "http://<gateway>:8080/mcp/record/sessions/<tape-id>/mcp" }
+"memory": { "url": "http://<gateway>:28652/mcp/record/sessions/<tape-id>/mcp" }
 ```
 
 - 录制前经控制面注册真实上游：

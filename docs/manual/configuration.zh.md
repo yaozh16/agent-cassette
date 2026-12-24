@@ -29,7 +29,7 @@
 | `gateway.router.mode_enable.replay` | `boolean` | `false` | Enable script replay endpoints. |
 | `gateway.router.mode_enable.replay-proxy` | `boolean` | `false` | Enable script replay synchronized with a real upstream probe. |
 | `gateway.telemetry` | `object` | `{}` | Gateway telemetry settings. Reserved for future configuration. |
-| `gateway.transport.listen_addr` | `string` | `"127.0.0.1:8080"` | Listen IP address and port, such as 127.0.0.1:8080. A bare port binds to 127.0.0.1. |
+| `gateway.transport.listen_addr` | `string` | `"127.0.0.1:28652"` | Listen IP address and port, such as 127.0.0.1:28652. A bare port binds to 127.0.0.1. |
 | `gateway.transport.tls_cert` | `object` | `-` | Optional TLS certificate file, relative to operation_directory.root. Set together with tls_key to enable HTTPS. |
 | `gateway.transport.tls_key` | `object` | `-` | Optional TLS private key file, relative to operation_directory.root. Must be configured together with tls_cert. |
 

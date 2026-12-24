@@ -6,3 +6,6 @@ pub mod time;
 pub mod validate;
 
 pub use validate::validate_id;
+
+pub(crate) mod connect;
+pub(crate) mod merge;

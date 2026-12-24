@@ -113,14 +113,14 @@ impl RoutingRuntime {
     }
 }
 
-fn seed_upstream(config: &AppConfig) -> UpstreamInput {
+fn seed_upstream(config: &AppConfig) -> Option<UpstreamInput> {
     let provider = &config.proxy.provider;
     let kind = if provider.provider.eq_ignore_ascii_case("anthropic") {
         UpstreamKind::Anthropic
     } else {
         UpstreamKind::OpenaiCompatible
     };
-    UpstreamInput {
+    (provider.api_base != "CHANGE_ME").then(|| UpstreamInput {
         id: "default".to_owned(),
         name: Some(provider.provider.clone()),
         kind,
@@ -131,5 +131,5 @@ fn seed_upstream(config: &AppConfig) -> UpstreamInput {
         }),
         enabled: true,
         make_default: true,
-    }
+    })
 }

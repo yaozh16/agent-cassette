@@ -17,3 +17,4 @@ pub mod telemetry;
 pub mod tool;
 pub mod upstream;
 pub mod vcr;
+mod workload;

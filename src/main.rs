@@ -82,7 +82,7 @@ enum Command {
         /// Tape / session id
         #[arg(long)]
         session: String,
-        /// Gateway base URL, e.g. http://127.0.0.1:8080
+        /// Gateway base URL, e.g. http://127.0.0.1:28652
         #[arg(long)]
         api: String,
         /// Real MCP server command after -- (record mode only)

@@ -1,5 +1,7 @@
 - `README.md` <!-- Agent Cassette -->
 - `README.zh-CN.md` <!-- Agent Cassette -->
+- `benchmark/`
+  - `README.md` <!-- 性能测试的运行方式、场景配置和指标口径 -->
 - `docs/`
   - `decisions/`
     - `verifications/`
@@ -44,6 +46,8 @@
       - `replay-migration.zh.md` <!-- 回放迁移：无 LLM 环境离线验证 -->
       - `shaping-faults.zh.md` <!-- 整形与故障注入 -->
       - `web-config.zh.md` <!-- Web 构建、服务组工作空间、资产和观测操作 -->
+      - `workloads.zh.md` <!-- 回放与生命周期任务的提交、查询和清理 -->
+      - `workloads.en.md` <!-- 负载任务操作指南英文版 -->
     - `quickstart.zh.md` <!-- 快速开始 -->
     - `tape-format.zh.md` <!-- 磁带数据格式说明 -->
     - `troubleshooting.zh.md` <!-- 故障排查 -->

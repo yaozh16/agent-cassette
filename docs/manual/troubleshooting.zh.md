@@ -12,7 +12,7 @@
 | 录制后没有剧本产出 | 未走 record 路径 | 使用 `/mode/record/...` 或 `/groups/<id>/record/...`；检查 `x-session-id` |
 | 转发返回 `502` | Upstream 不可达 / Key 失效 / 请求 model 无法解析 | 在 Web 的 Upstream 管理中执行“测试连接”，检查模型目录与默认连接 |
 | 请求被 `400 rate limited` | 令牌桶限流生效 | 调大 `rate_per_sec` / `burst` 或关闭 `enabled` |
-| 端口被占用 | 默认 `127.0.0.1:8080` 冲突 | 改 `gateway.transport.listen_addr` |
+| 端口被占用 | 默认 `127.0.0.1:28652` 冲突 | 改 `gateway.transport.listen_addr` |
 | 遥测文件迟迟不更新 | `flush_interval_ms` 太大 / 路径不可写 | 调小刷盘间隔；确认 `export_path` 可写 |
 | mixed 模式下断流 / 错误码不生效 | 该类故障只在 replay 档生效 | 使用 `mode=replay` |
 | 回放节奏与录制不一致 | 整形档位不是 `recorded` | 切 `shaping.mode=recorded` |

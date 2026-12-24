@@ -21,7 +21,7 @@ pub async fn create_test_upstreams(
         root: work.to_path_buf(),
     })
     .unwrap();
-    create_upstream_service(test_upstream_input(cfg), &directory)
+    create_upstream_service(Some(test_upstream_input(cfg)), &directory)
         .await
         .unwrap()
 }

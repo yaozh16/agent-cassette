@@ -14,7 +14,7 @@ burst = 20
 重启后，转发路径（`/mode/forward/...` 与 `/groups/<id>/forward/...`）按令牌桶限流：稳态 10 req/s，突发上限 20。超限请求返回 `400 rate limited`。
 
 ```bash
-curl -i http://127.0.0.1:8080/mode/forward/v1/chat/completions \
+curl -i http://127.0.0.1:28652/mode/forward/v1/chat/completions \
   -H 'content-type: application/json' \
   -d '{"model":"model-id","messages":[{"role":"user","content":"你好"}],"stream":true}'
 # HTTP/1.1 400 Bad Request

@@ -52,7 +52,7 @@ replay  replay.chunk   chunk_index=1 delay_ms=20
 `GET /internal/calibration` 测量框架自身定时精度（50 次 1ms 间隔样本的误差分布）：
 
 ```bash
-curl http://127.0.0.1:8080/internal/calibration
+curl http://127.0.0.1:28652/internal/calibration
 ```
 
 ```json

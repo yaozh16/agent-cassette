@@ -19,6 +19,7 @@ __pycache__/
 
 # config.toml
 config.toml
+!/benchmark/scenarios/**/config.toml
 *.toml.bak
 
 # codex, agents, and github directories
@@ -29,3 +30,7 @@ config.toml
 .omo/
 .playwright-mcp/
 /*.png
+/workloads/
+
+# Local performance reports
+/benchmark/reports/

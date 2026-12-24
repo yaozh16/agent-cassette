@@ -15,6 +15,18 @@
 src/
 ├── lib.rs                    # crate 入口，pub use 各模块对外接口
 ├── config.rs                 # AppConfig、TOML 模板与 section 注册表
+├── workload/                 # 沙箱生命周期测量、负载回放与任务管理
+│   ├── api/                  # REST 请求和响应
+│   ├── dataset/              # 数据集、轨迹和负载池
+│   ├── job/                  # 任务模板、计划、分片调度、队列和恢复
+│   │   └── lifecycle/        # 生命周期任务模板、阶段同步和逐请求测量
+│   ├── prewarm/              # Job 级轨迹预热策略、共享步骤与独立游标
+│   ├── runtime/              # AgentENV 连接与托管
+│   ├── execution/            # 沙箱生命周期、命令编码和回放
+│   ├── observation/          # 实时进度、资源和报告
+│   └── storage/              # 资源、任务与结果持久化
+│       ├── jobs.rs           # Job 元数据数据库与历史任务清理
+│       └── store.rs          # 资源目录和任务明细文件
 ├── tool/                     # 工具调用录放
 │   ├── config.rs             # 组合协议和 trace 配置
 │   ├── factory.rs            # 连接执行端口、trace 存储和会话服务
@@ -428,6 +440,37 @@ Web 和 `/internal/upstreams*` API 通过 `UpstreamService` 管理连接、模�
 
 - `agent-cassette gen-config [--overwrite-comments] [配置路径] [Markdown 路径]` 使用 toml-config-fill 按配置结构体的字段文档生成 TOML。已有文件默认通过 `load_and_save` 补齐缺失配置，保留已有值和注释。`--overwrite-comments` 使用 `update` 重新生成字段注释。配置字段的英文文档注释说明用途、可选值及其含义，并按需说明单位、空值语义和生效条件。无配置字段的模块表标注 `Reserved for future configuration.`。
 - `agent-cassette schema` 和 Markdown 配置参考使用 JsonSchema。服务启动时读取并校验配置，缺少文件时提示生成命令。
+
+## 性能测试
+
+```text
+benchmark/
+├── run                       # 性能测试入口
+├── framework/                # 命令行、进程管理和执行调度
+│   ├── scenario/             # 场景接口、数据类、自动注册和实例工厂
+│   ├── measurement/          # 进程采样与测量数据
+│   └── report/               # 结果组合、带字段注释的 JSONC 报告与 Markdown 展示
+├── scenarios/                # 按功能域、操作和后端组织的场景
+│   └── workload/replay/aenv-sandbox/
+│       ├── config.toml       # 数据集选择、负载和测量参数
+│       ├── groups/           # Agent Cassette 配置组
+│       ├── scenario.py       # 场景编排
+│       ├── contracts.py      # Workload 执行结果、指标和报告类型
+│       ├── client.py         # Workload REST 客户端
+│       └── metrics.py        # 命令、轨迹与批次指标
+├── support/
+│   ├── service.py            # Rust 测试服务的构建和进程管理
+│   └── aenv-simulator/src/   # 独立的 AgentENV 协议模拟服务
+│       ├── main.rs           # Tokio 运行时和进程入口
+│       ├── config.rs         # 模拟服务配置
+│       ├── server.rs         # HTTP 连接与请求路由
+│       ├── sandbox.rs        # 模板和共享沙箱状态
+│       └── process.rs        # Connect 进程事件编码
+├── dataset/tiny/workload/    # 轨迹清单与输入文件
+└── reports/                  # 本地性能报告
+```
+
+[性能测试](../../benchmark/README.md)通过正式启动入口和 REST API 驱动 Agent Cassette。模拟服务仅用于性能测量，端到端回归使用真实 AgentENV。
 
 ## 测试约定
 

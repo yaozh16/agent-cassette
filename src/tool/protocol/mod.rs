@@ -6,6 +6,6 @@ mod resource;
 mod wire;
 pub(crate) use client::connect;
 pub(crate) use config::Config;
-pub(crate) use connect::{observe_errors, Decoder};
+pub(crate) use connect::observe_errors;
 pub(crate) use resource::Bindings;
 pub(crate) use wire::{request, response};

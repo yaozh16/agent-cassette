@@ -14,7 +14,7 @@ import sys
 import time
 import urllib.request
 
-TAPE_SERVICE = os.environ.get("TAPE_SERVICE", "http://localhost:8080")
+TAPE_SERVICE = os.environ.get("TAPE_SERVICE", "http://localhost:28652")
 
 
 def check_tape_service():

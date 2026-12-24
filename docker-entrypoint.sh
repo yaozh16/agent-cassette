@@ -17,7 +17,7 @@ CORE_PID=$!
 # Wait for the core control plane to come up so the UI never proxies to
 # a half-started backend.
 for i in $(seq 1 50); do
-    if curl -sf -o /dev/null http://127.0.0.1:8080/internal/policy; then
+    if curl -sf -o /dev/null http://127.0.0.1:28652/internal/policy; then
         break
     fi
     sleep 0.2

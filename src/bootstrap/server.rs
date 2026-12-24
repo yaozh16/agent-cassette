@@ -91,6 +91,18 @@ impl<'a> ServerBootstrap<'a> {
             auth.clone(),
             telemetry_sink.clone(),
         )?;
+        let routes = match crate::workload::routes(
+            telemetry_sink.clone(),
+            self.operation_directory.resolve("workloads"),
+        )
+        .await
+        {
+            Ok(workloads) => tools.merge(workloads),
+            Err(error) => {
+                tracing::error!(%error, "workload service unavailable");
+                tools
+            }
+        };
         let gateway = Arc::new(
             Gateway::new_in(
                 &self.config.gateway,
@@ -113,7 +125,7 @@ impl<'a> ServerBootstrap<'a> {
                 self.config.mcp.replay_timing.clone(),
             ))
             .with_replay_engine(routing.replay_engine)
-            .with_tool_routes(tools)
+            .with_extension_routes(routes)
             .with_vcr(vcr),
         );
 

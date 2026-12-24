@@ -6,6 +6,10 @@
 
 <img alt="Agent Cassette 架构总览：SUT → 统一网关 → 核心能力 / 运行模式 / 数据与外部依赖" src="assets/images/agent-cassette-cover.svg" width="100%">
 
+[负载回放](docs/manual/guides/workloads.zh.md)介绍 AgentENV 连接、Full 完整回放及任务报告。
+
+[性能测试](benchmark/README.md)介绍如何用 `./benchmark/run` 测量 CPU、峰值内存、吞吐和批次延迟。
+
 ## 为什么需要 Agent Cassette
 
 构建或压测 Agent 集群时，LLM 往往是最难控制的一环：响应不可复现、异常路径难覆盖、成本与限流难追踪。Agent Cassette 把这些都变成可编程、可观测的测试变量。

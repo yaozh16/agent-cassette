@@ -25,7 +25,7 @@ pub trait UpstreamService: Send + Sync {
 }
 
 pub async fn create_upstream_service(
-    seed: UpstreamInput,
+    seed: Option<UpstreamInput>,
     directory: &OperationDirectory,
 ) -> Result<Arc<dyn UpstreamService>> {
     let storage = UpstreamStorage::new(directory.resolve("data/upstreams.json"));
@@ -35,7 +35,7 @@ pub async fn create_upstream_service(
         storage,
         probe: UpstreamProbe::new()?,
     });
-    if !has_catalog {
+    if let Some(seed) = seed.filter(|_| !has_catalog) {
         service.register(seed).await?;
     }
     Ok(service)

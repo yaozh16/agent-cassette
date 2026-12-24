@@ -35,7 +35,7 @@ pub struct Gateway {
     state: Arc<ControlStateHandle>,
     account_control: Arc<dyn AccountControl>,
     replay_engine: Option<Arc<crate::replay::ReplayEngine>>,
-    tool_routes: axum::Router,
+    extension_routes: axum::Router,
     vcr: Option<Arc<crate::vcr::VcrService>>,
     listen: String,
     tls_cert: Option<PathBuf>,
@@ -204,7 +204,7 @@ impl Gateway {
             state,
             account_control,
             replay_engine: None,
-            tool_routes: axum::Router::new(),
+            extension_routes: axum::Router::new(),
             vcr: None,
             listen: config.transport.effective_listen_addr(),
             tls_cert,
@@ -253,8 +253,8 @@ impl Gateway {
     }
 
     /// bootstrap 装配 VCR 劫持服务（Host 白名单录制/回放外部 HTTP）。
-    pub(crate) fn with_tool_routes(mut self, routes: axum::Router) -> Self {
-        self.tool_routes = routes;
+    pub(crate) fn with_extension_routes(mut self, routes: axum::Router) -> Self {
+        self.extension_routes = routes;
         self
     }
 
@@ -297,7 +297,7 @@ impl Gateway {
     }
 
     pub async fn bind(self: Arc<Self>) -> Result<GatewayServer> {
-        let app = routes::build(self.clone()).merge(self.tool_routes.clone());
+        let app = routes::build(self.clone()).merge(self.extension_routes.clone());
         GatewayServer::bind_routes(
             app,
             &self.listen,

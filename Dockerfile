@@ -1,6 +1,6 @@
 # Colima (linux/arm64) deployment image for agent-cassette core + web UI.
 # Build:  docker build -t agent-cassette:latest .
-# Run:    docker run -d --name agent-cassette -p 8080:8080 -p 8081:8081 \
+# Run:    docker run -d --name agent-cassette -p 28652:28652 -p 8081:8081 \
 #             --network cassette-net -v agent-cassette-data:/app/data \
 #             agent-cassette:latest
 
@@ -28,6 +28,7 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY .cargo .cargo
 COPY web/Cargo.toml web/
+COPY benchmark/support/aenv-simulator/Cargo.toml benchmark/support/aenv-simulator/
 RUN mkdir -p src web/src \
     && echo 'fn main() {}' > src/main.rs \
     && echo 'fn main() {}' > web/src/main.rs \
@@ -65,7 +66,7 @@ RUN mkdir -p /app/data \
     && chown -R appuser:appuser /app
 
 USER appuser
-EXPOSE 8080 8081
+EXPOSE 28652 8081
 VOLUME /app/data
 
 ENTRYPOINT ["docker-entrypoint.sh"]

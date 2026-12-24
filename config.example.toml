@@ -9,8 +9,8 @@ root = "."
 
 # HTTP listener and TLS settings.
 [gateway.transport]
-# Listen IP address and port, such as 127.0.0.1:8080. A bare port binds to 127.0.0.1.
-listen_addr = "127.0.0.1:8080"
+# Listen IP address and port, such as 127.0.0.1:28652. A bare port binds to 127.0.0.1.
+listen_addr = "127.0.0.1:28652"
 
 # Gateway protocol settings. Reserved for future configuration.
 [gateway.protocol]

@@ -13,7 +13,7 @@
 切换整形档位（示例给服务组 `demo` 切到 model；默认组用 `/internal/policy`）：
 
 ```bash
-curl -X PUT http://127.0.0.1:8080/internal/groups/demo/policy \
+curl -X PUT http://127.0.0.1:28652/internal/groups/demo/policy \
   -H 'content-type: application/json' \
   -d '{"mode":"replay","seed":42,"shaping":{"mode":"model","direct":{"ttft_ms":50,"tpot_ms":20}},"fault":{},"proxy":{}}'
 ```
@@ -23,7 +23,7 @@ curl -X PUT http://127.0.0.1:8080/internal/groups/demo/policy \
 不必改组/全局策略，单个请求通过请求头覆盖整形参数：
 
 ```bash
-curl -N http://127.0.0.1:8080/groups/demo/replay/v1/chat/completions \
+curl -N http://127.0.0.1:28652/groups/demo/replay/v1/chat/completions \
   -H 'content-type: application/json' \
   -H 'x-mockllm-ttft-ms: 500' \
   -H 'x-mockllm-tpot-ms: 100' \
@@ -46,7 +46,7 @@ curl -N http://127.0.0.1:8080/groups/demo/replay/v1/chat/completions \
 在 replay 档通过组级 `fault` 策略叠加扰动（只影响本组）：
 
 ```bash
-curl -X PUT http://127.0.0.1:8080/internal/groups/demo/policy \
+curl -X PUT http://127.0.0.1:28652/internal/groups/demo/policy \
   -H 'content-type: application/json' \
   -d '{"mode":"replay","seed":42,"shaping":{"mode":"direct","direct":{"ttft_ms":50,"tpot_ms":20}},"fault":{"enabled":true,"heavy_tail_ms":2000,"heavy_tail_prob":0.2,"mid_stream_after":3,"reset_after":null,"error_code":null},"proxy":{}}'
 ```
@@ -61,7 +61,7 @@ curl -X PUT http://127.0.0.1:8080/internal/groups/demo/policy \
 错误码注入：
 
 ```bash
-curl -X PUT http://127.0.0.1:8080/internal/groups/demo/policy \
+curl -X PUT http://127.0.0.1:28652/internal/groups/demo/policy \
   -H 'content-type: application/json' \
   -d '{"mode":"replay","seed":42,"shaping":{"mode":"direct","direct":{"ttft_ms":50,"tpot_ms":20}},"fault":{"enabled":true,"error_code":"rate_limit_exceeded"},"proxy":{}}'
 ```
@@ -71,7 +71,7 @@ curl -X PUT http://127.0.0.1:8080/internal/groups/demo/policy \
 `mode = "mixed"` 时请求真实转发 Provider，同时按策略实时整形（`shaping.direct` + `heavy_tail`）：
 
 ```bash
-curl -X PUT http://127.0.0.1:8080/internal/groups/demo/policy \
+curl -X PUT http://127.0.0.1:28652/internal/groups/demo/policy \
   -H 'content-type: application/json' \
   -d '{"mode":"mixed","seed":42,"shaping":{"mode":"direct","direct":{"ttft_ms":100,"tpot_ms":30}},"fault":{"enabled":true,"heavy_tail_ms":500,"heavy_tail_prob":0.1},"proxy":{}}'
 ```

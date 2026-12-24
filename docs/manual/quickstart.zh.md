@@ -33,7 +33,7 @@ cargo build --release
 另开终端验证：
 
 ```bash
-curl http://127.0.0.1:8080/healthz
+curl http://127.0.0.1:28652/healthz
 # 期望输出：ok
 ```
 
@@ -42,7 +42,7 @@ curl http://127.0.0.1:8080/healthz
 模式是路径的一部分，录制走 `/mode/record/sessions/<session>/...`（转发真实后端并录制），**URL 里的 session 就是剧本 id**：
 
 ```bash
-curl -N http://127.0.0.1:8080/mode/record/sessions/demo-001/v1/chat/completions \
+curl -N http://127.0.0.1:28652/mode/record/sessions/demo-001/v1/chat/completions \
   -H 'content-type: application/json' \
   -d '{
     "model": "model-id",
@@ -63,7 +63,7 @@ ls data/scripts/demo-001/
 回放路径 `/mode/replay/...`，重发**完全相同的请求**，此时不再访问真实后端，返回内容来自录制剧本：
 
 ```bash
-curl -N http://127.0.0.1:8080/mode/replay/v1/chat/completions \
+curl -N http://127.0.0.1:28652/mode/replay/v1/chat/completions \
   -H 'content-type: application/json' \
   -H 'x-session-id: demo-001' \
   -d '{
@@ -80,7 +80,7 @@ curl -N http://127.0.0.1:8080/mode/replay/v1/chat/completions \
 创建一个服务组（默认复制全局剧本集），Agent 绑定组端点后即可按组隔离调参：
 
 ```bash
-curl -X POST http://127.0.0.1:8080/internal/groups \
+curl -X POST http://127.0.0.1:28652/internal/groups \
   -H 'content-type: application/json' -d '{"id": "demo"}'
 # 之后 Agent 访问：/groups/demo/replay/v1/chat/completions
 ```

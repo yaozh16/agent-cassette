@@ -45,7 +45,7 @@
 
 ```toml
 [gateway.transport]
-listen_addr = "127.0.0.1:8080"
+listen_addr = "127.0.0.1:28652"
 
 [[tool.protocol.targets]]
 sandbox_url = "http://127.0.0.1:49983"
@@ -74,7 +74,7 @@ from e2b import Sandbox
 sandbox = Sandbox.connect(
     session["id"],
     debug=True,
-    sandbox_url="http://127.0.0.1:8080" + session["endpoint"],
+    sandbox_url="http://127.0.0.1:28652" + session["endpoint"],
     http_version="1.1",
 )
 result = sandbox.commands.run("pwd")

@@ -177,6 +177,8 @@ async fn serve(cli: &Cli, readiness_pid_file: Option<&std::path::Path>) -> Resul
         "/groups/{group}/scripts/{id}",
         "/observe",
         "/observe/sessions/{session}",
+        "/workloads",
+        "/workloads/{*path}",
         "/settings",
         "/settings/governance",
         "/settings/usage",
