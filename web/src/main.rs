@@ -4,7 +4,7 @@
 //! 默认前台运行；`-d` 后台启动，`stop` / `status` 管理后台实例。
 //! 核心服务控制面地址通过本机服务注册自动发现。
 //! 环境变量（--dist 未显式给出时回退）：
-//! - AGENT_CASSETTE_WEB_DIST：静态产物目录（默认 web/dist）
+//! - AGENT_CASSETTE_WEB_DIST：静态产物目录（发布版默认使用内嵌资源，源码构建默认 web/dist）
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -47,8 +47,9 @@ struct Cli {
     )]
     listen: String,
     /// Static asset directory (React build output)
-    #[arg(long, env = "AGENT_CASSETTE_WEB_DIST", default_value = "web/dist")]
-    dist: String,
+    #[arg(long, env = "AGENT_CASSETTE_WEB_DIST")]
+    #[cfg_attr(not(feature = "embedded-ui"), arg(default_value = "web/dist"))]
+    dist: Option<String>,
     /// Run in background (daemon); foreground is the default
     #[arg(short, long)]
     daemon: bool,
@@ -119,7 +120,7 @@ async fn run() -> Result<()> {
     if cli.daemon {
         let pid_file = cli.pid_file();
         let log_file = cli.log_file();
-        let child_args = vec![
+        let mut child_args = vec![
             "--daemon-child".to_string(),
             "--pid-file".to_string(),
             pid_file.display().to_string(),
@@ -127,9 +128,10 @@ async fn run() -> Result<()> {
             log_file.display().to_string(),
             "--listen".to_string(),
             cli.listen.clone(),
-            "--dist".to_string(),
-            cli.dist.clone(),
         ];
+        if let Some(dist) = &cli.dist {
+            child_args.extend(["--dist".to_string(), dist.clone()]);
+        }
         return daemon::start(&child_args, &pid_file, &log_file);
     }
 
@@ -153,15 +155,37 @@ async fn serve(cli: &Cli, readiness_pid_file: Option<&std::path::Path>) -> Resul
         client: Client::new(),
     });
 
-    let mut app = Router::new()
+    let app = Router::new()
         .route("/api/connection", get(connection_info))
         .route("/api/{*path}", any(api_proxy))
         .route("/healthz", get(|| async { "ok" }))
-        .fallback_service(ServeDir::new(&cli.dist))
         .with_state(state);
+    let app = with_ui(app, cli.dist.as_deref());
 
-    // 仅页面路由返回应用入口。生成的帮助内容和其他资源仍由 ServeDir 托管。
-    for route in [
+    let listener = tokio::net::TcpListener::bind(&cli.listen)
+        .await
+        .map_err(|e| Error::Invalid(format!("cannot bind {}: {e}", cli.listen)))?;
+    let mut address = listener.local_addr()?;
+    if address.ip().is_unspecified() {
+        address.set_ip(if address.is_ipv6() {
+            std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
+        } else {
+            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
+        });
+    }
+    let endpoint = format!("http://{address}");
+    tracing::info!(url = %endpoint, "web ui listening");
+    if let Some(pid_file) = readiness_pid_file {
+        daemon::publish_readiness(pid_file, &[endpoint])?;
+    }
+    axum::serve(listener, app)
+        .await
+        .map_err(|e| Error::Internal(format!("web serve: {e}")))
+}
+
+fn with_ui(mut app: Router, dist: Option<&str>) -> Router {
+    // 仅页面路由返回应用入口。帮助文档和其他资源按文件路径提供。
+    let pages = [
         "/help",
         "/help/",
         "/help/{*path}",
@@ -191,32 +215,33 @@ async fn serve(cli: &Cli, readiness_pid_file: Option<&std::path::Path>) -> Resul
         "/profile",
         "/telemetry",
         "/governance",
-    ] {
-        app = app.route_service(
-            route,
-            ServeFile::new(PathBuf::from(&cli.dist).join("index.html")),
-        );
+    ];
+    #[cfg(feature = "embedded-ui")]
+    if dist.is_none() {
+        for route in pages {
+            app = app.route(route, get(|| async { embedded_file("index.html") }));
+        }
+        return app.fallback(get(|OriginalUri(uri): OriginalUri| async move {
+            embedded_file(uri.path().trim_start_matches('/'))
+        }));
     }
 
-    let listener = tokio::net::TcpListener::bind(&cli.listen)
-        .await
-        .map_err(|e| Error::Invalid(format!("cannot bind {}: {e}", cli.listen)))?;
-    let mut address = listener.local_addr()?;
-    if address.ip().is_unspecified() {
-        address.set_ip(if address.is_ipv6() {
-            std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)
-        } else {
-            std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
-        });
+    let dir = PathBuf::from(dist.unwrap_or("web/dist"));
+    for route in pages {
+        app = app.route_service(route, ServeFile::new(dir.join("index.html")));
     }
-    let endpoint = format!("http://{address}");
-    tracing::info!(url = %endpoint, "web ui listening");
-    if let Some(pid_file) = readiness_pid_file {
-        daemon::publish_readiness(pid_file, &[endpoint])?;
-    }
-    axum::serve(listener, app)
-        .await
-        .map_err(|e| Error::Internal(format!("web serve: {e}")))
+    app.fallback_service(ServeDir::new(dir))
+}
+
+#[cfg(feature = "embedded-ui")]
+fn embedded_file(path: &str) -> Response {
+    static UI: include_dir::Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/dist");
+    let path = if path.is_empty() { "index.html" } else { path };
+    let Some(file) = UI.get_file(path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    ([(header::CONTENT_TYPE, mime.as_ref())], file.contents()).into_response()
 }
 
 async fn connection_info() -> Response {

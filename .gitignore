@@ -24,7 +24,11 @@ config.toml
 
 # codex, agents, and github directories
 .codex/
-.github/
+/.github/*
+!/.github/release-setup.yml
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/release.yml
 .agents/
 # dev-session artifacts (opencode / browser tooling / demo screenshots)
 .omo/

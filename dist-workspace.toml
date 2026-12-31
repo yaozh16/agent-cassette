@@ -1,0 +1,12 @@
+[workspace]
+members = ["dist:."]
+
+[dist]
+cargo-dist-version = "0.34.0"
+ci = "github"
+hosting = "github"
+pr-run-mode = "skip"
+github-build-setup = "../release-setup.yml"
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+installers = ["shell"]
+install-updater = false

@@ -1,0 +1,11 @@
+[package]
+name = "agent-cassette"
+version = "0.1.1"
+repository = "https://github.com/yaozh16/agent-cassette"
+binaries = ["agent-cassette", "agent-cassette-web"]
+out-dir = "target/release"
+build-command = [
+    "cargo", "build", "--release", "--locked",
+    "-p", "agent-cassette", "-p", "agent-cassette-web",
+    "--features", "agent-cassette-web/embedded-ui",
+]
