@@ -1,0 +1,46 @@
+@startuml
+!include <C4/C4_Component>
+
+skinparam defaultFontName "WenQuanYi Micro Hei"
+
+title Agent Cassette —— 核心服务 / 录制与剧本生产服务
+
+System_Ext(hook_target, "Hook 作用目标", "CLI 进程、HTTP(S) 端点、数据 Report 接收方等")
+ContainerDb(files, "录放资产 / LLM 剧本", "文件系统", "剧本元数据与节点文件")
+
+Container_Boundary(core, "核心服务 · agent-cassette") {
+    Component(proxy, "LLM 转发", "Rust", "真实转发与轨迹观测")
+    Component(script_control, "剧本管理面", "Rust", "管理录制与剧本")
+    Component(script_store, "LLM 剧本访问", "script_store", "ScriptStore\n读写剧本节点、版本与元数据")
+    Component(telemetry, "全量打点导出器", "Rust", "接收并导出打点数据")
+
+    Boundary(recorder, "LLM 录制", "模块") {
+        Component(hook_schedule, "Hook 调度表", "Rust", "按剧本保存 HookPlan { entries: [{ target_step, operation }] }，支持录制前完整配置")
+        Component(hook_execution, "Hook 执行调度", "Rust", "转发与计时前调度 HookOperation；实现可插拔")
+        Component(cli_execute, "CLI Execute Adapter", "Rust / subprocess", "HookExecution 的一种实现；可执行 curl 等命令")
+        Component(session_recorder, "会话录制器", "Rust", "逐 chunk 记录时间戳与会话状态")
+        Component(script_builder, "剧本构建器", "Rust", "序列化并保存 request → (response, optional HookOperation) 映射")
+        Component(tool_trim, "工具集剪切", "Rust", "剪裁与归一化工具调用")
+        Component(provider_adapter, "跨 Provider 适配", "Rust", "转换 Provider 差异")
+        Component(version_mgr, "版本管理", "Rust", "生成版本、元数据与发布")
+    }
+}
+
+Rel(script_control, hook_schedule, "Ready：发布整个序列；target_step = 当前 step + next_n_steps")
+Rel(proxy, hook_execution, "录制请求到达目标 step：转发前触发并等待")
+Rel(hook_execution, hook_schedule, "按当前 step 原子取出计划项")
+Rel(hook_execution, cli_execute, "按 operation 类型选择实现", "CLI Execute")
+Rel(cli_execute, hook_target, "执行具体副作用")
+Rel(hook_execution, session_recorder, "记录 request → HookOperation")
+Rel(proxy, session_recorder, "Hook 完成后转发并输出会话轨迹", "录制模式")
+Rel(script_control, session_recorder, "启停录制任务")
+Rel(script_control, version_mgr, "版本管理操作")
+Rel(session_recorder, script_builder, "构建剧本")
+Rel(script_builder, tool_trim, "剪切工具集")
+Rel(tool_trim, provider_adapter, "适配 Provider")
+Rel(provider_adapter, version_mgr, "提交剧本")
+Rel(version_mgr, script_store, "写入/更新剧本与版本")
+Rel(session_recorder, telemetry, "录制打点")
+Rel(version_mgr, telemetry, "剧本生产打点")
+Rel(script_store, files, "读写剧本资产", "文件 I/O")
+@enduml

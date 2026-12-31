@@ -1,0 +1,397 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+<defs>
+<filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+<feDropShadow dx="0" dy="3" stdDeviation="7" flood-color="#0F172A" flood-opacity="0.08"/>
+</filter>
+<marker id="ao" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#F59E0B"/></marker>
+<marker id="aos" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#F59E0B"/></marker>
+<marker id="as" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#64748B"/></marker>
+<marker id="rhe" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse">
+<path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/></marker>
+<linearGradient id="grad-gw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#263349"/><stop offset="1" stop-color="#0F172A"/></linearGradient>
+</defs>
+<circle cx="90.0" cy="57.0" r="15.0" fill="#F1F5F9" stroke="none"/>
+<circle cx="82.0" cy="57.0" r="5" fill="none" stroke="#F59E0B" stroke-width="2"/>
+<circle cx="98.0" cy="57.0" r="5" fill="none" stroke="#F59E0B" stroke-width="2"/>
+<line x1="75.0" y1="67.0" x2="105.0" y2="67.0" stroke="#F59E0B" stroke-width="2" stroke-linecap="round"/>
+<text x="90.0" y="65.1" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.0" fill="#111827" font-weight="normal">
+</text>
+<text x="126.0" y="66.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="27.0" fill="#0F172A" font-weight="bold">
+<tspan x="126.0" dy="0.0">Agent Cassette</tspan>
+</text>
+<text x="126.0" y="90.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.0" fill="#64748B" font-weight="normal">
+<tspan x="126.0" dy="0.0">面向 Agent 集群负载测试的录制与回放服务</tspan>
+</text>
+<rect x="1716.0" y="44.0" width="144.0" height="32.0" rx="10" fill="#FFFFFF" stroke="#22324A" stroke-width="2" filter="url(#shadow)"/>
+<rect x="1732.0" y="56.0" width="8.0" height="8.0" rx="0" fill="#10B981" stroke="none" stroke-width="2"/>
+<text x="1748.0" y="64.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#475569" font-weight="normal">
+<tspan x="1748.0" dy="0.0">架构总览</tspan>
+</text>
+<rect x="340.0" y="120.0" width="1520.0" height="120.0" rx="10" fill="#FFFFFF" stroke="#22324A" stroke-width="2" filter="url(#shadow)"/>
+<rect x="364.0" y="108.0" width="119.0" height="24.0" rx="10" fill="#0F172A" stroke="#0F172A" stroke-width="0"/>
+<text x="378.0" y="119.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#FFFFFF" font-weight="bold">
+<tspan x="378.0" dy="0.0">01 被测系统 · SUT</tspan>
+</text>
+<rect x="340.0" y="420.0" width="1520.0" height="170.0" rx="10" fill="#FFFFFF" stroke="#22324A" stroke-width="2" filter="url(#shadow)"/>
+<rect x="364.0" y="408.0" width="182.0" height="24.0" rx="10" fill="#0F172A" stroke="#0F172A" stroke-width="0"/>
+<text x="378.0" y="419.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#FFFFFF" font-weight="bold">
+<tspan x="378.0" dy="0.0">02 核心能力 · Capabilities</tspan>
+</text>
+<rect x="340.0" y="630.0" width="1520.0" height="160.0" rx="10" fill="#FFFFFF" stroke="#22324A" stroke-width="2" filter="url(#shadow)"/>
+<rect x="364.0" y="618.0" width="133.0" height="24.0" rx="10" fill="#0F172A" stroke="#0F172A" stroke-width="0"/>
+<text x="378.0" y="629.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#FFFFFF" font-weight="bold">
+<tspan x="378.0" dy="0.0">03 运行模式 · Modes</tspan>
+</text>
+<rect x="340.0" y="820.0" width="1520.0" height="150.0" rx="10" fill="#FFFFFF" stroke="#22324A" stroke-width="2" filter="url(#shadow)"/>
+<rect x="364.0" y="808.0" width="175.0" height="24.0" rx="10" fill="#0F172A" stroke="#0F172A" stroke-width="0"/>
+<text x="378.0" y="819.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#FFFFFF" font-weight="bold">
+<tspan x="378.0" dy="0.0">04 数据与外部依赖 · External</tspan>
+</text>
+<rect x="380.0" y="156.0" width="360.0" height="60.0" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2" stroke-dasharray="8 5"/>
+<circle cx="422.0" cy="186.0" r="17.0" fill="#F1F5F9" stroke="none"/>
+<path d="M416.0 191.0 L428.0 191.0 M416.0 191.0 L422.0 179.0 M428.0 191.0 L422.0 179.0" fill="none" stroke="#475569" stroke-width="1.5"/>
+<circle cx="416.0" cy="191.0" r="3.2" fill="#FFFFFF" stroke="none"/>
+<circle cx="422.0" cy="179.0" r="3.2" fill="#FFFFFF" stroke="none"/>
+<circle cx="428.0" cy="191.0" r="3.2" fill="#FFFFFF" stroke="none"/>
+<text x="446.0" y="182.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15.5" fill="#1F2937" font-weight="bold">
+<tspan x="446.0" dy="0.0">Agent A</tspan>
+</text>
+<text x="446.0" y="201.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#64748B" font-weight="normal">
+<tspan x="446.0" dy="0.0">被测系统 · 集群实例</tspan>
+</text>
+<rect x="676.0" y="172.0" width="48.0" height="22.0" rx="10" fill="#FEF3C7" stroke="#F59E0B" stroke-width="2"/>
+<text x="700.0" y="188.4" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="8.0" fill="#B45309" font-weight="normal">SUT</text>
+<rect x="920.0" y="156.0" width="360.0" height="60.0" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2" stroke-dasharray="8 5"/>
+<circle cx="962.0" cy="186.0" r="17.0" fill="#F1F5F9" stroke="none"/>
+<path d="M956.0 191.0 L968.0 191.0 M956.0 191.0 L962.0 179.0 M968.0 191.0 L962.0 179.0" fill="none" stroke="#475569" stroke-width="1.5"/>
+<circle cx="956.0" cy="191.0" r="3.2" fill="#FFFFFF" stroke="none"/>
+<circle cx="962.0" cy="179.0" r="3.2" fill="#FFFFFF" stroke="none"/>
+<circle cx="968.0" cy="191.0" r="3.2" fill="#FFFFFF" stroke="none"/>
+<text x="986.0" y="182.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15.5" fill="#1F2937" font-weight="bold">
+<tspan x="986.0" dy="0.0">Agent B</tspan>
+</text>
+<text x="986.0" y="201.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#64748B" font-weight="normal">
+<tspan x="986.0" dy="0.0">被测系统 · 集群实例</tspan>
+</text>
+<rect x="1216.0" y="172.0" width="48.0" height="22.0" rx="10" fill="#FEF3C7" stroke="#F59E0B" stroke-width="2"/>
+<text x="1240.0" y="188.4" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="8.0" fill="#B45309" font-weight="normal">SUT</text>
+<rect x="1460.0" y="156.0" width="360.0" height="60.0" rx="10" fill="#FFFFFF" stroke="#94A3B8" stroke-width="2" stroke-dasharray="8 5"/>
+<circle cx="1502.0" cy="186.0" r="17.0" fill="#F1F5F9" stroke="none"/>
+<path d="M1496.0 191.0 L1508.0 191.0 M1496.0 191.0 L1502.0 179.0 M1508.0 191.0 L1502.0 179.0" fill="none" stroke="#475569" stroke-width="1.5"/>
+<circle cx="1496.0" cy="191.0" r="3.2" fill="#FFFFFF" stroke="none"/>
+<circle cx="1502.0" cy="179.0" r="3.2" fill="#FFFFFF" stroke="none"/>
+<circle cx="1508.0" cy="191.0" r="3.2" fill="#FFFFFF" stroke="none"/>
+<text x="1526.0" y="182.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15.5" fill="#1F2937" font-weight="bold">
+<tspan x="1526.0" dy="0.0">Agent C</tspan>
+</text>
+<text x="1526.0" y="201.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#64748B" font-weight="normal">
+<tspan x="1526.0" dy="0.0">被测系统 · 集群实例</tspan>
+</text>
+<rect x="1756.0" y="172.0" width="48.0" height="22.0" rx="10" fill="#FEF3C7" stroke="#F59E0B" stroke-width="2"/>
+<text x="1780.0" y="188.4" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="8.0" fill="#B45309" font-weight="normal">SUT</text>
+<rect x="340.0" y="290.0" width="1520.0" height="78.0" rx="10" fill="url(#grad-gw)" stroke="#475569" stroke-width="2" filter="url(#shadow)"/>
+<circle cx="382.0" cy="329.0" r="21.0" fill="#24344C" stroke="none"/>
+<circle cx="372.0" cy="321.0" r="1.8" fill="#F59E0B"/>
+<circle cx="372.0" cy="329.0" r="1.8" fill="#F59E0B"/>
+<circle cx="372.0" cy="337.0" r="1.8" fill="#F59E0B"/>
+<path d="M374.0 321.0 L389.0 329.0 M374.0 329.0 L389.0 329.0 M374.0 337.0 L389.0 329.0" stroke="#F59E0B" stroke-width="1.6" fill="none"/>
+<circle cx="392.0" cy="329.0" r="2.6" fill="#FBBF24"/>
+<text x="416.0" y="322.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="19.0" fill="#F8FAFC" font-weight="bold">
+<tspan x="416.0" dy="0.0">统一网关 · Unified Gateway</tspan>
+</text>
+<text x="416.0" y="348.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5" fill="#A9B8CC" font-weight="normal">
+<tspan x="416.0" dy="0.0">OpenAI 兼容端点 · /v1/chat/completions · 模式路径 · 服务组路由</tspan>
+</text>
+<rect x="1572.0" y="314.0" width="80.0" height="30.0" rx="10" fill="#FFFFFF" stroke="#5B6B82" stroke-width="2" opacity="0.07"/>
+<rect x="1587.0" y="326.0" width="6.0" height="6.0" rx="0" fill="#38BDF8" stroke="none" stroke-width="2"/>
+<text x="1600.0" y="333.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#E2E8F0" font-weight="normal">
+<tspan x="1600.0" dy="0.0">forward</tspan>
+</text>
+<rect x="1664.0" y="314.0" width="80.0" height="30.0" rx="10" fill="#FFFFFF" stroke="#5B6B82" stroke-width="2" opacity="0.07"/>
+<rect x="1679.0" y="326.0" width="6.0" height="6.0" rx="0" fill="#FB7185" stroke="none" stroke-width="2"/>
+<text x="1692.0" y="333.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#E2E8F0" font-weight="normal">
+<tspan x="1692.0" dy="0.0">record</tspan>
+</text>
+<rect x="1756.0" y="314.0" width="80.0" height="30.0" rx="10" fill="#FFFFFF" stroke="#5B6B82" stroke-width="2" opacity="0.07"/>
+<rect x="1771.0" y="326.0" width="6.0" height="6.0" rx="0" fill="#34D399" stroke="none" stroke-width="2"/>
+<text x="1784.0" y="333.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#E2E8F0" font-weight="normal">
+<tspan x="1784.0" dy="0.0">replay</tspan>
+</text>
+<rect x="380.0" y="458.0" width="360.0" height="112.0" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="2" filter="url(#shadow)"/>
+<circle cx="422.0" cy="514.0" r="19.0" fill="#FEF3C7" stroke="none"/>
+<path d="M413.0 508.0 L431.0 508.0" stroke="#D97706" stroke-width="2" stroke-linecap="round" fill="none"/>
+<path d="M413.0 514.0 L431.0 514.0" stroke="#D97706" stroke-width="2" stroke-linecap="round" fill="none"/>
+<path d="M413.0 520.0 L431.0 520.0" stroke="#D97706" stroke-width="2" stroke-linecap="round" fill="none"/>
+<circle cx="424.0" cy="508.0" r="2.6" fill="#FFFBEB" stroke="#D97706" stroke-width="1.2"/>
+<circle cx="418.0" cy="514.0" r="2.6" fill="#FFFBEB" stroke="#D97706" stroke-width="1.2"/>
+<circle cx="427.0" cy="520.0" r="2.6" fill="#FFFBEB" stroke="#D97706" stroke-width="1.2"/>
+<text x="452.0" y="502.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15.0" fill="#92400E" font-weight="bold">
+<tspan x="452.0" dy="0.0">治理</tspan>
+</text>
+<text x="452.0" y="520.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.0" fill="#D97706" font-weight="normal" letter-spacing="2.0">
+<tspan x="452.0" dy="0.0">GOVERNANCE</tspan>
+</text>
+<text x="452.0" y="544.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#B45309" font-weight="normal">
+<tspan x="452.0" dy="0.0">令牌桶限流 · 配额计费</tspan>
+</text>
+<rect x="920.0" y="458.0" width="360.0" height="112.0" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="2" filter="url(#shadow)"/>
+<circle cx="962.0" cy="514.0" r="19.0" fill="#FEF3C7" stroke="none"/>
+<circle cx="962.0" cy="514.0" r="5.5" fill="#EF4444"/>
+<circle cx="962.0" cy="514.0" r="10" fill="none" stroke="#EF4444" stroke-width="1.5" opacity="0.55"/>
+<text x="992.0" y="502.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15.0" fill="#92400E" font-weight="bold">
+<tspan x="992.0" dy="0.0">录制能力</tspan>
+</text>
+<text x="992.0" y="520.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.0" fill="#D97706" font-weight="normal" letter-spacing="2.0">
+<tspan x="992.0" dy="0.0">RECORDER</tspan>
+</text>
+<text x="992.0" y="544.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#B45309" font-weight="normal">
+<tspan x="992.0" dy="0.0">逐 chunk 录制 · 工具剪裁 · 跨 Provider</tspan>
+</text>
+<rect x="1420.0" y="446.0" width="440.0" height="124.0" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="2"/>
+<circle cx="1452.0" cy="470.0" r="15.0" fill="#D1FAE5" stroke="none"/>
+<path d="M 1457.5 470.0 A 5.5 5.5 0 1 1 1452.0 464.5" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#rhe)"/>
+<text x="1452.0" y="478.1" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.0" fill="#111827" font-weight="normal">
+</text>
+<text x="1474.0" y="475.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14.0" fill="#1F2937" font-weight="bold">
+<tspan x="1474.0" dy="0.0">回放引擎</tspan>
+</text>
+<text x="1844.0" y="470.0" text-anchor="end" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.0" fill="#94A3B8" font-weight="normal" letter-spacing="1.5">
+<tspan x="1844.0" dy="0.0">REPLAY ENGINE</tspan>
+</text>
+<rect x="1436.0" y="483.0" width="408.0" height="1.0" rx="0" fill="#22324A" stroke="none" stroke-width="2"/>
+<rect x="1436.0" y="490.0" width="198.0" height="34.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<circle cx="1453.0" cy="507.0" r="8.5" fill="#F59E0B"/>
+<text x="1453.0" y="507.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10" fill="#FFFFFF" font-weight="bold">
+<tspan x="1453.0" dy="0.0">1</tspan>
+</text>
+<text x="1468.0" y="504.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#1F2937" font-weight="bold">
+<tspan x="1468.0" dy="0.0">匹配引擎</tspan>
+</text>
+<text x="1468.0" y="518.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.0" fill="#64748B" font-weight="normal">
+<tspan x="1468.0" dy="0.0">trie 索引 · 四策略</tspan>
+</text>
+<rect x="1646.0" y="490.0" width="198.0" height="34.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<circle cx="1663.0" cy="507.0" r="8.5" fill="#F59E0B"/>
+<text x="1663.0" y="507.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10" fill="#FFFFFF" font-weight="bold">
+<tspan x="1663.0" dy="0.0">2</tspan>
+</text>
+<text x="1678.0" y="504.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#1F2937" font-weight="bold">
+<tspan x="1678.0" dy="0.0">流量整形</tspan>
+</text>
+<text x="1678.0" y="518.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.0" fill="#64748B" font-weight="normal">
+<tspan x="1678.0" dy="0.0">direct · model · recorded</tspan>
+</text>
+<rect x="1646.0" y="532.0" width="198.0" height="34.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<circle cx="1663.0" cy="549.0" r="8.5" fill="#F59E0B"/>
+<text x="1663.0" y="549.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10" fill="#FFFFFF" font-weight="bold">
+<tspan x="1663.0" dy="0.0">3</tspan>
+</text>
+<text x="1678.0" y="546.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#1F2937" font-weight="bold">
+<tspan x="1678.0" dy="0.0">故障注入</tspan>
+</text>
+<text x="1678.0" y="560.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.0" fill="#64748B" font-weight="normal">
+<tspan x="1678.0" dy="0.0">重尾 · 停顿 · 断流 · 错误码</tspan>
+</text>
+<rect x="1436.0" y="532.0" width="198.0" height="34.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<circle cx="1453.0" cy="549.0" r="8.5" fill="#F59E0B"/>
+<text x="1453.0" y="549.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10" fill="#FFFFFF" font-weight="bold">
+<tspan x="1453.0" dy="0.0">4</tspan>
+</text>
+<text x="1468.0" y="546.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#1F2937" font-weight="bold">
+<tspan x="1468.0" dy="0.0">自校准</tspan>
+</text>
+<text x="1468.0" y="560.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.0" fill="#64748B" font-weight="normal">
+<tspan x="1468.0" dy="0.0">漂移检测 · 报告</tspan>
+</text>
+<rect x="380.0" y="670.0" width="360.0" height="100.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" filter="url(#shadow)"/>
+<rect x="382.0" y="672.0" width="356.0" height="5.0" rx="10" fill="#0EA5E9" stroke="#0EA5E9" stroke-width="0"/>
+<circle cx="422.0" cy="720.0" r="20.0" fill="#E0F2FE" stroke="none"/>
+<path d="M415.0 712.0 L422.0 720.0 L415.0 728.0 M423.0 712.0 L430.0 720.0 L423.0 728.0" fill="none" stroke="#0284C7" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="458.0" y="712.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16.0" fill="#0F172A" font-weight="bold">
+<tspan x="458.0" dy="0.0">真实转发</tspan>
+</text>
+<text x="458.0" y="730.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.0" fill="#94A3B8" font-weight="normal" letter-spacing="2.5">
+<tspan x="458.0" dy="0.0">FORWARD</tspan>
+</text>
+<text x="458.0" y="752.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#64748B" font-weight="normal">
+<tspan x="458.0" dy="0.0">真实流量 · 治理 · 录制可选</tspan>
+</text>
+<rect x="920.0" y="670.0" width="360.0" height="100.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" filter="url(#shadow)"/>
+<rect x="922.0" y="672.0" width="356.0" height="5.0" rx="10" fill="#F43F5E" stroke="#F43F5E" stroke-width="0"/>
+<circle cx="962.0" cy="720.0" r="20.0" fill="#FFE4E6" stroke="none"/>
+<circle cx="962.0" cy="720.0" r="5.5" fill="#EF4444"/>
+<circle cx="962.0" cy="720.0" r="10" fill="none" stroke="#EF4444" stroke-width="1.5" opacity="0.55"/>
+<text x="998.0" y="712.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16.0" fill="#0F172A" font-weight="bold">
+<tspan x="998.0" dy="0.0">流量录制</tspan>
+</text>
+<text x="998.0" y="730.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.0" fill="#94A3B8" font-weight="normal" letter-spacing="2.5">
+<tspan x="998.0" dy="0.0">RECORD</tspan>
+</text>
+<text x="998.0" y="752.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#64748B" font-weight="normal">
+<tspan x="998.0" dy="0.0">逐 chunk 录制 · 剧本生产</tspan>
+</text>
+<rect x="1460.0" y="670.0" width="360.0" height="100.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" filter="url(#shadow)"/>
+<rect x="1462.0" y="672.0" width="356.0" height="5.0" rx="10" fill="#10B981" stroke="#10B981" stroke-width="0"/>
+<circle cx="1502.0" cy="720.0" r="20.0" fill="#D1FAE5" stroke="none"/>
+<path d="M 1507.5 720.0 A 5.5 5.5 0 1 1 1502.0 714.5" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#rhe)"/>
+<text x="1538.0" y="712.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16.0" fill="#0F172A" font-weight="bold">
+<tspan x="1538.0" dy="0.0">流量回放</tspan>
+</text>
+<text x="1538.0" y="730.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.0" fill="#94A3B8" font-weight="normal" letter-spacing="2.5">
+<tspan x="1538.0" dy="0.0">REPLAY</tspan>
+</text>
+<text x="1538.0" y="752.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#64748B" font-weight="normal">
+<tspan x="1538.0" dy="0.0">匹配 · 整形 · 故障 · 确定性</tspan>
+</text>
+<rect x="380.0" y="866.0" width="800.0" height="88.0" rx="10" fill="#F8FAFC" stroke="#94A3B8" stroke-width="2" stroke-dasharray="8 5"/>
+<circle cx="422.0" cy="910.0" r="19.0" fill="#E2E8F0" stroke="none"/>
+<rect x="411.0" y="900.0" width="22" height="6" rx="1.5" fill="#FFFFFF" stroke="#475569" stroke-width="1.6"/>
+<circle cx="415.0" cy="903.0" r="1.2" fill="#475569"/>
+<circle cx="422.0" cy="903.0" r="1.2" fill="#475569"/>
+<circle cx="429.0" cy="903.0" r="1.2" fill="#475569"/>
+<rect x="411.0" y="907.0" width="22" height="6" rx="1.5" fill="#FFFFFF" stroke="#475569" stroke-width="1.6"/>
+<circle cx="415.0" cy="910.0" r="1.2" fill="#475569"/>
+<circle cx="422.0" cy="910.0" r="1.2" fill="#475569"/>
+<circle cx="429.0" cy="910.0" r="1.2" fill="#475569"/>
+<rect x="411.0" y="914.0" width="22" height="6" rx="1.5" fill="#FFFFFF" stroke="#475569" stroke-width="1.6"/>
+<circle cx="415.0" cy="917.0" r="1.2" fill="#475569"/>
+<circle cx="422.0" cy="917.0" r="1.2" fill="#475569"/>
+<circle cx="429.0" cy="917.0" r="1.2" fill="#475569"/>
+<text x="458.0" y="902.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16.0" fill="#334155" font-weight="bold">
+<tspan x="458.0" dy="0.0">真实推理后端 / MaaS</tspan>
+</text>
+<text x="458.0" y="926.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#64748B" font-weight="normal">
+<tspan x="458.0" dy="0.0">外部依赖 · OpenAI / Anthropic / 自建推理服务</tspan>
+</text>
+<path d="M 1300.0,869.1 L 1300.0,926.5 A 140.0,11.5 0 0 0 1580.0,926.5 L 1580.0,869.1 A 140.0,13.1 0 0 0 1300.0,869.1 Z" fill="#FFFBEB" stroke="#F59E0B" stroke-width="2"/>
+<ellipse cx="1440.0" cy="869.1" rx="140.0" ry="13.1" fill="#FFFBEB" stroke="#F59E0B" stroke-width="2"/>
+<text x="1440.0" y="894.5" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="16.0" fill="#92400E" font-weight="bold">
+<tspan x="1440.0" dy="0.0">剧本仓库</tspan>
+</text>
+<text x="1440.0" y="919.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#B45309" font-weight="normal">
+<tspan x="1440.0" dy="0.0">data/scripts · 版本化存储</tspan>
+</text>
+<rect x="1658.0" y="880.0" width="3.0" height="56.0" rx="0" fill="#F59E0B" stroke="none" stroke-width="2"/>
+<text x="1674.0" y="900.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#64748B" font-weight="normal">
+<tspan x="1674.0" dy="0.0">回放链路不触碰真实后端</tspan>
+</text>
+<text x="1674.0" y="920.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#94A3B8" font-weight="normal">
+<tspan x="1674.0" dy="0.0">确定性 · 可重复 · 零外部依赖</tspan>
+</text>
+<text x="60.0" y="282.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#94A3B8" font-weight="bold" letter-spacing="1.5">
+<tspan x="60.0" dy="0.0">横向能力 · CROSS-CUTTING</tspan>
+</text>
+<rect x="60.0" y="300.0" width="240.0" height="64.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" filter="url(#shadow)"/>
+<circle cx="102.0" cy="332.0" r="15.0" fill="#F1F5F9" stroke="none"/>
+<rect x="93.0" y="323.0" width="7" height="7" rx="1.5" fill="none" stroke="#475569" stroke-width="1.5"/>
+<rect x="93.0" y="334.0" width="7" height="7" rx="1.5" fill="none" stroke="#475569" stroke-width="1.5"/>
+<rect x="104.0" y="323.0" width="7" height="7" rx="1.5" fill="none" stroke="#475569" stroke-width="1.5"/>
+<rect x="104.0" y="334.0" width="7" height="7" rx="1.5" fill="none" stroke="#475569" stroke-width="1.5"/>
+<text x="114.0" y="330.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" fill="#1F2937" font-weight="bold">
+<tspan x="114.0" dy="0.0">服务组隔离</tspan>
+</text>
+<text x="114.0" y="344.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.0" fill="#64748B" font-weight="normal">
+<tspan x="114.0" dy="0.0">/groups// 路由</tspan>
+</text>
+<text x="114.0" y="358.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.0" fill="#64748B" font-weight="normal">
+<tspan x="114.0" dy="0.0">组级策略 · 配额隔离</tspan>
+</text>
+<rect x="60.0" y="384.0" width="240.0" height="64.0" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" filter="url(#shadow)"/>
+<circle cx="102.0" cy="416.0" r="15.0" fill="#F1F5F9" stroke="none"/>
+<path d="M92.0 416.0 L98.0 416.0 L100.5 409.0 L104.0 423.0 L106.5 416.0 L112.0 416.0" fill="none" stroke="#475569" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="114.0" y="414.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" fill="#1F2937" font-weight="bold">
+<tspan x="114.0" dy="0.0">遥测观测</tspan>
+</text>
+<text x="114.0" y="428.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.0" fill="#64748B" font-weight="normal">
+<tspan x="114.0" dy="0.0">NDJSON 打点 · 自校准</tspan>
+</text>
+<text x="114.0" y="442.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.0" fill="#64748B" font-weight="normal">
+<tspan x="114.0" dy="0.0">漂移检测与报告</tspan>
+</text>
+<rect x="60.0" y="560.0" width="240.0" height="88.0" rx="10" fill="#F8FAFC" stroke="#94A3B8" stroke-width="2" stroke-dasharray="8 5"/>
+<circle cx="102.0" cy="604.0" r="15.0" fill="#E2E8F0" stroke="none"/>
+<rect x="93.0" y="604.0" width="4" height="8" fill="#64748B"/><rect x="100.0" y="600.0" width="4" height="12" fill="#64748B"/><rect x="107.0" y="595.0" width="4" height="17" fill="#64748B"/><line x1="91.0" y1="613.0" x2="113.0" y2="613.0" stroke="#64748B" stroke-width="1.5"/>
+<text x="114.0" y="598.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.0" fill="#334155" font-weight="bold">
+<tspan x="114.0" dy="0.0">分析 / 观测平台</tspan>
+</text>
+<text x="114.0" y="614.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.0" fill="#64748B" font-weight="normal">
+<tspan x="114.0" dy="0.0">（外部依赖）</tspan>
+</text>
+<text x="114.0" y="630.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.0" fill="#64748B" font-weight="normal">
+<tspan x="114.0" dy="0.0">请求级 · 会话级指标</tspan>
+</text>
+<rect x="60.0" y="700.0" width="240.0" height="192.0" rx="10" fill="#FFFFFF" stroke="#22324A" stroke-width="2" filter="url(#shadow)"/>
+<text x="84.0" y="731.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.0" fill="#0F172A" font-weight="bold">
+<tspan x="84.0" dy="0.0">图例</tspan>
+</text>
+<text x="118.0" y="728.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="9.5" fill="#94A3B8" font-weight="normal" letter-spacing="1.5">
+<tspan x="118.0" dy="0.0">LEGEND</tspan>
+</text>
+<rect x="84.0" y="742.0" width="192.0" height="1.0" rx="0" fill="#22324A" stroke="none" stroke-width="2"/>
+<rect x="86.0" y="759.0" width="32.0" height="2.0" rx="0" fill="#F59E0B" stroke="none" stroke-width="2"/>
+<text x="130.0" y="764.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#475569" font-weight="normal">
+<tspan x="130.0" dy="0.0">主数据链路</tspan>
+</text>
+<rect x="86.0" y="789.0" width="32.0" height="2.0" rx="0" fill="#64748B" stroke="none" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="130.0" y="794.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#475569" font-weight="normal">
+<tspan x="130.0" dy="0.0">辅助 · 异步加载</tspan>
+</text>
+<rect x="86.0" y="806.0" width="32.0" height="18.0" rx="10" fill="#F8FAFC" stroke="#94A3B8" stroke-width="2" stroke-dasharray="8 5"/>
+<text x="130.0" y="820.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#475569" font-weight="normal">
+<tspan x="130.0" dy="0.0">外部依赖组件</tspan>
+</text>
+<rect x="86.0" y="836.0" width="32.0" height="18.0" rx="10" fill="#FFFFFF" stroke="#22324A" stroke-width="2"/>
+<text x="130.0" y="850.5" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" fill="#475569" font-weight="normal">
+<tspan x="130.0" dy="0.0">分层分组容器</tspan>
+</text>
+<rect x="60.0" y="1024.0" width="1800.0" height="1.0" rx="0" fill="#E2E8F0" stroke="none" stroke-width="2"/>
+<text x="60.0" y="1046.0" text-anchor="start" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#94A3B8" font-weight="normal">
+<tspan x="60.0" dy="0.0">Agent Cassette · 架构总览</tspan>
+</text>
+<text x="1860.0" y="1046.0" text-anchor="end" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.0" fill="#94A3B8" font-weight="normal">
+<tspan x="1860.0" dy="0.0">数据流向：自上而下 · 虚线为辅助 / 外部链路</tspan>
+</text>
+<path d="M 1634.0 507.0 L 1646.0 507.0" fill="none" stroke="#F59E0B" stroke-width="1.5" marker-end="url(#aos)" />
+<path d="M 1745.0 524.0 L 1745.0 528.0 M 1745.0 528.0 L 1535.0 528.0 M 1535.0 528.0 L 1535.0 532.0" fill="none" stroke="#F59E0B" stroke-width="1.5" marker-end="url(#aos)" />
+<path d="M 1646.0 549.0 L 1634.0 549.0" fill="none" stroke="#F59E0B" stroke-width="1.5" marker-end="url(#aos)" />
+<path d="M 559.9 240.0 L 559.9 290.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<path d="M 1100.0 240.0 L 1100.0 290.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<path d="M 1640.1 240.0 L 1640.1 290.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<path d="M 559.9 368.0 L 559.9 420.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<path d="M 1100.0 368.0 L 1100.0 420.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<path d="M 1640.1 368.0 L 1640.1 420.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<path d="M 559.9 590.0 L 559.9 630.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<path d="M 1100.0 590.0 L 1100.0 630.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<path d="M 1640.1 590.0 L 1640.1 630.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<path d="M 559.9 790.0 L 560.0 866.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<rect x="525.6" y="816.0" width="68.6" height="24.0" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="0.75"/>
+<text x="559.9" y="828.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.0" fill="#B45309" font-weight="normal">
+<tspan x="559.9" dy="0.0">转发真实流量</tspan>
+</text>
+<path d="M 1000.0 790.0 L 1000.0 866.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<rect x="961.9" y="816.0" width="76.1" height="24.0" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="0.75"/>
+<text x="1000.0" y="828.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.0" fill="#B45309" font-weight="normal">
+<tspan x="1000.0" dy="0.0">转发 + 录制</tspan>
+</text>
+<path d="M 1150.0 790.0 L 1150.0 836.0 M 1150.0 836.0 L 1440.0 836.0 M 1440.0 836.0 L 1440.0 856.0" fill="none" stroke="#F59E0B" stroke-width="3.0" marker-end="url(#ao)" />
+<rect x="1245.8" y="824.0" width="98.4" height="24.0" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="0.75"/>
+<text x="1295.0" y="836.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.0" fill="#B45309" font-weight="normal">
+<tspan x="1295.0" dy="0.0">生产剧本 · 版本化</tspan>
+</text>
+<path d="M 1510.0 856.0 L 1510.0 822.0 M 1510.0 822.0 L 1640.0 822.0 M 1640.0 822.0 L 1640.1 790.0" fill="none" stroke="#64748B" stroke-width="2.5" marker-end="url(#as)" stroke-dasharray='6 4'/>
+<rect x="1514.6" y="810.0" width="120.7" height="24.0" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="0.75"/>
+<text x="1575.0" y="822.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.0" fill="#475569" font-weight="normal">
+<tspan x="1575.0" dy="0.0">加载剧本（trie 索引）</tspan>
+</text>
+<path d="M 340.0 332.0 L 340.0 332.0 M 340.0 332.0 L 300.0 332.0 M 300.0 332.0 L 300.0 332.0" fill="none" stroke="#64748B" stroke-width="2.0" marker-end="url(#as)" stroke-dasharray='6 4'/>
+<path d="M 340.0 356.0 L 314.0 356.0 M 314.0 356.0 L 314.0 416.0 M 314.0 416.0 L 300.0 416.0" fill="none" stroke="#64748B" stroke-width="2.0" marker-end="url(#as)" stroke-dasharray='6 4'/>
+<path d="M 180.0 364.0 L 180.0 384.0" fill="none" stroke="#64748B" stroke-width="1.5" marker-end="url(#as)" stroke-dasharray='6 4'/>
+<path d="M 180.0 448.0 L 180.0 560.0" fill="none" stroke="#F59E0B" stroke-width="2.5" marker-end="url(#ao)" />
+<rect x="153.1" y="492.0" width="53.8" height="24.0" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-width="0.75"/>
+<text x="180.0" y="504.0" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.0" fill="#B45309" font-weight="normal">
+<tspan x="180.0" dy="0.0">导出打点</tspan>
+</text>
+</svg>

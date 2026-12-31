@@ -1,0 +1,244 @@
+# Container deployment config derived from config.example.toml.
+# Differences: gateway listens on 0.0.0.0 (port mapping), provider seeded with
+# placeholder values (replay-only deployment, empty upstream catalog pre-provisioned).
+
+[operation_directory]
+# Base directory for relative runtime paths. Relative values are resolved from the process working directory.
+root = "."
+
+[gateway]
+
+[gateway.auth]
+# Authentication switch. Not implemented yet.
+enabled = false
+
+[gateway.router]
+# Request mode: forward = upstream response, replay = script response, mixed = shaped upstream response, replay-proxy = probe-synchronized script response. Must be enabled in mode_enable.
+default_mode = "replay"
+mode_enable = { forward = true, mixed = true, record = true, replay = true, replay-proxy = true }
+
+[gateway.transport]
+# Listen IP address and port, such as 127.0.0.1:28652. A bare port binds to 127.0.0.1.
+listen_addr = "0.0.0.0:28652"
+
+[proxy]
+
+[proxy.forward]
+# Record forwarded requests and responses into scripts when enabled.
+recording = false
+
+[proxy.governance]
+# Maximum token bucket capacity in requests, including the initial burst.
+burst = 20
+# Enable request rate limiting using a shared token bucket.
+enabled = false
+# Token refill rate in requests per second. Must be greater than zero when enabled.
+rate_per_sec = 10
+
+[proxy.provider]
+# Provider API base URL used for first-start registration.
+api_base = "http://localhost:9/v1"
+# Name of the environment variable containing the provider API key. Store the variable name here, not the key.
+api_key_env = "PLACEHOLDER_API_KEY"
+# Default model ID. Must exist in the real upstream model catalog before registration.
+model = "replay-only"
+# Display name of the upstream registered on first startup. Does not determine its protocol or model.
+provider = "placeholder"
+
+[recorder]
+
+[recorder.actrail]
+# Push original requests to the Actrail receiver after successful recording. Requires receiver_url and endpoint_key.
+enabled = false
+# Endpoint identifier included in Actrail comparison metadata.
+endpoint_key = "llm-primary"
+# Session metadata source: none = omit the session ID, recorder = use the recording session ID (client x-session-id takes precedence).
+session_source = "none"
+# Source label attached to Actrail exports.
+source = "agent-cassette"
+
+# 行为捕获（拉方向）：actrailweb REST API。colima 部署中 actraild 与
+# actrailweb 运行于 VM 宿主，容器经 cassette-net 网关地址访问。
+[recorder.actrail.capture]
+# Actrail web REST API base URL, for example http://127.0.0.1:18080. An empty value makes capture unavailable.
+api_url = "http://127.0.0.1:18080"
+# Timeout for each capture API request in milliseconds.
+timeout_ms = 120000
+
+[recorder.format]
+# Script formatter: openai = OpenAI format (default), anthropic = Anthropic format, custom = custom format. Other values use the OpenAI formatter.
+provider = "openai"
+
+[recorder.hook]
+
+[recorder.hook.execution]
+
+[recorder.hook.execution.cli]
+# Allowed executable names or paths, matched exactly. An empty list allows any program.
+allowed_programs = []
+# Allow CLI hook execution when enabled.
+enabled = true
+# Maximum duration of each hook process in milliseconds. Must be greater than zero.
+timeout_ms = 30000
+
+[recorder.hook.store]
+# Scheduled hook plan JSON file, relative to operation_directory.root.
+path = "data/hook-plans.json"
+
+[recorder.session]
+# Keep the original LLM request in script metadata when enabled. Disabled by default.
+retain_request_raw = false
+
+[recorder.trim]
+# Tool names to retain in recorded scripts. An empty list keeps all tool calls.
+allow_tools = []
+
+[replay]
+# Seed for reproducible candidate selection and fault timing.
+seed = 42
+
+[replay.fallback]
+# Missing script behavior: error = fail with HTTP 502 (default), forward = forward the original request to the real upstream. Applies to no match or failure to reload a selected script. Repository and index errors do not trigger fallback.
+on_miss = "error"
+
+[replay.fault]
+# Enable heavy-tail delays, mid-stream pauses, and stream resets. The error_code override is independent of this switch.
+enabled = false
+# Extra delay in milliseconds for each selected chunk after the first chunk.
+heavy_tail_ms = 0
+# Probability from 0.0 to 1.0 of adding heavy_tail_ms to each chunk after the first.
+heavy_tail_prob = 0.0
+
+[replay.hook]
+
+[replay.hook.execution]
+
+[replay.hook.execution.cli]
+# Allowed executable names or paths, matched exactly. An empty list allows any program.
+allowed_programs = []
+# Allow CLI hook execution when enabled.
+enabled = true
+# Maximum duration of each hook process in milliseconds. Must be greater than zero.
+timeout_ms = 30000
+
+[replay.matcher]
+# Candidate selection: latest = newest recording (default), first = oldest recording, weighted = random selection by node weight, seed = uniform random selection. Random choices use the replay seed and request signature. Candidates are ordered by recording time, then script ID.
+select = "latest"
+
+[replay.probe]
+# Enable real upstream probes during replay. The replay-proxy endpoint also enables probing.
+enabled = false
+# Maximum concurrent probes. Must be greater than zero. Applied at startup and not changed by runtime policy updates.
+max_concurrency = 64
+# Maximum output tokens requested from the probe upstream. Must be greater than zero.
+max_tokens = 1
+# Probe mode: sync = gate script output on upstream first response and stream completion, async = measure upstream timing without delaying script output.
+mode = "sync"
+# Probe failure behavior: fallback_direct = continue ordinary replay using the prepared tail timing, fail = fail the request.
+on_error = "fallback_direct"
+# Remove tool definitions and tool choice from probe requests when enabled.
+strip_tools = true
+# Tail timing after a synchronous probe completes: burst = emit remaining chunks immediately, paced = follow shaping delays, recorded = follow recorded script timestamps.
+sync_tail = "burst"
+# Probe timeout in milliseconds. Must be greater than zero.
+timeout_ms = 30000
+
+[replay.shaping]
+# Timing mode: direct = fixed delays, model = delays estimated from load and prefix length, recorded = original script timestamps. Probe behavior is configured separately under replay.probe.
+mode = "recorded"
+
+[replay.shaping.direct]
+# Delay between subsequent response chunks in milliseconds (time per output token setting).
+tpot_ms = 20
+# Delay before the first response chunk in milliseconds (time to first token).
+ttft_ms = 50
+
+[replay.shaping.model.base]
+# Delay between subsequent response chunks in milliseconds (time per output token setting).
+tpot_ms = 20
+# Delay before the first response chunk in milliseconds (time to first token).
+ttft_ms = 50
+
+[replay.shaping.model.kv]
+# Simulated KV cache hit fraction from 0.0 to 1.0. Higher values reduce first-chunk latency. Values are clamped to this range.
+cache_hit_rate = 0.0
+
+[replay.shaping.model.pd]
+# Simulate separate prefill and decode stages. When enabled, base first-chunk latency increases by 50% and the inter-chunk delay is halved.
+separated = false
+
+[replay.shaping.model.prefix]
+# Prefix processing rate in tokens per millisecond. Prefix length divided by this rate adds to first-chunk latency. The effective minimum is 0.001.
+tokens_per_ms = 100.0
+
+[replay.shaping.model.queue]
+# Concurrency threshold above which the model increases first-chunk latency. This models delay and does not reject requests.
+limit = 100
+
+[script_store]
+# Shared script storage directory, relative to operation_directory.root.
+root = "data/scripts"
+
+[mcp]
+# MCP tape directory, relative to operation_directory.root.
+root = "data/mcp"
+# Replay timing: recorded = wait for the recorded duration, instant = return immediately.
+replay_timing = "recorded"
+
+[control]
+
+[control.state]
+# Persistent control state JSON file, relative to operation_directory.root.
+state_file = "data/control-state.json"
+
+[telemetry]
+# Maximum number of queued telemetry events. Must be greater than zero.
+buffer_capacity = 1024
+# Telemetry NDJSON output file, relative to operation_directory.root.
+export_path = "data/telemetry.ndjson"
+# Interval between telemetry flushes in milliseconds. Use a positive value.
+flush_interval_ms = 50
+
+[vcr]
+# Recording upstream timeout in milliseconds. Failures and timeouts are stored as reproducible responses. Set below the client timeout so recording can finish before the client disconnects.
+origin_timeout_ms = 25000
+# HTTP tape directory, relative to operation_directory.root.
+root = "data/vcr"
+# Maximum buffered request or response body size in bytes.
+max_body_bytes = 10485760
+
+[vcr.upstreams."github.com"]
+# Recording upstream base URL, including http:// or https:// and an optional port.
+origin = "https://github.com"
+
+[vcr.upstreams."raw.githubusercontent.com"]
+# Recording upstream base URL, including http:// or https:// and an optional port.
+origin = "https://raw.githubusercontent.com"
+
+[vcr.upstreams."patch-diff.githubusercontent.com"]
+# Recording upstream base URL, including http:// or https:// and an optional port.
+origin = "https://patch-diff.githubusercontent.com"
+
+[vcr.upstreams."code.djangoproject.com"]
+# Recording upstream base URL, including http:// or https:// and an optional port.
+origin = "https://code.djangoproject.com"
+
+[vcr.upstreams."docs.pytest.org"]
+# Recording upstream base URL, including http:// or https:// and an optional port.
+origin = "https://docs.pytest.org"
+
+[vcr.upstreams."www.github.com"]
+# Recording upstream base URL, including http:// or https:// and an optional port.
+origin = "https://www.github.com"
+
+[vcr.upstreams."api.github.com"]
+# Recording upstream base URL, including http:// or https:// and an optional port.
+origin = "https://api.github.com"
+
+[vcr.upstreams."pypi.org"]
+# Recording upstream base URL, including http:// or https:// and an optional port.
+origin = "https://pypi.org"
+
+[vcr.upstreams."docs.python.org"]
+# Recording upstream base URL, including http:// or https:// and an optional port.
+origin = "https://docs.python.org"

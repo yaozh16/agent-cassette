@@ -1,0 +1,22 @@
+/* Use the console's form, table and color tokens. */
+.workloads nav, .workloads .wl-row, .workloads dl { display:flex; flex-wrap:wrap; align-items:center; gap:16px; margin:24px 0; }
+.workloads nav { border-bottom:1px solid var(--color-border); gap:24px; margin-bottom:32px; }
+.workloads nav a { padding-bottom:12px; border-bottom:2px solid transparent; }
+.workloads nav [aria-current] { color:var(--color-text); border-color:currentColor; }
+.workloads .wl-row:has(label) { align-items:end; }
+.workloads .wl-row label { flex:1; min-width:190px; }
+.workloads .wl-grid,.workloads .wl-charts { display:grid; gap:20px; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); }
+.workloads .wl-charts { grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr)); }
+.workloads label :is(select,input):not([type=checkbox]), .workloads progress { width:100%; }
+.workloads progress { accent-color:var(--color-primary); margin-bottom:12px; }
+.workloads .wl-scroll { overflow:auto; max-height:68vh; }
+.workloads table { width:100%; border-collapse:collapse; text-align:left; }
+.workloads th { position:sticky; top:0; background:var(--color-surface); font-weight:500; white-space:nowrap; }
+.workloads td, .workloads th { padding:12px 10px; border-bottom:1px solid var(--color-border); }
+.workloads td input[type=number] { width:80px; }
+.workloads figure, .workloads pre { margin:0; background:var(--color-surface-subtle); padding:18px; border-radius:var(--radius-md); overflow:auto; }
+.workloads figcaption { display:flex; justify-content:space-between; margin-bottom:20px; }
+.workloads [aria-pressed=true] { background:var(--color-text); color:var(--color-surface); }
+.workloads dl { justify-content:space-between; padding:20px 0; border-block:1px solid var(--color-border); }
+.workloads dt { color:var(--color-text-faint); font-size:12px; }
+.workloads dd { font-size:18px; margin:4px 0; overflow-wrap:anywhere; }

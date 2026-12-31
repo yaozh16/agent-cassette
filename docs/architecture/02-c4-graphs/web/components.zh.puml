@@ -1,0 +1,39 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName "WenQuanYi Micro Hei"
+title Agent Cassette —— 管理界面组件图
+
+Person(user, "实验与平台用户", "管理配置与数据，查看实验结果")
+Container_Boundary(browser, "管理界面 · React / 浏览器") {
+    Component(shell, "控制台界面", "React", "展示导航、连接状态与当前功能页面")
+    Component(policy, "服务组工作空间", "React", "组详情、策略、候选范围与录制/回放接入")
+    Component(upstream, "上游连接管理", "React", "连接与凭据配置，模型发现与连接测试")
+    Component(scripts, "全局剧本资产", "React", "请求映射、条件编辑、导入导出与目标组选择")
+    Component(observation, "会话与事件观测", "React", "会话聚合、近期事件筛选与关联资产画像")
+    Component(settings, "全局设置", "React", "治理、用量、采集偏好与诊断校准")
+    Component(api, "API 客户端", "JavaScript / fetch", "管理请求 → JSON / 状态\n通过同源 /api/* 访问 BFF")
+}
+Container(web, "Web BFF", "Rust / agent-cassette-web", "托管静态资源，发现核心服务，代理控制 API")
+Container(core, "核心服务", "Rust / agent-cassette", "提供配置、数据与观测控制 API")
+
+Rel(user, shell, "选择功能并操作")
+Rel(shell, policy, "服务组工作空间页面")
+Rel(shell, upstream, "上游连接页面")
+Rel(shell, scripts, "剧本页面")
+Rel(shell, observation, "观测页面")
+Rel(shell, settings, "全局设置页面")
+Rel(settings, api, "读取和保存全局设置")
+Rel(policy, scripts, "查看组内副本或选择全局资产")
+Rel(policy, observation, "按当前组查询会话和事件")
+Rel(policy, api, "查询 / 更新配置")
+Rel(upstream, api, "连接管理 / 测试")
+Rel(scripts, api, "剧本与计划操作")
+Rel(observation, api, "事件 / 画像 / 用量查询")
+Rel(api, web, "管理请求\n返回：JSON / 状态", "HTTP /api/*")
+Rel(web, core, "转发控制请求\n返回：管理结果", "HTTP /internal/*")
+note right of web
+  浏览器执行 React。
+  BFF 托管其构建产物并代理 API。
+end note
+@enduml

@@ -1,0 +1,74 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName "WenQuanYi Micro Hei"
+skinparam legendFontColor #334155
+skinparam legendBackgroundColor #F1F5F9
+skinparam legendBorderColor #CBD5E1
+
+title Agent Cassette —— 核心服务组件图：LLM 与 E2B 工具录放
+
+System_Ext(agent, "Agent / 实验客户端", "提交调用或运行配置，接收响应与状态")
+System_Ext(maas, "LLM 服务", "真实推理")
+System_Ext(sandbox, "E2B 沙箱平台", "真实工具执行")
+
+Container_Boundary(core, "核心服务 · agent-cassette") {
+    Component(gateway, "接入与路由", "gateway", "HTTP / HTTPS 接入\n按协议与模式分发请求，返回响应流")
+    Component(control, "运行与资产管理", "control", "策略与服务组、LLM 剧本、上游管理\n公开控制接口由 gateway 暴露")
+    Boundary(llm, "LLM 调用", "能力分组") {
+        Component(llm_router, "LLM 会话与模式路由", "gateway/router", "GroupRouter / ModeRouter\n按服务组与模式选择 LLM 后端")
+        Component(proxy, "LLM 转发", "proxy", "Proxy / ProbeClient\n请求 → 真实响应流，支持治理与探针")
+        Component(recorder, "LLM 录制", "recorder", "RecorderHandles\n请求与响应流 → 剧本节点与时序")
+        Component(replay, "LLM 响应回放", "replay", "LlmBackend\n请求 → 匹配、整形后的录制响应")
+        Component(scripts, "LLM 剧本访问", "script_store", "ScriptStore\n读写剧本、节点与元数据")
+    }
+    Boundary(tool, "E2B 工具调用", "能力分组") {
+        Component(service, "工具会话与运行管理", "tool/service", "ToolEndpoint / ToolControl\n绑定端点、分派模式、管理运行")
+        Component(record, "工具录制", "tool/record", "Recorder\n包装真实执行，记录请求与事件时序")
+        Component(responder, "工具响应回放", "tool/replay", "Responder\n请求匹配、实例游标与响应定时")
+        Component(driver, "工具主动执行", "tool/driver", "Driver\n按 trace 调度真实调用，管理并发与取消")
+        Component(protocol, "E2B 适配与转发", "tool/protocol", "ProtocolAdapter / SandboxExecution\n原生协议转换与真实执行，管理资源绑定")
+        Component(traces, "工具 trace 访问", "tool/trace", "TraceStore\n追加、完成与读取调用事件")
+    }
+    Component(upstream, "LLM 上游连接管理", "upstream", "UpstreamService\n准入、模型发现与连接解析")
+    Component(telemetry, "遥测汇聚与导出", "telemetry", "TelemetrySink.emit(event)\n接收进程内事件并写入 NDJSON")
+}
+
+ContainerDb(llm_files, "录放资产 / LLM 剧本", "文件系统", "剧本元数据与节点")
+ContainerDb(tool_files, "录放资产 / 工具 trace", "文件系统", "manifest、事件与 payload")
+
+Rel(agent, gateway, "LLM / E2B 调用，控制操作\n返回：响应流或状态", "HTTP / HTTPS")
+Rel(gateway, control, "配置与管理操作", "进程内接口")
+Rel(gateway, llm_router, "LLM 请求与服务组", "GroupRouter")
+Rel(llm_router, proxy, "forward / record 请求", "LlmBackend")
+Rel(llm_router, replay, "replay 请求", "LlmBackend")
+Rel(gateway, service, "工具请求 / 会话 / 运行操作", "ToolEndpoint / ToolControl")
+Rel(control, scripts, "管理剧本", "ScriptStore")
+Rel(control, upstream, "管理上游连接", "AccountControl → UpstreamService")
+Rel(proxy, upstream, "解析请求模型", "resolve_model")
+Rel(proxy, maas, "真实请求\n返回：LLM 响应流", "Provider API")
+Rel_R(proxy, recorder, "录制请求与响应事件", "RecorderHandles")
+Rel(recorder, scripts, "写入剧本节点", "ScriptStore")
+Rel(replay, scripts, "读取匹配资产", "ScriptStore")
+Rel_R(replay, proxy, "探针或 miss 转发", "ProbeClient / LlmBackend")
+Rel(service, record, "record 请求")
+Rel(service, responder, "replay 请求")
+Rel(service, driver, "运行配置与操作")
+Rel(service, protocol, "协议转换 / forward 请求", "ProtocolAdapter / SandboxExecution")
+Rel(record, protocol, "真实执行")
+Rel(driver, protocol, "到期且依赖满足的请求")
+Rel(protocol, sandbox, "E2B 调用\n返回：真实事件流", "E2B 协议")
+Rel(record, traces, "追加观测事件")
+Rel(responder, traces, "读取录制响应")
+Rel(driver, traces, "读取调用序列")
+Rel_D(scripts, llm_files, "LLM 剧本读写", "文件 I/O")
+Rel_D(traces, tool_files, "工具 trace 读写", "文件 I/O")
+
+Lay_R(llm, tool)
+Rel(gateway, telemetry, "接入与响应事件", "TelemetrySink.emit")
+legend bottom
+  同一进程内的组件通过公开接口协作。LLM 与工具能力均展开至转发、录制、回放和存储访问职责。
+  gateway、control 与各录放组件通过 TelemetrySink.emit 上报事件，由遥测组件统一导出。
+  运行策略由 control 管理，LLM 路由与回放读取共享策略。工具会话与运行配置由 ToolControl 管理。
+endlegend
+@enduml

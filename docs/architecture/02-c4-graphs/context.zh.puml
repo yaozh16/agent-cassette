@@ -1,0 +1,32 @@
+@startuml
+!include <C4/C4_Context>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName "WenQuanYi Micro Hei"
+skinparam legendFontColor #334155
+skinparam legendBackgroundColor #F1F5F9
+skinparam legendBorderColor #CBD5E1
+
+title Agent Cassette —— 系统上下文图（C4 第①层）
+
+Person(operator, "实验与平台用户", "配置实验、管理录放数据与上游连接、查看结果")
+System_Ext(client, "实验编排与客户端", "启动 Agent 任务，配置录放会话或提交沙箱压测运行")
+System_Ext(agent, "Agent 集群", "Agent 编排与会话执行，发起 LLM 和工具调用")
+System(agent_cassette, "Agent Cassette", "录制真实 LLM 与工具调用，按配置时延回放响应\n按工具 trace 驱动真实沙箱调用，测量沙箱性能")
+System_Ext(maas, "LLM 服务", "真实推理与模型目录")
+System_Ext(sandbox, "E2B 沙箱平台", "真实执行工具请求，提供沙箱与进程等资源")
+System_Ext(analysis, "分析平台", "分析请求、调用时序与实验结果")
+
+Rel(operator, agent_cassette, "管理录放数据、连接与实验配置", "Web / 控制 API")
+Rel(client, agent, "启动 Agent 任务")
+Rel(client, agent_cassette, "配置会话、提交运行、查询结果", "控制 API")
+Rel(agent, agent_cassette, "LLM / 工具请求\n返回：转发或回放的响应", "Provider API / E2B 协议")
+Rel(agent_cassette, maas, "真实推理与模型发现\n返回：目录或响应流", "Provider API")
+Rel(agent_cassette, sandbox, "转发或按 trace 发起调用\n返回：真实结果与事件流", "E2B 协议")
+Rel(agent_cassette, analysis, "提供实验事件", "NDJSON")
+Rel(operator, analysis, "查看实验结果")
+
+legend bottom
+  响应回放：Agent 发起请求，Agent Cassette 模拟 LLM 或沙箱响应。
+  工具主动执行：Agent Cassette 按 trace 发起请求，真实沙箱承担执行与耗时。
+endlegend
+@enduml

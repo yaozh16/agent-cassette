@@ -1,0 +1,217 @@
+import RadioGroup from './forms/RadioGroup';
+// Hook 草稿与加载或发布后的快照比较，撤回编辑恢复为未修改状态。
+import { useEffect, useState } from 'react';
+import { api } from '../api';
+import Button from './primitives/Button';
+import CodeBlock from './primitives/CodeBlock';
+import CollapsibleSection from './primitives/CollapsibleSection';
+
+const HOOK_OPERATION_KINDS = [{ value: 'cli_execute', label: 'CLI 命令执行' }];
+
+const newEntry = () => ({
+  next_n_steps: '1',
+  kind: 'cli_execute',
+  version: '1',
+  payload: JSON.stringify({ program: 'curl', args: [] }, null, 2),
+});
+
+const draftEntry = (entry, currentStep) => ({
+  next_n_steps: String(entry.target_step - currentStep),
+  kind: entry.operation.kind,
+  version: String(entry.operation.version),
+  payload: JSON.stringify(entry.operation.payload ?? {}, null, 2),
+});
+
+const parsePositiveInteger = (value, field) => {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new Error(`${field} 必须是大于 0 的安全整数`);
+  }
+  return parsed;
+};
+
+export default function HookPlanEditor({ screenplayId, onError, onDirty }) {
+  const [entries, setEntries] = useState([newEntry()]);
+  const [savedEntries, setSavedEntries] = useState([newEntry()]);
+  useEffect(() => {
+    onDirty?.(JSON.stringify(entries) !== JSON.stringify(savedEntries));
+  }, [entries, savedEntries, onDirty]);
+  useEffect(() => () => onDirty?.(false), [onDirty]);
+  const [published, setPublished] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const endpoint = `/internal/scripts/${encodeURIComponent(screenplayId)}/hook-plan`;
+
+  const acceptPlan = (plan) => {
+    const draft = plan.entries.length
+      ? plan.entries.map((entry) => draftEntry(entry, plan.current_step))
+      : [newEntry()];
+    setPublished(plan);
+    setEntries(draft);
+    setSavedEntries(draft);
+  };
+
+  const load = async () => {
+    const plan = await api(endpoint);
+    acceptPlan(plan);
+  };
+
+  useEffect(() => {
+    let active = true;
+    api(endpoint)
+      .then((plan) => {
+        if (!active) return;
+        acceptPlan(plan);
+      })
+      .catch((error) => {
+        if (active) onError(String(error));
+      });
+    return () => {
+      active = false;
+    };
+  }, [screenplayId]);
+
+  const updateEntry = (index, field, value) => {
+    setEntries((current) =>
+      current.map((entry, entryIndex) =>
+        entryIndex === index ? { ...entry, [field]: value } : entry,
+      ),
+    );
+  };
+
+  const publish = async () => {
+    try {
+      const body = {
+        entries: entries.map((entry, index) => ({
+          next_n_steps: parsePositiveInteger(
+            entry.next_n_steps,
+            `第 ${index + 1} 项请求序号`,
+          ),
+          operation: {
+            kind: entry.kind.trim(),
+            version: parsePositiveInteger(
+              entry.version,
+              `第 ${index + 1} 项 version`,
+            ),
+            payload: JSON.parse(entry.payload),
+          },
+        })),
+      };
+      if (body.entries.some((entry) => !entry.operation.kind)) {
+        throw new Error('HookOperation kind 不能为空');
+      }
+      setBusy(true);
+      const plan = await api(endpoint, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      });
+      acceptPlan(plan);
+      onError('');
+    } catch (error) {
+      onError(String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clear = async () => {
+    setBusy(true);
+    try {
+      await api(endpoint, { method: 'DELETE' });
+      await load();
+      onError('');
+    } catch (error) {
+      onError(String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <CollapsibleSection
+      defaultOpen={true}
+      title="Hook 计划"
+      eyebrow="录制自动化"
+      description="在指定请求前执行操作。"
+      className="hook-editor"
+    >
+      <div className="hook-editor__toolbar">
+        <div className="hook-editor__context">
+          <span>剧本 / session</span>
+          <code>{screenplayId}</code>
+          <span>当前录制 step</span>
+          <strong>{published?.current_step ?? '加载中…'}</strong>
+        </div>
+        <div className="action-group hook-editor__actions">
+          <Button
+            onClick={() => {
+              setEntries((current) => [...current, newEntry()]);
+            }}
+            disabled={busy}
+          >
+            添加操作
+          </Button>
+          <Button
+            onClick={publish}
+            disabled={busy || entries.length === 0}
+            variant="primary"
+          >
+            {busy ? '处理中…' : 'Ready：发布完整计划'}
+          </Button>
+          <Button onClick={clear} disabled={busy} variant="danger">
+            清空计划
+          </Button>
+        </div>
+      </div>
+
+      {entries.map((entry, index) => (
+        <div key={index} className="hook-editor__entry">
+          <div className="hook-editor__row">
+            <b>#{index + 1}</b>
+            <label>
+              发布后第 N 次请求{' '}
+              <input
+                type="number"
+                min="1"
+                value={entry.next_n_steps}
+                onChange={(event) =>
+                  updateEntry(index, 'next_n_steps', event.target.value)
+                }
+                className="input-xs"
+              />
+            </label>
+            <RadioGroup label="操作类型" value={entry.kind} onChange={value => updateEntry(index, 'kind', value)} options={HOOK_OPERATION_KINDS} />
+            <RadioGroup label="版本" value={entry.version} onChange={value => updateEntry(index, 'version', value)} options={[{value:'1',label:'v1'}]} />
+            <Button
+              onClick={() => {
+                setEntries((current) => current.filter((_, i) => i !== index));
+              }}
+              disabled={busy}
+              variant="danger"
+            >
+              移除
+            </Button>
+          </div>
+          <label className="filter-control command-card">
+            payload JSON
+            <textarea
+              rows={4}
+              value={entry.payload}
+              onChange={(event) =>
+                updateEntry(index, 'payload', event.target.value)
+              }
+            />
+          </label>
+        </div>
+      ))}
+      {published && (
+        <details className="schema-group">
+          <summary>
+            已发布计划（绝对 target step，共 {published.entries.length} 项）
+          </summary>
+          <CodeBlock value={published} maxHeight={240} />
+        </details>
+      )}
+    </CollapsibleSection>
+  );
+}

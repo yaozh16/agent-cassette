@@ -1,0 +1,25 @@
+@startuml
+!include <C4/C4_Component>
+LAYOUT_TOP_DOWN()
+skinparam defaultFontName "WenQuanYi Micro Hei"
+title Agent Cassette —— 核心服务 / 账号与上游管理入口
+
+Container(web, "Web BFF", "agent-cassette-web", "代理连接与凭据管理请求")
+System_Ext(maas, "LLM 服务", "模型目录与服务健康状态")
+Container_Boundary(core, "核心服务 · agent-cassette") {
+    Component(api, "上游控制 API 处理", "gateway/control", "/internal/upstreams*\n请求 → AccountControl → 管理结果")
+    Boundary(account, "账号管理 · control/account", "模块") {
+        Component(service, "账号管理服务", "Rust", "AccountControl\n连接管理、凭据读取与健康查询")
+        Component(vault, "环境凭据读取", "Rust", "CredentialVault.api_key(key_env) → String\n从运行环境读取指定密钥")
+        Component(health, "健康探测", "Rust", "HealthChecker.check(base_url) → HealthStatus")
+    }
+    Component(upstream, "LLM 上游连接管理", "upstream", "UpstreamService\n准入、模型发现、目录存储与连接解析")
+}
+Rel(web, api, "连接管理操作\n返回：脱敏记录或测试结果", "HTTP /internal/upstreams*")
+Rel(api, service, "list / register / replace / remove / set_default / test", "AccountControl")
+Rel(service, vault, "凭据环境变量名\n返回：密钥", "CredentialVault.api_key")
+Rel(service, health, "服务地址\n返回：健康状态", "HealthChecker.check")
+Rel(service, upstream, "连接管理操作\n返回：连接记录或测试结果", "UpstreamService")
+Rel(health, maas, "健康请求\n返回：服务响应", "HTTP")
+Rel(upstream, maas, "模型发现与验证\n返回：模型目录", "Provider API")
+@enduml

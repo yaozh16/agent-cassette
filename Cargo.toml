@@ -1,0 +1,46 @@
+[workspace]
+members = ["web", "benchmark/support/aenv-simulator"]
+default-members = ["."]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.1"
+
+[package]
+name = "agent-cassette"
+version.workspace = true
+edition = "2021"
+
+[dependencies]
+async-trait = "0.1"
+axum = "0.8"
+base64 = "0.22"
+bytes = "1"
+sha2 = "0.10"
+shlex = "2"
+clap = { version = "4", features = ["derive"] }
+futures = "0.3"
+prost = { version = "0.14", default-features = false, features = ["std"] }
+fs2 = "0.4"
+hyper = { version = "1", features = ["full"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto"] }
+libc = "0.2"
+redb = "4.2"
+# Trust system-installed private CAs as well as bundled public roots for outbound HTTPS.
+reqwest = { version = "0.12", default-features = false, features = ["stream", "json", "rustls-tls", "rustls-tls-native-roots"] }
+rustls = "0.23"
+rustls-pemfile = "2"
+schemars = "1.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_path_to_error = "0.1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = "0.26"
+tower = { version = "0.5", features = ["util"] }
+toml-config-fill = "0.1.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+toml = "0.8"

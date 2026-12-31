@@ -1,0 +1,60 @@
+@startuml
+skinparam defaultFontName "WenQuanYi Micro Hei"
+skinparam sequenceMessageAlign center
+hide footbox
+title Agent Cassette —— 工具录制时序
+
+participant "Agent / E2B SDK" as agent
+box "核心服务 · agent-cassette" #EEF5FC
+participant "接入与路由\ngateway" as gateway
+participant "工具会话与运行管理\ntool/service" as service
+participant "E2B 适配与转发\ntool/protocol" as protocol
+participant "工具录制\ntool/record" as recorder
+participant "工具 trace 访问\ntool/trace" as store
+end box
+participant "E2B 沙箱平台" as sandbox
+
+agent -> gateway : 原生工具请求（可含流式输入）
+gateway -> service : ToolEndpoint.handle(binding, request)
+service -> protocol : ProtocolAdapter.decode(request, bindings)
+protocol --> service : ToolRequest（逻辑资源引用）
+service -> recorder : Recorder.record(context, request)
+recorder -> store : append(trace, 请求开始事件)
+store --> recorder : Ack
+recorder -> protocol : SandboxExecution.execute(context, request)
+protocol -> sandbox : 平台生命周期 API / 沙箱操作
+loop 请求输入帧与响应事件按实际到达顺序观测
+    sandbox --> protocol : 结果、错误或流式事件
+    protocol -> protocol : 更新资源绑定
+    protocol --> recorder : ToolEvent（记录方向与时间）
+    recorder -> store : append(trace, event)
+    store --> recorder : Ack
+    recorder --> service : ToolEvent
+    service -> protocol : ProtocolAdapter.encode(event, bindings)
+    protocol --> service : 原生响应事件
+    service --> gateway : WireResponse 流
+    gateway --> agent : 中继响应事件
+end
+
+note over protocol, sandbox
+  平台入口与沙箱入口均由绑定配置路由。
+  资源映射只修改协议定义的字段，命令和文件正文保持原样。
+  流式输入帧同样经执行端口传给沙箱，并纳入请求方向的观测事件。
+end note
+
+note over recorder, store
+  TraceEvent：call_id、sandbox_ref、lane、sequence、operation、
+  method / target / 参数 / 完整 payload、事件方向与状态、
+  start / event / end 单调时钟偏移、资源关联与显式依赖。
+  TraceMeta：schema_version、protocol_profile、初态引用、
+  起始墙钟与完整性。凭据保存引用，运行时提供实际密钥。
+end note
+
+service -> store : seal(trace)（录制会话关闭）
+store --> service : TraceMeta（完整 / 中断）
+note over service, recorder
+  录制保存端到端观测时序，中继不额外等待录制时延。
+  lane 来自配置或可识别调用流，缺省按沙箱归组。
+  并发调用按开始顺序记录，回放读取已完成 trace。
+end note
+@enduml

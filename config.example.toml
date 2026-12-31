@@ -1,0 +1,319 @@
+
+# Base directory for runtime files.
+[operation_directory]
+# Base directory for relative runtime paths. Relative values are resolved from the process working directory.
+root = "."
+
+# HTTP gateway and routing settings.
+[gateway]
+
+# HTTP listener and TLS settings.
+[gateway.transport]
+# Listen IP address and port, such as 127.0.0.1:28652. A bare port binds to 127.0.0.1.
+listen_addr = "127.0.0.1:28652"
+
+# Gateway protocol settings. Reserved for future configuration.
+[gateway.protocol]
+
+# Default request mode and endpoint switches.
+[gateway.router]
+# Request mode: forward = upstream response, replay = script response, mixed = shaped upstream response, replay-proxy = probe-synchronized script response. Must be enabled in mode_enable.
+default_mode = "replay"
+
+# Enable individual mode endpoints. If this table is omitted, all modes are enabled. If provided, omitted switches are disabled.
+[gateway.router.mode_enable]
+# Enable upstream forwarding endpoints.
+forward = true
+# Enable upstream forwarding with response timing adjustments.
+mixed = true
+# Enable forwarding endpoints that record responses into scripts.
+record = true
+# Enable script replay endpoints.
+replay = true
+# Enable script replay synchronized with a real upstream probe.
+replay-proxy = true
+
+# Gateway authentication settings.
+[gateway.auth]
+# Authentication switch. Not implemented yet.
+enabled = false
+
+# Gateway control endpoint settings. Reserved for future configuration.
+[gateway.control]
+
+# Gateway telemetry settings. Reserved for future configuration.
+[gateway.telemetry]
+
+# Upstream forwarding and governance settings.
+[proxy]
+
+# Forwarding and recording settings.
+[proxy.forward]
+# Record forwarded requests and responses into scripts when enabled.
+recording = false
+
+# Request rate limiting settings.
+[proxy.governance]
+# Enable request rate limiting using a shared token bucket.
+enabled = false
+# Token refill rate in requests per second. Must be greater than zero when enabled.
+rate_per_sec = 10
+# Maximum token bucket capacity in requests, including the initial burst.
+burst = 20
+
+# Upstream account settings. Reserved for future configuration.
+[proxy.account]
+
+# First-start upstream registration settings.
+[proxy.provider]
+# Display name of the upstream registered on first startup. Does not determine its protocol or model.
+provider = "CHANGE_ME"
+# Default model ID. Must exist in the real upstream model catalog before registration.
+model = "CHANGE_ME"
+# Provider API base URL used for first-start registration.
+api_base = "CHANGE_ME"
+# Name of the environment variable containing the provider API key. Store the variable name here, not the key.
+api_key_env = "CHANGE_ME"
+
+# Request trajectory settings. Reserved for future configuration.
+[proxy.trajectory]
+
+# Forwarding telemetry settings. Reserved for future configuration.
+[proxy.telemetry]
+
+# Script recording and export settings.
+[recorder]
+
+# Recording session metadata settings.
+[recorder.session]
+# Keep the original LLM request in script metadata when enabled. Disabled by default.
+retain_request_raw = false
+
+# Script construction settings. Reserved for future configuration.
+[recorder.builder]
+
+# Recorded tool call filtering.
+[recorder.trim]
+# Tool names to retain in recorded scripts. An empty list keeps all tool calls.
+allow_tools = []
+
+# Script output format settings.
+[recorder.format]
+# Script formatter: openai = OpenAI format (default), anthropic = Anthropic format, custom = custom format. Other values use the OpenAI formatter.
+provider = "openai"
+
+# Recording hook execution and storage settings.
+[recorder.hook]
+
+# Hook execution settings during recording.
+[recorder.hook.execution]
+
+# CLI hook process execution settings.
+[recorder.hook.execution.cli]
+# Allow CLI hook execution when enabled.
+enabled = true
+# Maximum duration of each hook process in milliseconds. Must be greater than zero.
+timeout_ms = 30000
+# Allowed executable names or paths, matched exactly. An empty list allows any program.
+allowed_programs = []
+
+# Persistent scheduled hook plan storage.
+[recorder.hook.store]
+# Scheduled hook plan JSON file, relative to operation_directory.root.
+path = "data/hook-plans.json"
+
+# Actrail export and behavior capture settings.
+[recorder.actrail]
+# Push original requests to the Actrail receiver after successful recording. Requires receiver_url and endpoint_key.
+enabled = false
+# Actrail KV receiver base URL, for example http://127.0.0.1:8089.
+receiver_url = ""
+# Endpoint identifier included in Actrail comparison metadata.
+endpoint_key = "llm-primary"
+# Session metadata source: none = omit the session ID, recorder = use the recording session ID (client x-session-id takes precedence).
+session_source = "none"
+# Source label attached to Actrail exports.
+source = "agent-cassette"
+
+# Fetch behavior traces from the Actrail web API and archive them as tape sidecars.
+[recorder.actrail.capture]
+# Actrail web REST API base URL, for example http://127.0.0.1:18080. An empty value makes capture unavailable.
+api_url = ""
+# Timeout for each capture API request in milliseconds.
+timeout_ms = 5000
+
+# Script version settings. Reserved for future configuration.
+[recorder.version]
+
+# Recording telemetry settings. Reserved for future configuration.
+[recorder.telemetry]
+
+# Script replay, timing, and fault settings.
+[replay]
+# Seed for reproducible candidate selection and fault timing.
+seed = 42
+
+# Selection among scripts matching the same request.
+[replay.matcher]
+# Candidate selection: latest = newest recording (default), first = oldest recording, weighted = random selection by node weight, seed = uniform random selection. Random choices use the replay seed and request signature. Candidates are ordered by recording time, then script ID.
+select = "latest"
+
+# Response chunk timing settings.
+[replay.shaping]
+# Timing mode: direct = fixed delays, model = delays estimated from load and prefix length, recorded = original script timestamps. Probe behavior is configured separately under replay.probe.
+mode = "direct"
+
+# Fixed chunk delays used by direct mode.
+[replay.shaping.direct]
+# Delay before the first response chunk in milliseconds (time to first token).
+ttft_ms = 50
+# Delay between subsequent response chunks in milliseconds (time per output token setting).
+tpot_ms = 20
+
+# Latency model parameters used by model mode.
+[replay.shaping.model]
+
+# Base first-chunk and inter-chunk delays before model adjustments.
+[replay.shaping.model.base]
+# Delay before the first response chunk in milliseconds (time to first token).
+ttft_ms = 50
+# Delay between subsequent response chunks in milliseconds (time per output token setting).
+tpot_ms = 20
+
+# Concurrency-dependent first-chunk delay model.
+[replay.shaping.model.queue]
+# Concurrency threshold above which the model increases first-chunk latency. This models delay and does not reject requests.
+limit = 100
+
+# KV cache effect on first-chunk delay.
+[replay.shaping.model.kv]
+# Simulated KV cache hit fraction from 0.0 to 1.0. Higher values reduce first-chunk latency. Values are clamped to this range.
+cache_hit_rate = 0.0
+
+# Prefix processing effect on first-chunk delay.
+[replay.shaping.model.prefix]
+# Prefix processing rate in tokens per millisecond. Prefix length divided by this rate adds to first-chunk latency. The effective minimum is 0.001.
+tokens_per_ms = 100.0
+
+# Prefill and decode separation model.
+[replay.shaping.model.pd]
+# Simulate separate prefill and decode stages. When enabled, base first-chunk latency increases by 50% and the inter-chunk delay is halved.
+separated = false
+
+# Response delay and failure injection settings.
+[replay.fault]
+# Enable heavy-tail delays, mid-stream pauses, and stream resets. The error_code override is independent of this switch.
+enabled = false
+# Extra delay in milliseconds for each selected chunk after the first chunk.
+heavy_tail_ms = 0
+# Probability from 0.0 to 1.0 of adding heavy_tail_ms to each chunk after the first.
+heavy_tail_prob = 0.0
+
+# Replay hook execution settings.
+[replay.hook]
+
+# Hook execution settings during replay.
+[replay.hook.execution]
+
+# CLI hook process execution settings.
+[replay.hook.execution.cli]
+# Allow CLI hook execution when enabled.
+enabled = true
+# Maximum duration of each hook process in milliseconds. Must be greater than zero.
+timeout_ms = 30000
+# Allowed executable names or paths, matched exactly. An empty list allows any program.
+allowed_programs = []
+
+# Real upstream probe settings, independent of shaping mode.
+[replay.probe]
+# Enable real upstream probes during replay. The replay-proxy endpoint also enables probing.
+enabled = false
+# Probe mode: sync = gate script output on upstream first response and stream completion, async = measure upstream timing without delaying script output.
+mode = "sync"
+# Tail timing after a synchronous probe completes: burst = emit remaining chunks immediately, paced = follow shaping delays, recorded = follow recorded script timestamps.
+sync_tail = "burst"
+# Maximum output tokens requested from the probe upstream. Must be greater than zero.
+max_tokens = 1
+# Remove tool definitions and tool choice from probe requests when enabled.
+strip_tools = true
+# Probe timeout in milliseconds. Must be greater than zero.
+timeout_ms = 30000
+# Probe failure behavior: fallback_direct = continue ordinary replay using the prepared tail timing, fail = fail the request.
+on_error = "fallback_direct"
+# Maximum concurrent probes. Must be greater than zero. Applied at startup and not changed by runtime policy updates.
+max_concurrency = 64
+
+# Behavior when a matching script is unavailable.
+[replay.fallback]
+# Missing script behavior: error = fail with HTTP 502 (default), forward = forward the original request to the real upstream. Applies to no match or failure to reload a selected script. Repository and index errors do not trigger fallback.
+on_miss = "error"
+
+# Shared script storage settings.
+[script_store]
+# Shared script storage directory, relative to operation_directory.root.
+root = "data/scripts"
+
+# Runtime control and persistent state settings.
+[control]
+
+# Runtime policy control settings. Reserved for future configuration.
+[control.runtime]
+
+# Script control settings. Reserved for future configuration.
+[control.script]
+
+# Account control settings. Reserved for future configuration.
+[control.account]
+
+# Persistent control state settings.
+[control.state]
+# Persistent control state JSON file, relative to operation_directory.root.
+state_file = "data/control-state.json"
+
+# Telemetry buffering and export settings.
+[telemetry]
+# Telemetry NDJSON output file, relative to operation_directory.root.
+export_path = "data/telemetry.ndjson"
+# Maximum number of queued telemetry events. Must be greater than zero.
+buffer_capacity = 1024
+# Interval between telemetry flushes in milliseconds. Use a positive value.
+flush_interval_ms = 50
+
+# MCP stdio recording and replay settings.
+[mcp]
+# MCP tape directory, relative to operation_directory.root.
+root = "data/mcp"
+# Replay timing: recorded = wait for the recorded duration, instant = return immediately.
+replay_timing = "recorded"
+
+# E2B tool session and trace settings.
+[tool]
+
+# E2B sandbox connection settings.
+[tool.protocol]
+# Allocated E2B sandbox endpoints. Sessions use the first endpoint. Active runs distribute instances cyclically across endpoints. An empty list provides no execution endpoint.
+targets = []
+
+# Tool trace storage settings.
+[tool.trace]
+# Tool trace directory, relative to operation_directory.root.
+root = "data/tool"
+
+# HTTP traffic recording and replay settings.
+[vcr]
+# HTTP tape directory, relative to operation_directory.root.
+root = "data/vcr"
+# Startup mode: record = forward requests and record traffic, replay = serve matching tape entries. Change at runtime through /internal/vcr/policy.
+mode = "replay"
+# Default tape session name. An empty value requires setting a session through the runtime policy before handling VCR traffic.
+session = ""
+# Maximum buffered request or response body size in bytes.
+max_body_bytes = 16777216
+# Recording upstream timeout in milliseconds. Failures and timeouts are stored as reproducible responses. Set below the client timeout so recording can finish before the client disconnects.
+origin_timeout_ms = 15000
+
+# Upstream registry keyed by request Host without a URL scheme. An empty table disables VCR interception.
+[vcr.upstreams]
+
+# Named service groups keyed by group ID. An empty table defines no additional groups. The ID default is reserved.
+[service_groups]

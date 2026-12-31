@@ -1,0 +1,25 @@
+[dataset]
+# Benchmark 从 benchmark/dataset/<name>/workload/ 读取轨迹清单。
+name = "tiny"
+
+[workload]
+# Benchmark 为每个配置组和并发数的组合提交一个 Full Job。
+concurrency = [1, 16, 64]
+# Agent Cassette 将步骤间的等待时间乘以此系数。0 跳过等待，1 保留原始间隔。
+delay_scale = 0.0
+
+[measurement]
+# 每个 Job 开头的预跑轮数。CPU 统计包含预跑，吞吐和批次分位数排除预跑。
+warmup_repeats = 1
+# 预跑结束后的正式测量轮数。默认每个 Job 共执行 1 + 20 轮。
+repeats = 20
+
+[support]
+# 独立 AgentENV 模拟服务的监听地址和端口。Benchmark 创建任务模板时写入该地址。
+host = "127.0.0.1"
+port = 45851
+# 模拟服务公布的沙箱模板名。Benchmark 创建负载池时将轨迹绑定到该模板。
+template = "benchmark-sandbox"
+# 模拟沙箱的 vCPU 数和内存容量（MiB）。模拟服务只报告规格，不实际分配这些资源。
+cpus = 2
+memory_mib = 4096

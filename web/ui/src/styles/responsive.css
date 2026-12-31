@@ -1,0 +1,73 @@
+/* 窄屏导航、可滚动数据区和减少动画偏好。 */
+@media (max-width: 1024px) {
+  :root { --sidebar-width: 208px; }
+  .workspace__content { padding: 40px 24px 64px; }
+  .sidebar { padding-inline: 16px; }
+  .page-header { flex-wrap: wrap; }
+  .page-header .action-group { padding-top: 0; }
+  .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metadata-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metadata-item:nth-child(2) { border-right: 0; }
+  .metadata-item:nth-child(-n+2) { border-bottom: 1px solid var(--color-border); }
+  .mapping-explorer__body { grid-template-columns: 1fr; }
+  .match-entry-rail { padding-bottom: 4px; }
+  .match-entry-rail__list { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  .match-entry-rail__list::before { display: none; }
+  .mapping-inspector { position: static; margin: 12px; }
+}
+@media (max-width: 767px) {
+  .app-shell { display: block; }
+  .sidebar { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; height: auto; max-height: 100dvh; padding: 16px 24px; background: var(--color-frost); backdrop-filter: blur(16px); }
+  .brand { padding: 0; min-height: 40px; }
+  .brand__meta { display: none; }
+  .brand__name { font-size: 14px; }
+  .brand__mark { width: 32px; height: 32px; }
+  .mobile-menu-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 12px; background: transparent; }
+  .primary-nav { display: none; grid-column: 1 / -1; gap: 4px; padding: 8px 0 16px; overflow: visible; }
+  .is-menu-open .primary-nav { display: flex; }
+  .primary-nav__item { width: 100%; min-height: 44px; }
+  .primary-nav__group { margin: 16px 12px 4px; }
+  .page-header .action-group { display: grid; grid-template-columns: 1fr; width: 100%; }
+  .page-header .action-group .button { width: 100%; }
+  .filter-bar { padding: 16px; }
+  .filter-bar label { width: 100%; }
+  .event-row { padding: 16px; }
+  .workspace > .workspace__content { padding: 32px 24px 48px; }
+
+  .workspace__content { padding: 32px 20px 48px; }
+  .global-error { margin: 14px 14px 0; }
+  .page-header { display: block; margin-bottom: 32px; }
+  .page-header .action-group { margin-top: 12px; }
+  .page-header__title { font-size: 28px; }
+  .panel__header { display: block; padding: 8px 0 16px; }
+  .panel__header .action-group { margin-top: 10px; }
+  .panel__body { padding: 0; }
+  .metric-grid { grid-template-columns: 1fr; }
+  .metric-card { min-height: 96px; padding: 16px 0; }
+  .form-field { grid-template-columns: 1fr; gap: 4px; }
+  .form-field__description { grid-column: 1; }
+  .form-field__control > input:not([type="checkbox"]), .form-field__control > select { width: 100%; }
+  .resource-card__main, .hook-editor__toolbar { display: block; }
+  .resource-card__actions, .hook-editor__actions { justify-content: flex-start; margin-top: 12px; }
+  .metadata-grid { grid-template-columns: 1fr; }
+  .metadata-item { border: 0; }
+  .metadata-item:last-child { border-bottom: 0; }
+  .button { min-height: 40px; }
+  .collapsible-section__toggle { min-height: 54px; padding: 10px 12px; }
+  .collapsible-section__content { padding: 12px; }
+  .mapping-explorer__content { padding: 0; }
+  .match-entry-rail { padding: 10px; }
+  .match-entry-rail__list { grid-template-columns: 1fr; }
+  .match-entry-button { min-height: 44px; }
+  .mapping-inspector { margin: 0 10px 10px; }
+  .mapping-inspector__header { display: block; padding: 14px; }
+  .mapping-inspector__navigation { margin-top: 10px; }
+  .mapping-inspector__navigation .button { min-height: 44px; }
+  .mapping-section { padding: 14px; }
+  .response-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .response-metric-strip > span:nth-child(2) { border-right: 0; }
+  .response-metric-strip > span:nth-child(-n+2) { border-bottom: 1px solid var(--color-border); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
